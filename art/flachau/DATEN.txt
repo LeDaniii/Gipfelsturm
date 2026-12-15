@@ -1,0 +1,60 @@
+FLACHAU / HERMANN-MAIER-WELTCUPSTRECKE
+Daten des Skigebiets für die gesamte Rennstrecke, 1146 m auf 955 m, 637 m.
+https://www.snow-space.com/de/winter/skigebiet-salzburg/highlights/pisten-specials/hermann-maier-fis-weltcupstrecke
+Das Rennprogramm nennt für den dort beschriebenen Lauf 1145 m und 960 m.
+Für das Spiel gelten Länge und Höhen aus derselben Quelle, dem Skigebiet.
+https://www.skiweltcup-flachau.at/de/programm.html
+
+Kartenursprung 47.341° N, 13.382° E. Referenzpiste Nr. 1
+https://www.openstreetmap.org/way/30754014
+Start ca. 47.341054° N, 13.378553° E, Ziel ca. 47.341737° N, 13.386030° E.
+Der kartierte Abfahrtsweg reicht deutlich über den Slalom hinaus. Die
+Eckpunkte sind aus den Geländehöhen entlang des unteren Abschnitts
+abgeleitet. Zwischen den weit auseinanderliegenden Kartenpunkten ist
+die Linienführung mit leichten Richtungswechseln modelliert. Die räumliche
+Achse misst rund 610 m und wird auf die veröffentlichten 637 m stationiert.
+
+© offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich.
+CC BY 3.0 AT, https://creativecommons.org/licenses/by/3.0/at/
+
+DATENGRUNDLAGE UND VERARBEITUNG · 15.12.2026
+
+Pistenachsen © OpenStreetMap-Mitwirkende, über OpenSkiMap.
+https://tiles.openskimap.org/geojson/runs.geojson
+https://www.openstreetmap.org/copyright
+Abgeleitete Linie.csv unter ODbL 1.0, ebenso die aus den Pistenpunkten
+abgeleiteten Profilanpassungen, soweit anwendbar.
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die Koordinaten sind Modellpunkte in WGS84. Die Rennlinie folgt einer
+kubisch interpolierten Auswahl von Stützpunkten nahe der kartierten Achse.
+Es liegt keine Vermessung der tatsächlichen Start- und Zielanlagen vor.
+Die Spielengine glättet die Achse, gleicht Restdifferenzen an den Eckhöhen
+linear aus und leitet die Querneigung aus dem Gelände beiderseits der
+Linie ab. Torpositionen, Abschnittsgrenzen, Zusatzwellen und Gebäude
+sind gestalterische Annäherungen für das Spiel.
+
+Mapzen / Tilezen AWS Terrain Tiles
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+Die Kacheln enthalten keine Zuordnung einzelner Pixel zur Ursprungsquelle.
+
+Terrarium-Höhen R × 256 + G + B / 256 − 32768, bilinear aus Web Mercator
+abgetastet. Je 241 × 241 Höhenwerte in Dezimetern (u16 little endian),
+zeilenweise ab Nordwest. Nah.dgm mit 10 m Rasterweite ab (−1200, −1200),
+Fern.dgm mit 100 m ab (−12000, −12000). Lokale Meterkoordinaten x nach
+Osten und z nach Süden, 111320 m pro Breitengrad und für die Länge mit
+dem Kosinus der Ursprungsbreite skaliert. Das Rasterintervall beschreibt
+die Abtastung im Spiel, die Quelldaten können wesentlich gröber sein.
+
+Verwendete Kacheln
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8800/5739.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8801/5739.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8800/5740.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8801/5740.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/549/358.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/550/358.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/549/359.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/550/359.png

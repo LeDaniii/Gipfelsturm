@@ -1,0 +1,61 @@
+STELVIO IN BORMIO
+
+5m Resolution Digital Terrain Model for Italy (HR-DTM-5m), Version 1.1
+Mario Panza, Marina Muto, Mauro Rossi, Massimiliano Alvioli,
+Giulio Iovine und Ivan Marchesini, Zenodo, 5. März 2026, CC BY 4.0
+https://doi.org/10.5281/zenodo.18872933
+https://creativecommons.org/licenses/by/4.0/
+
+Pistenverlauf © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/relation/15393117
+https://www.openstreetmap.org/way/1196009338
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Streckenbeschreibung, Start, Ziel und Länge
+https://www.bormioski.eu/pista-stelvio/
+
+GELÄNDE
+
+Der italienische Datensatz kombiniert regionale Laserscandaten mit
+TINITALY 1.1. In Gebieten ohne Laserscans stammt die Höhe aus TINITALY.
+Die gespeicherten Ausschnitte sind auf Dezimeter gerundet. Raster.txt
+enthält die URL, die verwendeten Bytebereiche der Bildkacheln und die
+zugehörigen SHA-256-Prüfsummen aus der Datei HRDTM5m.
+
+Projektion RDN2008 / Italy zone, EPSG 6875, Angaben in Metern.
+Beide Ausschnitte haben den Mittelpunkt E 6876250, N 5140000.
+Die erste Zahl bezeichnet den Ostwert, die zweite den Nordwert.
+Die Dateien enthalten vorzeichenlose 16-Bit-Werte in Little Endian,
+zeilenweise ab Nordwesten von West nach Ost, ohne Dateikopf.
+
+Stelvio.dgm        800 × 800 Zellen, Abstand 5 m
+Erste Zellmitte    E 6874252,5   N 5141997,5
+Valtellina.dgm     640 × 640 Zellen, Abstand 25 m
+Erste Zellmitte    E 6868262,5   N 5147987,5
+Für das Panorama ist in beiden Richtungen jeder fünfte Wert übernommen.
+
+PISTENLINIE
+
+Stelvio.csv enthält die abgeleitete Liniengeometrie unter ODbL 1.0.
+Die 57 Punkte stehen in Abfahrtsrichtung mit projizierten Ost- und
+Nordwerten in Metern, Länge und Breite in Grad und der OSM-Knoten-ID.
+Für den Start am Praimont wird ab Knoten 11098992121 der obere Ast
+1196009338 benutzt. Ab Knoten 11098992129 folgen die vier verbundenen
+Abschnitte der Relation 15393117 bis in den Auslauf.
+
+https://www.openstreetmap.org/way/758513277
+https://www.openstreetmap.org/way/758513278
+https://www.openstreetmap.org/way/99014981
+https://www.openstreetmap.org/way/1132989165
+
+UMSETZUNG IM SPIEL
+
+Der Start liegt 31 m entlang des ersten Abschnitts. Das Spiel tastet
+das Profil ab, glättet es, setzt das Ziel bei 1.245 m und rechnet die
+Bogenlänge auf 3.250 Rennmeter um. Die Startplattform gleicht am oberen
+Ende 1,83 m aus. Die Kurven in der Carcentina und am Muro Finale,
+Pistenbreite, Schnee, Eis, Absprünge und Tore sind für die Rodel
+abgestimmt. Die Flutlichtanlage und der Zielort mit Uhrturm und
+Tribünen sind frei gestaltet. Die Linie ist eine Annäherung an die
+reale Abfahrt und bildet keine bestimmte historische Torsetzung ab.

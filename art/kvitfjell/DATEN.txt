@@ -1,0 +1,69 @@
+OLYMPIABAKKEN  /  KVITFJELL  /  NORWEGEN
+
+Herrenabfahrt vom 8. März 2025
+FIS-Startliste, Seite 2, Homologation 15104/11/23. Start auf 1.020 m,
+Ziel auf 182 m, 838 m Höhenunterschied, 3.035 m Streckenlänge, 30 Tore.
+https://medias1.fis-ski.com/pdf/2025/AL/0050/2025AL0050SLR0.pdf#page=2
+
+Abschnittsnamen, Höhenlagen und Sprünge nach World Cup Kvitfjell
+https://worldcupkvitfjell.no/loypeprofiler
+https://worldcupkvitfjell.no/en/courses
+
+Geländemodell © Kartverket
+Nasjonal høydemodell, digital terrengmodell (NHM DTM), CC BY 4.0
+https://www.kartverket.no/
+https://www.kartverket.no/api-og-data/terrengdata
+https://kartverket.no/en/api-and-data/terms-of-use/
+https://creativecommons.org/licenses/by/4.0/
+
+Am 15.12.2026 per WCS 1.0 abgerufene Raster in ETRS89 / UTM 32N
+(EPSG:25832). Die aus den GeoTIFFs in Dezimeter umgerechneten Höhen
+stehen als vorzeichenlose 16-Bit-Werte in Little-Endian-Reihenfolge.
+Zeilen von Norden nach Süden, Spalten von Westen nach Osten.
+
+Olympiabakken.dgm   1.600 × 1.050    2 m   erstes Zentrum E 559501 N 6816599
+https://wcs.geonorge.no/skwms1/wcs.hoyde-dtm-nhm-25832?service=WCS&version=1.0.0&request=GetCoverage&coverage=nhm_dtm_topo_25832&crs=EPSG:25832&bbox=559500,6814500,562700,6816600&width=1600&height=1050&format=GeoTIFF
+SHA-256 GeoTIFF 891e02839ad2f57054417556ccd5bca6444bc57aa414269c46f09b5b6d36693a
+
+Gudbrandsdalen.dgm    720 ×   660   50 m   erstes Zentrum E 546025 N 6831975
+https://wcs.geonorge.no/skwms1/wcs.hoyde-dtm-nhm-25832?service=WCS&version=1.0.0&request=GetCoverage&coverage=nhm_dtm_topo_25832&crs=EPSG:25832&bbox=546000,6799000,582000,6832000&width=720&height=660&format=GeoTIFF
+SHA-256 GeoTIFF 9114b3f69880e70ec2b1e1073cc5bfa92ad50e6575a2b93859313a08e51f0bc0
+
+Kartendaten © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die beiden abgeleiteten CSV-Dateien werden unter ODbL 1.0 mitgeliefert.
+Abruf über die OpenStreetMap-Karten-API am 15.12.2026. Die erste Spalte
+enthält den Abstand nach Osten, die zweite den Abstand nach Süden in
+Metern vom lokalen Ursprung E 561000 N 6815500. Die dritte Spalte gibt
+bei übernommenen Punkten die OSM-Knotennummer an.
+
+Olympiabakken.csv enthält 71 Punkte. Vom Gebäude am Start folgt die
+Linie der Øvre und Nedre Olympiabakke bis zur Dovrebahn. Die letzten
+beiden Punkte führen in gerader Verlängerung über den Bahntunnel zur
+182-m-Zielfläche. Der Abzweig der Publikumspiste zum Lift entfällt.
+https://www.openstreetmap.org/way/938711745
+https://www.openstreetmap.org/way/1238154549
+https://www.openstreetmap.org/way/50842179
+
+Express.csv enthält 14 Stützpunkte des Kvitfjell Express von der
+Talstation zur Bergstation. Ein nahe benachbarter Punkt entfällt.
+https://www.openstreetmap.org/way/50829151
+
+Orientierung für Tunnelhoppet, Dovrebahn und Hofgebäude nahe dem Ziel
+https://www.openstreetmap.org/way/320436801
+https://www.openstreetmap.org/way/640228027
+https://www.openstreetmap.org/way/938706414
+https://www.openstreetmap.org/way/938708793
+https://www.openstreetmap.org/way/938706418
+https://www.openstreetmap.org/way/938712868
+
+Umsetzung im Spiel
+Die Spielstrecke glättet die Pistenlinie und das Sommergelände und
+passt die Bogenlänge sowie Start- und Zielhöhe an die FIS-Angaben an.
+Abschnittswechsel sind aus den Geländehöhen angenähert. Rennlinie,
+Tore, Sprungprofile, Eisflächen und Zwischenzeiten sind eigene
+Spielsetzungen. Die Gebäude, Bahngleise und Liftanlagen sind
+vereinfachte Modelle. Die Seilhöhen folgen dem Höhenprofil zwischen
+den Stützen.

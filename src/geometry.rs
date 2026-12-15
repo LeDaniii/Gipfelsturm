@@ -1,0 +1,1160 @@
+use crate::race::*;
+use glam::{vec2, vec3, Vec2, Vec3};
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Vertex {
+    pub p: Vec3,
+    pub n: Vec3,
+    pub col: [f32; 4],
+    pub uv: Vec2,
+    pub kind: f32,
+}
+
+pub const MAX_DYNAMIC_VERTICES: usize = 620_000;
+pub const MAX_DYNAMIC_INDICES: usize = 2_500_000;
+pub const SNOW: f32 = 1.;
+pub const TREE: f32 = 2.;
+pub const NET: f32 = 3.;
+pub const CLOTH: f32 = 4.;
+pub const MARK: f32 = 5.;
+pub const TRAIL: f32 = 6.;
+pub const GHOST: f32 = 7.;
+pub const FLAKE: f32 = 8.;
+pub const LOGO: f32 = 9.;
+const CHEVRON: f32 = 18.;
+
+pub fn rgb(hex: u32) -> Vec3 {
+    vec3(
+        (hex >> 16) as f32,
+        (hex >> 8 & 255) as f32,
+        (hex & 255) as f32,
+    ) / 255.
+}
+pub const COLORS: [u32; 8] = [
+    0xf23317, 0x039cf4, 0xffb400, 0x00b789, 0x9a55e6, 0xf33082, 0x374963, 0xb7d72f,
+];
+
+#[derive(Default)]
+pub struct Mesh {
+    pub v: Vec<Vertex>,
+    pub i: Vec<u32>,
+    pub translucent: Vec<u32>,
+}
+impl Mesh {
+    pub fn mist(&mut self, p: Vec3, extent: Vec2, color: Vec3, opacity: f32, phase: f32) {
+        let start = self.v.len() as u32;
+        // Weiche Partikel laufen in einem zweiten Durchgang ohne Tiefenschreibzugriff.
+        for uv in uvs(0., 0., 1., 1.) {
+            self.v.push(Vertex {
+                p,
+                n: vec3(extent.x, extent.y, phase),
+                col: color.extend(opacity).to_array(),
+                uv,
+                kind: 35.,
+            });
+        }
+        self.translucent
+            .extend([start, start + 1, start + 2, start, start + 2, start + 3]);
+    }
+    pub fn quad(
+        &mut self,
+        p: [Vec3; 4],
+        n: Vec3,
+        color: Vec3,
+        shine: f32,
+        kind: f32,
+        uv: [Vec2; 4],
+    ) {
+        let a = self.v.len() as u32;
+        self.v.extend((0..4).map(|k| Vertex {
+            p: p[k],
+            n,
+            col: color.extend(shine).to_array(),
+            uv: uv[k],
+            kind,
+        }));
+        self.i.extend([a, a + 1, a + 2, a, a + 2, a + 3]);
+    }
+    pub fn face(&mut self, p: [Vec3; 4], color: Vec3, kind: f32) {
+        let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        self.quad(p, n, color, 0.07, kind, uvs(0., 0., 1., 1.));
+    }
+    pub fn block(&mut self, c: Vec3, size: Vec3, col: u32) {
+        self.prism(
+            c,
+            Vec3::X * size.x,
+            Vec3::Y * size.y,
+            Vec3::Z * size.z,
+            rgb(col),
+        );
+    }
+    pub(crate) fn prism(&mut self, c: Vec3, x: Vec3, y: Vec3, z: Vec3, color: Vec3) {
+        for (u, v, w) in [(y, z, x), (z, x, y), (x, y, z)] {
+            for sign in [-1., 1.] {
+                let t = c + w * 0.5 * sign;
+                let (l, h) = (u * 0.5 * sign, v * 0.5);
+                self.face([t - l - h, t + l - h, t + l + h, t - l + h], color, 0.);
+            }
+        }
+    }
+    pub(crate) fn beam(&mut self, a: Vec3, b: Vec3, r: f32, col: u32) {
+        let d = b - a;
+        let x = d.normalize().any_orthonormal_vector();
+        self.prism(
+            (a + b) * 0.5,
+            d,
+            x * r,
+            d.normalize().cross(x) * r,
+            rgb(col),
+        );
+    }
+}
+pub fn uvs(x: f32, y: f32, r: f32, b: f32) -> [Vec2; 4] {
+    [vec2(x, y), vec2(r, y), vec2(r, b), vec2(x, b)]
+}
+
+pub fn track(s: f32, x: f32) -> Vec3 {
+    frame(s).at(x)
+}
+fn rotate_since(m: &mut Mesh, first: usize, p: Vec3, s: f32) {
+    let rot = glam::Quat::from_rotation_y(-frame(s).angle);
+    for v in &mut m.v[first..] {
+        v.p = p + rot * (v.p - p);
+        v.n = rot * v.n;
+    }
+}
+
+struct Rand(u32);
+impl Rand {
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 >> 8) as f32 / 16777216.
+    }
+}
+
+fn chalets() -> &'static [(f32, f32)] {
+    crate::course::info().huts
+}
+fn smooth(v: f32) -> f32 {
+    let t = v.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+fn hill(s: f32, x: f32) -> f32 {
+    let p = track(s, x);
+    let margin = x.abs() - half_width(s);
+    if margin <= 0. {
+        return p.y;
+    }
+    let side = x.signum();
+    let bank = (margin * 0.82).min(1.57).sin().powi(2)
+        * (0.65 + 0.19 * (s * 0.37).sin() + 0.1 * (s * 0.71 + side).cos());
+    let wind = 0.12 * (s * 0.82 + margin * 0.6).sin() * (margin * 0.8 - s * 0.53).cos()
+        + 0.22 * (s * 0.28 + margin * 0.93).cos()
+        + 0.06 * (s * 1.41 + margin * 1.19).sin();
+    let h = p.y + bank + wind * margin.min(1.);
+    let natural = crate::streif::lidar(p.x, p.z);
+    let h = h + (natural - h) * smooth((margin - 1.6) / 13.);
+    for (a, sign) in chalets().iter().copied() {
+        if (s - a).abs() > 17. || sign != side {
+            continue;
+        }
+        let anchor = track(a, sign * (half_width(a) + 9.4));
+        let offset = p - anchor;
+        let f = frame(a);
+        let dx = offset.dot(f.right()).abs();
+        let dz = offset.dot(f.forward()).abs();
+        let flat = anchor.y + 0.46;
+        let weight = smooth((9. - dx) / 3.) * smooth((9. - dz) / 3.) * smooth((margin - 0.8) / 2.5);
+        return h + (flat - h) * weight;
+    }
+    h
+}
+fn ground(s: f32, x: f32) -> Vec3 {
+    let mut p = track(s, x);
+    p.y = hill(s, x);
+    p
+}
+
+// Das Höhenraster schließt an die präparierte Schneise an. Unter der Fahrbahn
+// wird die Sommerschicht abgesenkt, damit sie an Kuppen nicht durchstößt.
+fn mountains(m: &mut Mesh) {
+    let (step_m, nx, nz, west, south) = if let Some(t) = crate::tour::active() {
+        let a = t.near;
+        let (east, south) = a.end();
+        let stride = 7.;
+        (
+            stride,
+            ((east - a.x) / stride) as usize + 1,
+            ((south - a.z) / stride) as usize + 1,
+            -a.x,
+            south,
+        )
+    } else if corviglia() || nationale() {
+        (7., 561, 561, 1960., 1960.)
+    } else if kandahar() {
+        (6., 495, 495, 1482., 1482.)
+    } else if stelvio() || saslong() {
+        (7., 561, 561, 1960., 1960.)
+    } else if wengen() {
+        (6., 563usize, 528usize, 1660., 1150.)
+    } else {
+        (5., 407, 540, 627., 345.)
+    };
+    let mut carve = vec![0f32; nx * nz];
+    for j in -40..=length() as i32 / 2 + 45 {
+        let s = (j * 2) as f32;
+        let p = track(s, 0.);
+        let cx = (p.x + west) / step_m;
+        let cz = (south - p.z) / step_m;
+        let width = half_width(s);
+        for iz in (cz as usize).saturating_sub(8)..=(cz as usize + 8).min(nz - 1) {
+            for ix in (cx as usize).saturating_sub(8)..=(cx as usize + 8).min(nx - 1) {
+                let edge = (ix as f32 - cx).hypot(iz as f32 - cz) * step_m - width;
+                let cut = 18. * smooth((16. - edge) / 9.);
+                let c = &mut carve[ix + iz * nx];
+                *c = c.max(cut);
+            }
+        }
+    }
+    for j in 0..nz {
+        let z = south - step_m * j as f32;
+        for i in 0..nx {
+            let x = step_m * i as f32 - west;
+            let id = m.v.len() as u32;
+            let dem = crate::streif::lidar;
+            let y = dem(x, z) - carve[i + j * nx];
+            let n = vec3(
+                dem(x - 3., z) - dem(x + 3., z),
+                6.,
+                dem(x, z - 3.) - dem(x, z + 3.),
+            )
+            .normalize();
+            m.v.push(Vertex {
+                p: vec3(x, y, z),
+                n,
+                col: [1., 1., 1., 0.],
+                uv: vec2(x, z),
+                kind: 14.,
+            });
+            if i != 0 && j != 0 {
+                let b = id - nx as u32;
+                m.i.extend([b - 1, b, id, b - 1, id, id - 1]);
+            }
+        }
+    }
+}
+// Das Fernmodell überlappt den feineren Korridor an dessen Rand.
+// Georeferenz pro Region bezogen auf den Mittelpunkt des ersten Rasterfeldes.
+fn panorama(m: &mut Mesh) {
+    let grid: PanoramaGrid = if let Some(t) = crate::tour::active() {
+        let g = t.far;
+        let (east, south) = t.near.end();
+        let margin = 2. * g.step + 32.;
+        (
+            g.data,
+            g.nx,
+            g.nz,
+            g.x,
+            g.z,
+            g.step,
+            g.step,
+            [
+                -t.near.x - margin,
+                east - margin,
+                -t.near.z - margin,
+                south - margin,
+            ],
+        )
+    } else if nationale() {
+        panorama_grid(
+            m,
+            (
+                crate::nationale::ALPS,
+                401,
+                401,
+                -39912.5,
+                -39912.5,
+                200.,
+                200.,
+                [6470., 5470., 2970., 6970.],
+            ),
+        );
+        (
+            crate::nationale::PANORAMA,
+            650,
+            550,
+            -6990.,
+            -3490.,
+            20.,
+            20.,
+            [1950.; 4],
+        )
+    } else if corviglia() {
+        (
+            crate::corviglia::PANORAMA,
+            650,
+            550,
+            -6990.,
+            -3990.,
+            20.,
+            20.,
+            [1950.; 4],
+        )
+    } else if kandahar() {
+        (
+            crate::kandahar::PANORAMA,
+            640,
+            520,
+            -7987.5,
+            -9487.5,
+            25.,
+            25.,
+            [1470.; 4],
+        )
+    } else if stelvio() {
+        const RASTER: &[u8; 640 * 640 * 2] = include_bytes!("../art/stelvio/Valtellina.dgm");
+        (RASTER, 640, 640, -7987.5, -7987.5, 25., 25., [1950.; 4])
+    } else if saslong() {
+        const RASTER: &[u8; 900 * 700 * 2] = include_bytes!("../art/saslong/Dolomiten.dgm");
+        (
+            RASTER, 900, 700, -8981.546, -10480.235, 19.997856, 20.018772, [1950.; 4],
+        )
+    } else {
+        const RASTER: &[u8; 650 * 550 * 2] = include_bytes!("../art/wengen/Panorama.dgm");
+        (
+            RASTER,
+            650,
+            550,
+            -4990.,
+            -4990.,
+            20.,
+            20.,
+            [1650., 1700., 1990., 1140.],
+        )
+    };
+    panorama_grid(m, grid);
+}
+
+type PanoramaGrid = (&'static [u8], usize, usize, f32, f32, f32, f32, [f32; 4]);
+fn panorama_grid(m: &mut Mesh, (data, nx, nz, x0, z0, dx, dz, bounds): PanoramaGrid) {
+    let origin = crate::course::info().start as f32;
+    let height = |x: usize, y: usize| {
+        let i = 2 * (x.min(nx - 1) + y.min(nz - 1) * nx);
+        0.1 * u16::from_le_bytes([data[i], data[i + 1]]) as f32 - origin
+    };
+    for j in 0..nz {
+        let z = dz * j as f32 + z0;
+        for i in 0..nx {
+            let x = dx * i as f32 + x0;
+            let border = (x + bounds[0])
+                .min(bounds[1] - x)
+                .min(z + bounds[2])
+                .min(bounds[3] - z);
+            // Das gröbere Raster unter dem feineren Gelände ausblenden.
+            let y = if dx >= 200. {
+                height(i, j) - ((border + 320.) / 300.).clamp(0., 1.) * 180.
+            } else {
+                height(i, j) - ((border + 8.) / 70.).clamp(0., 1.) * 33.
+            };
+            let n = vec3(
+                height(i.saturating_sub(1), j) - height(i + 1, j),
+                dx + dz,
+                height(i, j.saturating_sub(1)) - height(i, j + 1),
+            )
+            .normalize();
+            let id = m.v.len() as u32;
+            m.v.push(Vertex {
+                p: vec3(x, y, z),
+                n,
+                col: [1., 1., 1., 0.],
+                uv: vec2(x, z),
+                kind: 36.,
+            });
+            if i > 0 && j > 0 && border < 86. {
+                let b = id - nx as u32;
+                m.i.extend([b - 1, id, b, b - 1, id - 1, id]);
+            }
+        }
+    }
+}
+// Auf der Innenseite des Karussells reicht die Baumbreite über den Kurvenradius.
+fn clear_of_track(p: Vec3, s: f32, extra: f32) -> bool {
+    for j in -38..=38 {
+        if j == 0 {
+            continue;
+        }
+        let t = s + j as f32 * 4.;
+        let d = p - frame(t).p;
+        if d.x * d.x + d.z * d.z < (half_width(t) + extra).powi(2) {
+            return false;
+        }
+    }
+    true
+}
+fn terrain(m: &mut Mesh, start: f32) {
+    const CROSS: [f32; 18] = [
+        0., 0.22, 0.42, 0.63, 0.89, 1.15, 1.48, 1.88, 2.4, 3.2, 4.4, 6., 8., 10., 13., 16., 19.,
+        23.,
+    ];
+    let row = CROSS.len() * 2 + 7;
+    for j in 0..=100 {
+        let s = start + j as f32 * 0.5;
+        let w = half_width(s);
+        let id = m.v.len() as u32;
+        for x in CROSS
+            .iter()
+            .rev()
+            .map(|d| -w - d)
+            .chain((-3..4).map(|k| w * k as f32 * 0.25))
+            .chain(CROSS.iter().map(|d| w + d))
+        {
+            let mut p = ground(s, x);
+            let d = x.abs() - w;
+            if d > 9. && !clear_of_track(p, s, 1.) {
+                p.y -= 18. * smooth((d - 9.) / 5.);
+            }
+            p.y -= 4. * smooth((d - 18.) / 5.);
+            let across = ground(s, x + 0.1) - ground(s, x - 0.1);
+            let along = ground(s + 0.15, x) - ground(s - 0.15, x);
+            let n = across.cross(along).normalize_or_zero();
+            m.v.push(Vertex {
+                p,
+                n,
+                col: [racing_line(s), base_ice(s), 1., w],
+                uv: vec2(x, s),
+                kind: SNOW,
+            });
+        }
+        if j > 0 {
+            for j in 0..row as u32 - 1 {
+                let i = id + j;
+                let b = i - row as u32;
+                m.i.extend([b, b + 1, i + 1, b, i + 1, i]);
+            }
+        }
+    }
+}
+
+fn forest(m: &mut Mesh, start: f32, rng: &mut Rand, alps: &crate::alpen::Alpen) {
+    // Die Lauberhornschulter liegt oberhalb der Waldgrenze.
+    let open = crate::tour::active().is_some_and(|v| v.clearing(start))
+        || nationale()
+            && (start < 1770.
+                || (2200. ..2360.).contains(&start)
+                || (2940. ..3100.).contains(&start)
+                || start >= 3450.)
+        || corviglia() && (start < 2130. || (2460. ..2680.).contains(&start) || start >= 2870.)
+        || kandahar()
+            && (start < 118.
+                || (2040. ..2360.).contains(&start)
+                || (2620. ..2900.).contains(&start)
+                || start >= 3150.)
+        || stelvio() && (start < 238. || (1800. ..2150.).contains(&start) || start >= 3040.)
+        || wengen() && (start < 1420. || (2290. ..2420.).contains(&start))
+        || saslong()
+            && (start < 370.
+                || (1010. ..1230.).contains(&start)
+                || (1640. ..1960.).contains(&start)
+                || start >= 3270.);
+    for sign in [-1., 1.] {
+        for k in 0..if open { 0 } else { 99 } {
+            let s = start + 50. * rng.next();
+            let gap = (0.5 + 0.5 * (s * 0.019 + 1.6 * sign).cos()).powi(3);
+            let d = if k < 9 {
+                4.1 + rng.next() * 10.1
+            } else {
+                14. + rng.next() * 42.
+            };
+            if (d < 19. && (s < 8. || (s - length()).abs() < 32.)) || d < 27. * gap {
+                continue;
+            }
+            if stelvio() && d < 8.5 && crate::stelvio::near_light(s, sign) {
+                continue;
+            }
+            if chalets()
+                .iter()
+                .any(|&(a, side)| side == sign && (s - a).abs() < 15.)
+                && d < 21.
+            {
+                continue;
+            }
+            let x = (half_width(s) + d) * sign;
+            let p = ground(s, x) - Vec3::Y * (0.41 + d * 0.018);
+            if !clear_of_track(p, s, 2.5) {
+                continue;
+            }
+            let h = (4.8 + rng.next() * 12.8) * (1. - gap * 0.37);
+            let w = h * (0.468 + 0.064 * rng.next());
+            let shade = 0.68 + rng.next() * 0.37;
+            let u = (rng.next() * 4.).floor() * 0.25;
+            if k < if stelvio() || kandahar() {
+                6
+            } else if crate::course::panorama() {
+                7
+            } else {
+                9
+            } && d < 14.
+            {
+                // Nahbereich: echte Zweige statt einer dem Betrachter zugewandten Krone.
+                let orientation = rng.next() * std::f32::consts::TAU;
+                crate::baeume::tree(m, p, (u * 4.) as usize, h, orientation);
+                continue;
+            }
+            // Die Krone richtet sich im Vertexshader zur Kamera aus.
+            let uv = uvs(u + 0.0007, 0., u + 0.2493, 1.);
+            m.quad(
+                [p, p, p, p],
+                vec3(w, h, 0.),
+                Vec3::splat(shade),
+                0.,
+                TREE,
+                uv,
+            );
+        }
+        // Kleine Baumgruppen bilden einen unregelmäßigen Waldsaum.
+        // Eigener Zufallsstrom hält die großen Bäume und Felsen an ihrem Platz.
+        let mut saplings = Rand(rng.0 ^ 0x3e19a102);
+        let s = start + saplings.next() * 50.;
+        if !open
+            && (12. ..length() - 32.).contains(&s)
+            && !chalets()
+                .iter()
+                .any(|&(a, side)| side == sign && (s - a).abs() < 11.)
+            && (s * 0.019 + 1.6 * sign).cos() <= 0.33
+        {
+            let d = 2.3 + saplings.next() * 4.6;
+            let h = 1.6 + saplings.next() * 3.05;
+            for k in 0..2 {
+                let t = s + 3.3 * k as f32;
+                let x = (half_width(t) + d + 1.45 * k as f32) * sign;
+                let p = ground(t, x) - Vec3::Y * 0.29;
+                if !clear_of_track(p, t, 1.4) {
+                    continue;
+                }
+                crate::baeume::tree(
+                    m,
+                    p,
+                    (4. * saplings.next()) as usize,
+                    h / (1. + 0.7 * k as f32),
+                    saplings.next() * std::f32::consts::TAU,
+                );
+            }
+        }
+        for _ in 0..4 {
+            let s = start + 50. * rng.next();
+            if (kandahar()
+                && ((2080. ..2150.).contains(&s) || (2680. ..2840.).contains(&s) || s > 3170.))
+                || (stelvio() && (s > 3060. || crate::stelvio::near_light(s, sign)))
+                || (saslong() && ((1680. ..1930.).contains(&s) || s > 3320.))
+                || crate::tour::active().is_some_and(|v| {
+                    s > length() - 155.
+                        || v.arches.iter().any(|a| (s - a).abs() < 55.)
+                        || (crate::course::active() == crate::course::Track::Cortina
+                            && (465. ..690.).contains(&s))
+                })
+                || (nationale()
+                    && (s > 3470. || (910. ..1175.).contains(&s) || (1570. ..1655.).contains(&s)))
+                || (corviglia() && (s > 2910. || (1275. ..1450.).contains(&s)))
+                || (wengen() && (2330. ..2370.).contains(&s))
+                || !(10. ..=length() - 30.).contains(&s)
+                || chalets().iter().any(|&(a, _)| (s - a).abs() < 12.)
+            {
+                continue;
+            }
+            let cliff = (s * 0.021 + sign * 2.).cos() + 0.44 * (s * 0.047).sin();
+            let d = if cliff > 0.6 {
+                6. + rng.next() * 9.
+            } else {
+                2.6 + rng.next() * 4.6
+            };
+            let idx = if cliff > 0.6 {
+                (rng.next() * 2.) as usize
+            } else {
+                2
+            };
+            let size = if idx == 2 {
+                0.25 + 0.57 * rng.next()
+            } else {
+                1.3 + rng.next() * 2.9
+            };
+            let p = ground(s, (half_width(s) + d) * sign) - Vec3::Y * 0.36 * size;
+            if !clear_of_track(p, s, size * 1.25) {
+                continue;
+            }
+            alps.rock(
+                m,
+                idx,
+                p,
+                vec3(size.min(d * 0.30), size, size * 1.21),
+                rng.next() * 0.48 * sign - frame(s).angle,
+            );
+        }
+    }
+}
+fn barriers(m: &mut Mesh, start: f32) {
+    let red = rgb(0xf53b15);
+    for side in [-1., 1.] {
+        for j in 0..10 {
+            let s = start + 5. * j as f32;
+            let edge = |s: f32| track(s, side * (half_width(s) + 0.34));
+            let (a, b) = (edge(s), edge(s + 5.));
+            if !(-6. ..=length() + 26.).contains(&s) {
+                continue;
+            }
+            if (s * 0.033 + side * 2.).sin() > -0.28 || !(62. ..=length() - 50.).contains(&s) {
+                m.block(a + Vec3::Y * 0.73, vec3(0.064, 1.56, 0.064), 0xd43727);
+                let top = Vec3::Y * 1.23;
+                let net = |k: i32| {
+                    let u = k as f32 / 8.;
+                    let weight = 4. * u * (1. - u);
+                    let sag = weight * (0.092 + 0.052 * (s * 0.171).cos());
+                    let upper = a.lerp(b, u) + top + vec3(side * weight * 0.057, -sag, 0.);
+                    let lower = a.lerp(b, u) + vec3(side * weight * 0.113, 0.154 - 0.42 * sag, 0.);
+                    (upper, lower)
+                };
+                m.block(a + Vec3::Y * 1.485, vec3(0.074, 0.045, 0.074), 0x212429);
+                for k in 0..8 {
+                    let (p0, q0) = net(k);
+                    let (p1, q1) = net(k + 1);
+                    m.beam(p0, p1, 0.025, 0xf05c2b);
+                    m.beam(q0, q1, 0.018, 0xc1471e);
+                    let u = k as f32 * 6.25;
+                    m.quad(
+                        [p0, p1, q1, q0],
+                        -side * frame(s).right(),
+                        red,
+                        0.,
+                        NET,
+                        uvs(u, 0., u + 6.25, 10.),
+                    );
+                }
+                if (s as i32).rem_euclid(45) < 10 || (s - length()).abs() < 20. {
+                    let pad = frame(s).right() * (-0.12 * side);
+                    let col = if let Some(v) = crate::tour::active() {
+                        v.colors[(j % 3 == 0) as usize]
+                    } else if nationale() {
+                        if j % 3 == 0 {
+                            0xd51131
+                        } else {
+                            0x004653
+                        }
+                    } else if corviglia() {
+                        if j % 3 == 0 {
+                            0xdc1533
+                        } else {
+                            0x0d334b
+                        }
+                    } else if kandahar() {
+                        if j % 3 == 0 {
+                            0x007dcc
+                        } else {
+                            0x082b54
+                        }
+                    } else if stelvio() {
+                        if j % 3 == 0 {
+                            0x0851a6
+                        } else {
+                            0x11244f
+                        }
+                    } else if saslong() {
+                        if j % 3 == 0 {
+                            0x007356
+                        } else {
+                            0xb5242f
+                        }
+                    } else if j % 3 == 0 {
+                        0xe93b1a
+                    } else {
+                        0x142947
+                    };
+                    let row = if let Some(v) = crate::tour::active() {
+                        (v.sign + u8::from(j % 3 != 0)) as f32 * 0.25
+                    } else if nationale() {
+                        if j % 3 == 0 {
+                            12.
+                        } else {
+                            12.25
+                        }
+                    } else if corviglia() {
+                        if j % 3 == 0 {
+                            10.
+                        } else {
+                            10.25
+                        }
+                    } else if kandahar() {
+                        if j % 3 == 0 {
+                            8.
+                        } else {
+                            8.25
+                        }
+                    } else if stelvio() {
+                        if j % 3 == 0 {
+                            6.
+                        } else {
+                            6.25
+                        }
+                    } else if saslong() && j % 3 == 0 {
+                        4.0
+                    } else {
+                        0.
+                    };
+                    m.quad(
+                        [a + top + pad, b + top + pad, b + pad, a + pad],
+                        -side * frame(s).right(),
+                        rgb(col),
+                        0.,
+                        LOGO,
+                        if side < 0. {
+                            uvs(0., row, 1., row + 0.25)
+                        } else {
+                            uvs(1., row, 0., row + 0.25)
+                        },
+                    );
+                }
+            } else if j % 2 == 0 {
+                m.block(a + Vec3::Y * 0.65, vec3(0.055, 1.35, 0.055), 0x2266a1);
+                m.block(a + Vec3::Y * 1.26, vec3(0.059, 0.14, 0.059), 0xffb326);
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, Default)]
+pub struct GateBend {
+    pub angle: Vec2,
+    pub velocity: Vec2,
+}
+
+fn gate_color(idx: usize) -> u32 {
+    if crate::course::slalom() {
+        return if idx.is_multiple_of(2) {
+            0xff2415
+        } else {
+            0x0044e4
+        };
+    }
+    if idx.is_multiple_of(2) {
+        0xec2314
+    } else {
+        0x0466c5
+    }
+}
+
+// Der Fuß bleibt im Schnee; oberhalb des Gelenks biegt sich die Stange mit.
+fn bent_pole(foot: Vec3, bend: GateBend, height: f32, forward: Vec3, right: Vec3) -> Vec3 {
+    let h = (height - 0.1).max(0.);
+    let angle = bend.angle.length();
+    let tilt = angle * (0.78 + 0.22 * (height / 2.18).clamp(0., 1.));
+    let direction = (forward * bend.angle.x + right * bend.angle.y) / angle.max(0.00001);
+    foot + Vec3::Y * (height.min(0.1) + h * tilt.cos()) + direction * (h * tilt.sin())
+}
+
+pub fn moving_gate(
+    m: &mut Mesh,
+    g: &Gate,
+    idx: usize,
+    bends: &[[GateBend; 2]; 2],
+    time: f32,
+    highlighted: bool,
+) {
+    let c = gate_color(idx);
+    // Beim Laufwechsel bleiben die Berge unverändert, nur die Markierungen
+    // wandern zusammen mit den beweglichen Slalomstangen.
+    if crate::course::slalom() {
+        gate(m, g, idx);
+    }
+    let f = frame(g.s);
+    for (side_index, side) in [-1., 1.].into_iter().enumerate() {
+        let p = track(g.s, g.x + side * g.half);
+        let q = track(g.s, g.x + side * (g.half + 1.42));
+        let pair = bends[side_index];
+        let point = |pole: usize, height: f32| {
+            bent_pole(
+                if pole == 0 { p } else { q },
+                pair[pole],
+                height,
+                f.forward(),
+                f.right(),
+            )
+        };
+        if crate::course::slalom() {
+            let segments = if pair[0].angle.length_squared() > 0.001 {
+                7
+            } else {
+                1
+            };
+            for k in 0..segments {
+                let at = |i| point(0, 0.13 + i as f32 * 1.67 / segments as f32);
+                m.beam(at(k), at(k + 1), 0.055, c);
+            }
+            m.beam(point(0, 1.66), point(0, 1.705), 0.057, 0xeef4ff);
+            m.beam(point(0, 0.), point(0, 0.145), 0.076, 0xffbb1d);
+            if highlighted {
+                // Die Leuchtmanschetten folgen auch einer weggedrückten Stange.
+                let start = m.v.len();
+                for (a, b) in [(0.01, 0.42), (1.36, 1.81)] {
+                    m.beam(point(0, a), point(0, b), 0.103, 0xffbb16);
+                    m.beam(point(0, a), point(0, a + 0.052), 0.109, 0x243b51);
+                    m.beam(point(0, b - 0.052), point(0, b), 0.109, 0x243b51);
+                }
+                for v in &mut m.v[start..] {
+                    v.kind = 41.;
+                }
+            }
+            continue;
+        }
+        let active = pair
+            .iter()
+            .any(|b| b.angle.length_squared() + b.velocity.length_squared() > 0.000001);
+        for (pole, foot) in [p, q].into_iter().enumerate() {
+            if active {
+                for segment in 0..9 {
+                    let lo = segment as f32 * 2.18 / 9.;
+                    let hi = (segment + 1) as f32 * 2.18 / 9.;
+                    m.beam(point(pole, lo), point(pole, hi), 0.064, c);
+                }
+                m.beam(point(pole, 2.115), point(pole, 2.185), 0.068, 0xffffff);
+            } else {
+                m.block(foot + Vec3::Y * 1.09, vec3(0.064, 2.18, 0.064), c);
+                m.block(foot + Vec3::Y * 2.15, vec3(0.068, 0.07, 0.068), 0xffffff);
+            }
+            m.block(foot + Vec3::Y * 0.11, vec3(0.11, 0.22, 0.11), 0x1f3144);
+        }
+        let energy = pair
+            .iter()
+            .map(|b| b.angle.length() * 0.018 + b.velocity.length() * 0.007)
+            .sum::<f32>()
+            .min(0.13);
+        let panel = |u: f32, v: f32| {
+            let height = 2.04 - 0.9 * v;
+            let sag = -0.066 * (u * std::f32::consts::PI).sin();
+            let ripple = 0.046 * (u * std::f32::consts::TAU).sin();
+            let flutter = energy
+                * (u * std::f32::consts::PI).sin()
+                * (v * std::f32::consts::PI).sin()
+                * (u * 11. - v * 5. + time * 23. + idx as f32).sin();
+            point(0, height).lerp(point(1, height), u)
+                + vec3(0., sag, ripple)
+                + f.forward() * flutter
+        };
+        let rows = if active { 5 } else { 1 };
+        for i in 0..12 {
+            for row in 0..rows {
+                let (u0, u1) = (i as f32 / 12., (i + 1) as f32 / 12.);
+                let (v0, v1) = (row as f32 / rows as f32, (row + 1) as f32 / rows as f32);
+                let points = [panel(u0, v0), panel(u1, v0), panel(u1, v1), panel(u0, v1)];
+                let normal = if active {
+                    (points[1] - points[0])
+                        .cross(points[2] - points[0])
+                        .normalize_or_zero()
+                } else {
+                    Vec3::Z
+                };
+                m.quad(points, normal, rgb(c), 0., CLOTH, uvs(u0, v0, u1, v1));
+            }
+        }
+    }
+}
+
+fn gate(m: &mut Mesh, g: &Gate, idx: usize) {
+    let q = |s: f32, x: f32| track(s, x) + Vec3::Y * 0.025;
+    if crate::course::slalom() {
+        // Kurze Farbmarken am Gelenk statt durchgehender Abfahrtslinien.
+        for side in [-1., 1.] {
+            let x = g.x + side * g.half;
+            let to = x - side * 0.72;
+            m.face(
+                [
+                    q(g.s - 0.09, x),
+                    q(g.s - 0.09, to),
+                    q(g.s + 0.09, to),
+                    q(g.s + 0.09, x),
+                ],
+                rgb(gate_color(idx)),
+                MARK,
+            );
+        }
+        return;
+    }
+    m.face(
+        [
+            q(g.s - 0.12, g.x - g.half),
+            q(g.s - 0.12, g.x + g.half),
+            q(g.s + 0.12, g.x + g.half),
+            q(g.s + 0.12, g.x - g.half),
+        ],
+        rgb(gate_color(idx)),
+        MARK,
+    );
+}
+
+fn finish_arch(m: &mut Mesh, s: f32) {
+    let p = track(s, 0.);
+    let w = half_width(s) + 0.06;
+    let first = m.v.len();
+    for side in [-1., 1.] {
+        let foot = p + Vec3::X * w * side;
+        m.block(foot + Vec3::Y * 2.77, vec3(0.88, 5.55, 0.82), 0x132d4b);
+        for j in 0..3 {
+            m.block(
+                foot + Vec3::Y * (0.9 + j as f32 * 1.43),
+                vec3(0.9, 0.36, 0.85),
+                0xfc4523,
+            );
+        }
+    }
+    m.block(p + Vec3::Y * 5.13, vec3(2. * w + 1.2, 1.66, 0.88), 0x112740);
+    let c = p + vec3(0., 5.13, 0.46);
+    let a = Vec3::X * 3.85;
+    let b = Vec3::Y * 0.83;
+    m.quad(
+        [c - a + b, c + a + b, c + a - b, c - a - b],
+        Vec3::Z,
+        rgb(0xe63c1c),
+        0.,
+        LOGO,
+        uvs(0., 0.25, 1., 0.5),
+    );
+    for side in [-1., 1.] {
+        let q = c + Vec3::X * side * (w + 3.9) * 0.5;
+        let l = Vec3::X * (w - 4.1) * 0.5;
+        m.quad(
+            [q - l + b, q + l + b, q + l - b, q - l - b],
+            Vec3::Z,
+            rgb(0x102943),
+            0.,
+            LOGO,
+            uvs(0., 0., 1., 0.25),
+        );
+    }
+    rotate_since(m, first, p, s);
+    for i in -28..28 {
+        for j in 0..2 {
+            let x = w / 28.;
+            let s = s + j as f32 * x;
+            let a = track(s, x * i as f32) + Vec3::Y * 0.02;
+            let b = track(s + x, x * i as f32) + Vec3::Y * 0.02;
+            let d = frame(s).right() * x;
+            m.face(
+                [a, a + d, b + d, b],
+                rgb(if (i + j) % 2 == 0 { 0x111f34 } else { 0xffffff }),
+                0.,
+            );
+        }
+    }
+}
+
+pub fn terrace(s: f32, side: f32) -> Vec3 {
+    ground(s, side * (half_width(s) + 9.4))
+}
+
+pub struct Course {
+    pub mesh: Mesh,
+    offsets: Vec<u32>,
+    pub landscape: u32,
+}
+impl Course {
+    pub fn new() -> Self {
+        let mut mesh = Mesh::default();
+        let mut offsets = vec![];
+        let mut rng = Rand(531937);
+        let alps = crate::alpen::Alpen::load();
+        mountains(&mut mesh);
+        if crate::course::panorama() {
+            panorama(&mut mesh);
+        }
+        if stelvio() {
+            crate::stelvio::town(&mut mesh);
+        }
+        use crate::course::Track;
+        match crate::course::active() {
+            Track::Schladming => crate::schladming::town(&mut mesh),
+            Track::Ganslern => crate::ganslern::town(&mut mesh),
+            Track::Campiglio => crate::campiglio::town(&mut mesh),
+            Track::Levi => crate::levi::town(&mut mesh),
+            Track::Adelboden => crate::adelboden::town(&mut mesh),
+            Track::WengenSlalom => crate::wengen_slalom::town(&mut mesh),
+            Track::Flachau => crate::flachau::town(&mut mesh),
+            _ => {}
+        }
+        if nationale() {
+            crate::nationale::valley(&mut mesh);
+        }
+        if corviglia() {
+            crate::corviglia::valley(&mut mesh);
+        }
+        if kandahar() {
+            crate::kandahar::valley(&mut mesh);
+        }
+        if crate::course::active() == crate::course::Track::Kvitfjell {
+            crate::kvitfjell::valley(&mut mesh);
+        }
+        let landscape = mesh.i.len() as u32;
+        for k in -2..(length() as i32 / 50 + 4) {
+            let s = k as f32 * 50.;
+            offsets.push(mesh.i.len() as u32);
+            terrain(&mut mesh, s);
+            barriers(&mut mesh, s);
+            for &apex in crate::course::info().turns {
+                let turn = frame(apex).curvature.signum();
+                for at in [apex - 17., apex] {
+                    if !(s..s + 50.).contains(&at) {
+                        continue;
+                    }
+                    // Auf der Kurvenaußenseite über der Fangnetzkante.
+                    let f = frame(at);
+                    let foot = f.at(-turn * (half_width(at) + 1.55));
+                    let right = f.right() * 0.95;
+                    for p in [foot - right * 0.83, foot + right * 0.83] {
+                        mesh.block(p + Vec3::Y * 0.84, vec3(0.075, 2.44, 0.075), 0x293446);
+                    }
+                    let a = foot + Vec3::Y * 2.52;
+                    let b = foot + Vec3::Y * 1.46;
+                    let uv = if turn > 0. {
+                        uvs(0., 0., 1., 1.)
+                    } else {
+                        uvs(1., 0., 0., 1.)
+                    };
+                    mesh.quad(
+                        [a - right, a + right, b + right, b - right],
+                        -f.forward(),
+                        rgb(0xeb300e),
+                        0.,
+                        CHEVRON,
+                        uv,
+                    );
+                }
+            }
+            for split in splits() {
+                if (s..s + 50.).contains(&split) {
+                    for side in [-1., 1.] {
+                        let foot = track(split, side * (half_width(split) + 0.8));
+                        mesh.block(foot + Vec3::Y * 2.7, vec3(0.095, 5.4, 0.095), 0x212730);
+                        let a = foot + Vec3::Y * 5.31;
+                        let b = a - Vec3::Y * 3.82;
+                        let span = frame(split).right() * 0.99 * side;
+                        mesh.quad(
+                            [b, a, a + span, b + span],
+                            -frame(split).forward(),
+                            rgb(0x103152),
+                            0.,
+                            LOGO,
+                            if side < 0. {
+                                uvs(1., 0.75, 0., 1.)
+                            } else {
+                                uvs(0., 0.75, 1., 1.)
+                            },
+                        );
+                    }
+                    let d = half_width(split);
+                    let a = |ds, dx| track(split + ds, dx) + Vec3::Y * 0.023;
+                    mesh.face(
+                        [a(-0.18, -d), a(-0.18, d), a(0.18, d), a(0.18, -d)],
+                        rgb(0x0075ad),
+                        MARK,
+                    );
+                }
+            }
+            if !crate::course::slalom() {
+                for (idx, g) in gates().iter().enumerate() {
+                    if (s..s + 50.).contains(&g.s) {
+                        gate(&mut mesh, g, idx);
+                    }
+                }
+            }
+            if k == -1 {
+                crate::start::house(&mut mesh);
+            }
+            if k == length() as i32 / 50 {
+                finish_arch(&mut mesh, length());
+            }
+            for (variant, (a, side)) in chalets().iter().copied().enumerate() {
+                if (s..s + 50.).contains(&a) {
+                    let first = mesh.v.len();
+                    let p = terrace(a, side);
+                    crate::huette::chalet(&mut mesh, p, side, variant);
+                    rotate_since(&mut mesh, first, p, a);
+                }
+            }
+            forest(&mut mesh, s, &mut rng, &alps);
+            for group in crate::audience::groups(crate::course::active()) {
+                if group.stand || !(s..s + 50.).contains(&group.s) {
+                    continue;
+                }
+                let side = group.side;
+                let count = if group.s > length() - 115. { 22 } else { 11 };
+                for i in 0..count {
+                    let id = (group.s as usize * 113 + i) * 179;
+                    let at = group.s + (i as f32 - 0.5 * (count - 1) as f32) * 0.84;
+                    let x = (half_width(at) + 1.85 + 0.12 * (id % 5) as f32) * side;
+                    let p = ground(at, x) - Vec3::Y * 0.12;
+                    let first = mesh.v.len();
+                    crate::saslong::spectator(&mut mesh, p, side, id);
+                    rotate_since(&mut mesh, first, p, at);
+                }
+            }
+            if wengen() {
+                crate::wengen::landmarks(&mut mesh, s, &alps);
+            }
+            if let Some(t) = crate::tour::active() {
+                crate::tour::landmarks(&mut mesh, s, t);
+            }
+            if nationale() {
+                crate::nationale::landmarks(&mut mesh, s);
+            }
+            if corviglia() {
+                crate::corviglia::landmarks(&mut mesh, s);
+            }
+            if kandahar() {
+                crate::kandahar::landmarks(&mut mesh, s);
+            }
+            if stelvio() {
+                crate::stelvio::landmarks(&mut mesh, s);
+            }
+            if saslong() {
+                crate::saslong::landmarks(&mut mesh, s);
+            }
+            for &(crossing, angle) in crate::course::info().lifts {
+                if (s..s + 50.).contains(&crossing) {
+                    alps.lift(&mut mesh, crossing, angle - frame(crossing).angle);
+                }
+            }
+        }
+        offsets.push(mesh.i.len() as u32);
+        Self {
+            mesh,
+            offsets,
+            landscape,
+        }
+    }
+    pub fn range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
+        let id = |s: f32| {
+            self.offsets
+                [((s / 50.).floor() as i32 + 2).clamp(0, self.offsets.len() as i32 - 1) as usize]
+        };
+        id(s - back)..id(s + front + 50.)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn chalet_terraces_leave_the_course_intact() {
+        for (s, side) in chalets().iter().copied() {
+            let origin = terrace(s, side);
+            for dz in [-2., 0., 2.] {
+                let z = s + dz;
+                let mid = side * (half_width(s) + 9.4);
+                for dx in [-2., 0., 2.] {
+                    assert!((hill(z, mid + dx) - origin.y).abs() < 0.001);
+                }
+                for x in [-half_width(z), 0., half_width(z)] {
+                    assert_eq!(hill(z, x), track(z, x).y);
+                }
+            }
+        }
+    }
+}

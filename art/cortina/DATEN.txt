@@ -1,0 +1,75 @@
+OLYMPIA DELLE TOFANE IN CORTINA D'AMPEZZO
+
+RENNSTRECKE
+
+Das erste Abfahrtstraining des Damenweltcups vom 16. Jänner 2025
+liefert die Eckdaten. Die FIS nennt 2.660 m Streckenlänge, 2.320 m
+Starthöhe, 1.560 m Zielhöhe und 37 Tore. Homologation 15270/12/23.
+https://medias1.fis-ski.com/pdf/2025/AL/5024/2025AL5024SLT1.pdf#page=2
+
+Streckenabschnitte, Höhenprofil und charakteristische Passagen
+https://cdn-vortex.juniper-xs.it/x00001/public/6741933FE17D471DA1781CD8C50E34BA/WebElements/D3C0FDE3CF5A45C48C35706C33A4033B.pdf#page=9
+https://www.sportdaily.it/Sport-Invernali/descrizione-olimpia-tofane-cortina.html
+https://www.impianticortina.it/en/ski-slopes-tofana-area-cortina/
+
+GELÄNDE
+
+5m Resolution Digital Terrain Model for Italy (HR-DTM-5m), Version 1.1
+Mario Panza, Marina Muto, Mauro Rossi, Massimiliano Alvioli,
+Giulio Iovine und Ivan Marchesini, Zenodo, 5. März 2026, CC BY 4.0
+https://doi.org/10.5281/zenodo.18872933
+https://creativecommons.org/licenses/by/4.0/
+
+Das italienische Gelände kombiniert regionale Laserscandaten mit
+TINITALY 1.1. Die beiden Ausschnitte verwenden dieselbe Projektion
+RDN2008 / Italy zone (EPSG 6875). Lokaler Ursprung E 7007000, N 5148000.
+x wächst nach Osten, z nach Süden. Alle Längen sind in Metern angegeben.
+Raster.txt enthält die verwendeten Bytebereiche und SHA-256-Prüfsummen
+der komprimierten Kachelreihen aus HRDTM5m.
+
+Tofane.dgm       800 × 800 Zellen im Abstand 5 m
+Erste Zellmitte  x -1997,5 und z -1997,5
+Dolomiten.dgm    680 × 680 Zellen im Abstand 30 m
+Erste Zellmitte  x -10197,5 und z -10197,5
+
+Beide Dateien enthalten Meereshöhen in Dezimetern, auf ganze Dezimeter
+gerundet, jeweils als vorzeichenlose 16-Bit-Werte in Little Endian ohne
+Dateikopf. Die erste Zeile beginnt im Nordwesten und läuft nach Osten.
+Das Panorama übernimmt in beiden Richtungen jede sechste Rasterzelle.
+
+PISTENLINIE
+
+Olympia.csv enthält die abgeleitete Liniengeometrie unter ODbL 1.0.
+© OpenStreetMap-Mitwirkende, abgerufen am 15. Dezember 2026
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die 60 Punkte stehen in Abfahrtsrichtung. Die ersten beiden Spalten
+geben x und z an. Die dritte Spalte enthält die bilinear interpolierte
+Höhe aus HR-DTM-5m. Bei 45 Punkten gibt die letzte Spalte die unverändert
+übernommene OSM-Knoten-ID an. Ein leeres Feld kennzeichnet einen für
+die Spielstrecke gesetzten Punkt.
+
+Der Start orientiert sich am Grundriss der Hütte oberhalb der Bergstation
+Forcella Pomedes. Fünf eigene Punkte führen an die Piste Caprioli.
+Ab Knoten 10710756682 geht es über die Abzweigung 376724511 in den Schuss.
+https://www.openstreetmap.org/way/337413093
+https://www.openstreetmap.org/way/851560206
+https://www.openstreetmap.org/way/99343082
+
+Zwei Punkte verbinden die Einfahrt bei Duca d'Aosta mit der Stratofana
+und umgehen den kurzen Gegenanstieg zum Lift. Im unteren Teil liegen
+acht Punkte für die Variante di Rumerlo innerhalb der kartierten
+Pistenfläche. Das Ziel liegt am Knoten 8008909864.
+https://www.openstreetmap.org/way/243086802
+https://www.openstreetmap.org/way/1476589947
+
+UMSETZUNG IM SPIEL
+
+Die Verbindung der 60 Punkte einschließlich ihrer Höhen ergibt rund
+2.534 m. Das Spiel glättet die Linie, passt die Höhen an Start und Ziel
+von 2.315,2 und 1.562,2 m an die FIS-Vorgaben an und skaliert die
+Bogenlänge auf 2.660 Rennmeter. Torpositionen, Sprungkanten, Querhänge,
+Pistenbreite und Zwischenzeiten sind für das Spiel ausgelegt. Die
+Felswände beiderseits des Schuss und das Rifugio bei Duca d'Aosta sind
+eigene Gestaltungen. Die Torfolge bildet keine historische Setzung ab.

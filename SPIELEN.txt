@@ -1,0 +1,401 @@
+GIPFELSTURM
+Kitzbühel   /   Wengen   /   Gröden   /   Bormio   /   Garmisch   /   St. Moritz   /   Crans-Montana
+Beaver Creek   /   Kvitfjell   /   Cortina   /   Courchevel   /   Zauchensee
+Slalom   /   Schladming   /   Kitzbühel   /   Madonna di Campiglio   /   Levi
+Adelboden   /   Wengen   /   Flachau
+
+ZIP entpacken und Gipfelsturm.exe doppelklicken.
+Mit N den Namen setzen, mit F die Figur anziehen. F1 zeigt die Steuerung.
+Im Hauptmenü wechselt C zwischen Fahrer und Ausrüstung.
+Im Rennen schaltet C zur tiefen Nahkamera und wieder zurück. Bei höherem
+Tempo rückt die Kamera näher an die Piste und der Blickwinkel wird weiter.
+Die Standardansicht gibt dir mehr Überblick über die nächste Torfolge.
+Blender und Rust werden auf den Spielrechnern nicht benötigt.
+
+SLALOM
+
+Drücke L im Hauptmenü oder klicke oben auf SLALOM. Schladming ist
+vorgewählt. Noch einmal L oder T öffnet die Auswahl aller sieben Hänge.
+Mit den Pfeiltasten wählen und mit Enter bestätigen. In der Auswahl
+wechselt L zwischen Abfahrt und Slalom. Im Hauptmenü startet Enter
+das Zeitfahren, K öffnet das KI-Rennen. Für ein gemeinsames Einzelrennen
+wählt der Gastgeber erst den Hang und dann RENNEN ERSTELLEN.
+Mit SCHI oder RODEL kommst du zurück zur letzten Abfahrt.
+
+Schladming              Planai Nachtslalom                596 m   65 Tore
+Kitzbühel               Ganslern                          590 m   59 Tore
+Madonna di Campiglio    Canalone Miramonti                470 m   50 Tore
+Levi                    Levi Black                        652 m   69 Tore
+Adelboden               Chuenisbärgli                     622 m   62 Tore
+Wengen                  Lauberhorn Slalom                 644 m   64 Tore
+Flachau                 Hermann-Maier-Weltcupstrecke      637 m   65 Tore
+
+Folge der goldenen Spur im Schnee. Das nächste Tor erkennst du an den
+goldenen Markierungen auf beiden Stangen. Lenke mit kurzen Impulsen auf
+A und D. Schau einen Schwung voraus und wechsle schon vor der Stange
+die Kante. Halte W für die Slalomhocke auf offenen Passagen. Für enge
+Torfolgen lass W wieder los, damit die Schi schneller umkanten. S bremst.
+Fährst du eng um eine Stange, geht der Oberkörper nach innen und die
+Außenhand drückt sie mit dem Handschutz weg. Das passiert automatisch.
+
+Wenn du nach einer engen Kurve langsam bist, richte die Schi gerade aus
+und halte Shift. Unter 25 km/h setzt du bei jedem Schlittschuhschritt
+beide Stöcke ein. Danach schiebst du nur mit den Beinen an. Bis 40 km/h
+klingt der Schub aus. Hältst du W dazu, gehst du wieder in die Hocke.
+Beim Lenken oder Bremsen hört der Schub sofort auf.
+
+Mit H wechselst du auch während der Fahrt zwischen der Spur und der
+Ansicht mit Minikarte und drei Pfeilen. Der große Pfeil zeigt, auf
+welcher Seite du an der inneren Stange vorbeifährst. Bei zwei gleichen
+Pfeilen bleibst du auf derselben Seite. Die Hilfe lenkt und bremst
+nicht. Im LAN wählt jeder selbst seine Ansicht.
+
+Die Planai hat 65 Tore und 63 Richtungswechsel auf 596 Metern.
+Entscheidend ist der erste Durchtritt jeder Schispitze. Sind beide innen
+durch, darfst du sofort umkanten und die Stange mit dem Körper umlegen.
+R öffnet die Werkstatt mit drei Slalomski. Die Wahl von Modell und
+Schliff bleibt unabhängig von der Abfahrt gespeichert.
+
+Im Zeitfahren hat jeder Hang eigene Bestzeiten und Geister. Direkt zur
+Auswahl mit Gipfelsturm.exe --ganslern --strecken. Weitere Startoptionen
+sind --schladming, --campiglio, --levi, --adelboden, --wengen-slalom
+und --flachau.
+
+SLALOM-WELTCUP
+
+Im Slalom öffnet W den Büro-Weltcup. Für die Saison gegen die KI drücke
+K und dann W. Die Saison beginnt in Schladming und endet in Flachau.
+Jeder Hang hat zwei Durchgänge mit unterschiedlicher Torsetzung.
+Im ersten Lauf startet ihr gemeinsam. Im zweiten fährt die langsamste
+gültige Zeit zuerst, die schnellste zuletzt. Die Startboxen öffnen sich
+mit einer Sekunde Abstand. Wartezeit zählt nicht zur Rennzeit.
+Beide Zeiten inklusive zwei Sekunden pro Torfehler werden addiert.
+Ein Sturz in einem der Läufe bedeutet null Punkte für diesen Ort.
+Wer im ersten Lauf ausscheidet, steigt am nächsten Hang wieder ein.
+
+SCHI ODER RODEL
+
+S wechselt im Hauptmenü die Disziplin. Du kannst oben auch SCHI anklicken.
+Beim Doppelklick ist Rodel voreingestellt. Für einen direkten Schistart
+kannst du Gipfelsturm.exe mit der Option --schi aufrufen.
+
+Bei Grün stößt du dich auf Schi automatisch mit beiden Stöcken ab.
+Nach zwei weiteren Schüben gehst du mit gehaltenem W in die Hocke.
+Du kannst W schon vor dem Start drücken. Mit A und D carvst du durch die Tore.
+Lass W vor engen Kurven los. Mit S stellst du die Schi zum Bremsen quer.
+Drücke Shift kurz vor einer Kante und richte dich zur Landung gerade aus.
+Bei einem Sturz lösen sich Schi und Stöcke. Der Lauf ist dann vorbei.
+
+Beide Schispitzen müssen zwischen den Innenstangen durch. Jede Spitze
+zählt genau dann, wenn sie die Torlinie zum ersten Mal überquert.
+Nachträgliches Querstellen ändert die Wertung nicht. Mit dem Körper
+darfst du die Stange ohne Tempoverlust umlegen. Ein Schitreffer kann
+dich abbremsen. Eine oder beide Spitzen außen kosten pro Tor zwei Sekunden.
+Verwendet im LAN alle dieselbe Spielversion.
+
+R öffnet die Schiwerkstatt. Links und rechts blättern, oben und unten
+wechseln zwischen Modell und Schliff. E empfiehlt eine Kombination fürs
+Wetter. Enter montiert sie. P öffnet die Feinabstimmung.
+
+Allround    184 cm   Direkt beim Einlenken, gut für den ersten Lauf.
+Super-G     198 cm   Ruhiger bei der Landung.
+Abfahrt     218 cm   Schnell im Schuss, sensibel in der Kurve.
+Universal passt bei wechselndem Wetter, Rennschliff auf Eis und der
+Neuschnee-Schliff bei weichem Schnee.
+
+Für jede Disziplin gibt es eigene Bestzeiten, Geister, Ausrüstung und
+Weltcup-Spielstände. Namen und Outfits bleiben überall gleich.
+
+ALLEINE GEGEN DIE KI
+
+K öffnet die Gegnerauswahl. Mit den Pfeiltasten oder der Maus wählst du
+1 bis 7 Gegner und die Stufe Einsteiger, Sport oder Profi.
+Enter öffnet das Einzelrennen, W den KI-Weltcup. In der Lobby startet
+Enter den Lauf. Die KI fährt mit derselben Physik und denselben Torstrafen.
+Bist du im Ziel, spult Enter die übrigen Fahrten bis ins Ziel vor.
+
+Im KI-Weltcup fährst du 24 Abfahrtsläufe oder 14 Slalomläufe. Mit K und W
+setzt du deine Saison fort. Gegnerzahl und Stufe bleiben für die Saison
+gleich. Um sie zu wechseln, in der KI-Auswahl neu einstellen und im
+Kalender „Neue Saison“ wählen. Der Büro-Weltcup bleibt separat.
+Für ein Rennen mit Kollegen wähle direkt im Hauptmenü W oder „Beitreten“.
+
+RODELWERKSTATT
+
+R öffnet vor dem Start die Werkstatt. Links und rechts blättern,
+oben und unten wechseln zwischen Rodel und Kufen. A und D drehen das
+Modell. Alternativ die Rodel mit der Maus ziehen. E empfiehlt eine
+Kombination für das aktuelle Wetter. Enter montiert, Esc verwirft.
+
+Klassik          Esche und geflochtener Sitz, direkte Lenkung.
+Tourenrodel      Breiter und ruhiger bei Landungen, mehr Widerstand.
+Rennrodel        Flacher Bug, schnelles Gleiten, empfindlicher bei Fehlern.
+Universal        Für wechselnde Verhältnisse.
+Eiskante         Mehr Halt auf Eis, etwas weniger Gleittempo.
+Pulver           Gleitet im Neuschnee leichter, rutscht auf Eis stärker.
+
+Die gewählte Rodel und ihre Kufen bleiben für deinen Fahrernamen montiert.
+Mit P kannst du für jede Strecke und jedes Wetter die 100 Punkte verteilen.
+
+STRECKENAUSWAHL
+
+T öffnet die Streckenauswahl mit Höhenprofil und bewegter Vorschau.
+Hoch und Runter blättern durch die Liste, Links und Rechts wechseln
+die Spalte. Die Auswahl funktioniert auch per Mausklick.
+Enter übernimmt die Auswahl, Esc verwirft sie. Starte dann „Zeitfahren“
+oder „Rennen erstellen“. Der Host kann vor dem Start auch in der Lobby
+mit T wechseln. Alle Gäste fahren automatisch auf der Strecke des Hosts.
+
+Streif                Kitzbühel       3.200 m   36 Tore     858 Höhenmeter
+Lauberhorn            Wengen          4.480 m   48 Tore   1.028 Höhenmeter
+Saslong               Gröden          3.446 m   43 Tore     839 Höhenmeter
+Stelvio               Bormio          3.250 m   43 Tore   1.010 Höhenmeter
+Kandahar              Garmisch        3.330 m   45 Tore     920 Höhenmeter
+Corviglia             St. Moritz      3.050 m   39 Tore     800 Höhenmeter
+Nationale             Crans-Montana   3.600 m   39 Tore     954 Höhenmeter
+Birds of Prey         Beaver Creek    2.623 m   35 Tore     753 Höhenmeter
+Olympiabakken         Kvitfjell       3.035 m   30 Tore     838 Höhenmeter
+Olympia delle Tofane  Cortina         2.660 m   37 Tore     760 Höhenmeter
+L’Éclipse             Courchevel      3.100 m   40 Tore     945 Höhenmeter
+Kälberloch            Zauchensee      3.005 m   40 Tore     796 Höhenmeter
+
+Alle zwölf Abfahrten haben zwei Zwischenzeiten und vier Absprungkanten.
+Bestzeiten und Geister zählen pro Strecke und Wetter. Unter „Original“
+findest du die bisherigen Fahrten. Alle Abstimmungen treten in derselben
+Wetterwertung an.
+
+WETTER & ABSTIMMUNG
+
+P öffnet die Vorbereitung im Hauptmenü und in der Rennlobby. Oben das
+Wetter anklicken oder mit links und rechts wechseln. Z würfelt einmal
+eine andere Wetterlage aus. Die Auswahl bleibt auch bei einer Revanche
+gleich, bis du sie wieder änderst.
+
+Original     Wie bisher, mit Flutlicht in Bormio und Schnee in Garmisch.
+Sonnig       Feste Piste. Auf den Geraden in die Hocke gehen.
+Vereist      Längerer Bremsweg. Früh einlenken und die Hocke lösen.
+Schneefall   Mehr Widerstand. Tempo aus den Steilhängen mitnehmen.
+Nebel        Wenig Sicht. Vor Kuppen auf die Kurvenanzeige achten.
+Tiefschnee   Der blaue Streifen durch die Tormitten ist am schnellsten.
+Flutlicht    An den beleuchteten Rändern und den Toren orientieren.
+Dynamisch    Sonne am Start, eisige Nebelbank, Schnee im Zielhang.
+             Der Wechsel erfolgt für alle an denselben Streckenmetern.
+
+E empfiehlt eine Abstimmung für die aktuelle Strecke und Wetterlage.
+Mit 1 bis 5 oder per Klick kannst du diese Presets ausprobieren.
+
+Taste   Preset       Gleiten   Kantengriff   Stabilität
+  1     Allround       35          35            30
+  2     Tempo          60          25            15
+  3     Eis            25          55            20
+  4     Sprünge        25          20            55
+  5     Tiefschnee     45          10            45
+
+Gleiten erhält Tempo, Kantengriff hilft beim Lenken und Bremsen.
+Stabilität dämpft Drifts und harte Landungen und hilft im Pulverschnee.
+Kufen und Schikanten kratzen auf Eis und klingen im Neuschnee dumpfer.
+Du kannst die Balken mit der Maus ziehen oder die Pfeiltasten nutzen.
+Oben und unten wählen die Zeile, links und rechts ändern den Wert.
+Mit Minus gibst du fünf Punkte frei. Plus nimmt bei vollem Budget
+fünf Punkte vom höchsten anderen Wert. Verteile alle 100 Punkte.
+Enter speichert pro Fahrername, Strecke und Wetter. Esc verwirft.
+
+FAHRER & OUTFIT
+
+Über F oder „Fahrer & Outfit“ im Hauptmenü wählst du Max, Lena, Toni
+oder Nora. Kombiniere deine Jacke mit einem Helm und einer Skibrille.
+„Startfarbe“ übernimmt die Farbe deines Startplatzes, „Team“ passt den
+Helm an die Jacke an. Alle Figuren fahren gleich schnell.
+
+Mit der Maus anklicken oder mit den Pfeiltasten auswählen. Oben und
+unten wechseln die Kategorie, links und rechts wechseln die Variante.
+Ziehe die Figur mit der Maus oder drehe sie mit A und D. Mit C siehst
+du die Details aus der Nähe. Enter übernimmt, Esc verwirft Änderungen.
+Das Spiel merkt sich die Auswahl für jeden Namen auf diesem Rechner.
+
+GEMEINSAM IM BÜRO
+
+1. Alle starten im gleichen LAN die neue Version (LAN-Protokoll 16).
+   Ältere Versionen können dem Rennen nicht beitreten.
+2. Der Host wählt Schi oder Rodel und dann „Rennen erstellen“.
+   Die Gäste übernehmen die Disziplin für die Dauer des Rennraums.
+3. Die anderen wählen „Beitreten“ und klicken auf den Namen des Hosts.
+   Falls die Liste leer bleibt, die IPv4-Adresse aus der Lobby eingeben
+   und „Verbinden“ drücken.
+4. Der Host legt Strecke und Wetter fest. Mit P stimmt jeder seine
+   eigene Ausrüstung ab. R öffnet die Werkstatt. Solange jemand die
+   Vorbereitung offen hat, wartet das Rennen. Sind alle fertig,
+   startet der Host mit Enter.
+   Bis zu acht Personen starten nebeneinander aus dem Starthaus.
+   Farbe und Nummer der Schranke passen zur Jacke. Bei Grün klappen
+   die Schranken herunter und alle fahren gleichzeitig los.
+5. Sind alle im Ziel, kann der Host eine Revanche starten oder zur
+   Lobby zurückkehren. Dort können weitere Fahrer einsteigen.
+
+Das Spiel braucht keine Anmeldung und keinen Internetserver.
+Bei Netzwerkproblemen muss die Verbindung zum Host über UDP 42736
+im Büronetz möglich sein. Die Suche verwendet IPv4-Broadcast.
+Wenn euer Netz direkte Verbindungen sperrt, bitte mit der IT klären.
+
+BÜRO-WELTCUP
+
+1. Jeder setzt mit N einen eigenen Namen. Behaltet diesen Namen für die
+   ganze Saison. Der Host öffnet mit W den Kalender und wählt
+   „Weltcup erstellen“. Die anderen wählen „Beitreten“ im Hauptmenü
+   und suchen den Eintrag mit „Cup“ oder geben die IP des Hosts ein.
+2. Es geht über zwölf Abfahrten oder sieben Slalomhänge. Für
+   beide Läufe eines Orts gilt dasselbe Wetter. Nach sieben verschiedenen
+   Wetterlagen wird neu gemischt. Keine zwei benachbarten Orte haben
+   dieselbe Wetterlage. Die Strecke wechselt automatisch.
+3. Sind alle da, startet der Host die 60 Sekunden Vorbereitung. Mit P die
+   Ausrüstung einstellen und Enter drücken. Nach Ablauf gilt die zuletzt
+   bestätigte Abstimmung, auch bei offenem Menü. Wenn alle bereit sind,
+   kann der Host die Wartezeit mit „Jetzt starten“ abkürzen.
+4. Nach dem ersten Lauf öffnet der Host die Lobby für Lauf zwei.
+   In der Abfahrt zählt die bessere Zeit, im Slalom die Summe beider
+   Zeiten, jeweils inklusive Torstrafen. G zeigt die Gesamtwertung
+   in der Lobby und im Ergebnis. Mit dem zweiten Lauf stehen die Punkte
+   für dieses Rennen fest. Die besten drei der Saison kommen aufs Podest.
+5. Die Plätze 1 bis 8 erhalten 100, 80, 60, 50, 45, 40, 36 und 32 Punkte.
+   Bei gleichen Hundertsteln teilen sich Fahrer den Platz und die Punkte.
+   Bei Punktegleichstand zählen Siege, dann zweite Plätze und so weiter.
+   In der Abfahrt reicht ein gültiger Lauf. Im Slalom brauchst du beide.
+
+Pause bis morgen? Nach dem Ergebnis mit Esc verlassen. Der Host speichert
+automatisch nach jedem abgeschlossenen Lauf. Auf demselben Host-PC mit
+demselben Namen über W und „Fortsetzen“ weitermachen. Die Kollegen treten
+wieder mit ihren bisherigen Namen bei. Die Reihenfolge darf sich ändern.
+Bis zu acht Namen passen in eine Saison. Neue Fahrer können zwischen den
+Läufen einsteigen, solange noch Saisonplätze frei sind.
+
+Ältere Abfahrtsspielstände mit fünf, sechs oder sieben Orten bekommen alle fehlenden
+Abfahrten dazu. Das gilt auch für abgeschlossene Saisons. Bisherige
+Zeiten, Punkte, Fahrer und die bereits ausgelosten Bedingungen bleiben
+erhalten.
+„Neue Saison“ archiviert den letzten Stand nach Bestätigung als Datei.
+Die aktive Saison und die Archive liegen auf dem Rechner des Hosts unter
+%LOCALAPPDATA%\Gipfelsturm\Weltcup für Rodel bzw. im Nachbarordner
+Weltcup-Schi für die Schiabfahrt und Weltcup-Slalom für den Slalom.
+
+AM SELBEN PC
+
+Namen mit N wechseln und abwechselnd „Zeitfahren“ spielen.
+„Bestzeiten“ zeigt die acht schnellsten Namen unter diesem Windows-Konto.
+Deine schnellste Solofahrt kannst du als Geist einblenden.
+
+FAHREN
+
+Du fährst von selbst los. Zwischen den gleichfarbigen Fahnen
+durchfahren. Jedes verpasste Tor kostet zwei Sekunden. Für den Sieg
+zählt die Gesamtzeit mit allen Strafen. Die Fahrer blockieren einander
+nicht. Auf geraden Abschnitten in die Hocke gehen. Vor engen Kurven
+aufrichten und früh einlenken. Am Rand bremst der Schnee.
+
+Bei einem harten seitlichen Einschlag oder einer schiefen Landung
+kannst du stürzen. Damit ist dein Lauf sofort vorbei. DNF bedeutet
+„ausgeschieden“. Die Uhr stoppt beim Sturz, auch wenn du anschließend
+über die Ziellinie rutschst. Es gibt keine Bestzeit und keinen Geist.
+Im Zeitfahren startet R den nächsten Versuch. Im KI-Rennen wird nach
+dem Sturz die restliche Fahrt der Gegner vorgespult. Im LAN fahren
+die anderen weiter, bis alle im Ziel oder ausgeschieden sind.
+Im Abfahrtsweltcup zählt die bessere gültige Zeit der beiden Läufe.
+Im Slalom-Weltcup musst du in beiden Läufen ins Ziel kommen.
+
+Die Anzeige über dem Tacho zeigt die Richtung und eine Empfehlung fürs
+Kurventempo. In der Hocke lenkst du schwächer. Vor dem Karussell
+W lösen und mit S kurz anbremsen. Für den eisigen Steilhang früh auf die
+Gegenkurve einstellen. Im Brückenschuss und im Gschöss Tempo mitnehmen.
+
+Wenn vor der Kante „JETZT“ erscheint, Shift kurz drücken. Du fliegst
+flacher und kannst nach der Landung früher lenken. Gedrückt halten löst
+das Manöver nur einmal aus. In der Luft kannst du die Richtung nicht
+mehr ändern. Auf der Streif sind im Zielschuss etwa 140 km/h möglich.
+
+In Wengen vor dem Hundschopf gerade ausrichten. Vor dem Kernen-S
+rechtzeitig bremsen, dann unter der Bahn durch. Im Hanneggschuss sind
+über 150 km/h drin. Vor dem Ziel-S wieder aus der Hocke gehen.
+
+In Gröden auf den Sochers-Mauern Tempo holen und die Kamelbuckel
+möglichst gerade anfahren. Mit Shift am zweiten Buckel flacher springen.
+Nach der Landung siehst du die Sprungweite kurz unten im Bild. In der
+welligen Ciaslat die Hocke lösen. Vor der eisigen Nucia-Kurve bremsen,
+dann über den Tunnelsprung ins Zielstadion von Ruacia.
+
+In Bormio vor der eisigen Carcentina die Hocke lösen und früh einlenken.
+Am Bogen von San Pietro gerade ausrichten und die Kante mit Shift
+drücken. Nach der Landung im Steilhang Tempo mitnehmen. Am Muro Finale
+die Richtung wechseln und den letzten Sprung ins Stadion gerade anfahren.
+
+In Garmisch rechtzeitig fürs S am Seele aufrichten. Vor dem
+Seilbahnsprung auf dem Eis gerade stellen und mit Shift die Kante
+drücken. Nach der Landung erscheint die Sprungweite. Am Freien Fall
+siehst du das Gefälle live. Vor der Linkskurve zum Tauber-Schuss
+kurz bremsen, dann in der Hocke über den Zielsprung.
+
+In St. Moritz schon im Starthaus W halten. Im Free Fall geht es mit
+100 % Gefälle los. Vor der Haarnadel aufrichten. Vor dem Seesprung
+gerade stellen und mit Shift die Kante drücken. Vor dem Doppel-S kurz
+bremsen, um die zweite Kurve zu erwischen.
+
+In Crans-Montana auf der Traverse Tempo mitnehmen. Die Kante bei
+Cry d’Er mit Shift drücken. Noch vor der Holzbrücke bei den Marmottes
+kurz bremsen. Bei L’Étoile die Kurve eng anfahren, damit du gerade
+auf den Saut des 4000 kommst.
+
+In Beaver Creek die Hocke vor The Brink lösen und auf dem steilen Talon
+früh einlenken. Über den Golden Eagle Jump beide Kufen oder Schi parallel
+halten. Die letzte Kuppe vor dem Ziel ist länger, als sie aussieht.
+
+In Kvitfjell vor dem Russisprung die Richtung festlegen. Mit Shift die
+Kante drücken und flacher springen. Schon in der Luft auf die Landung
+und das nächste Tor achten.
+
+In Cortina zwischen den Felswänden des Tofana-Schuss mittig bleiben.
+Vor dem Richtungswechsel nach Duca d’Aosta kurz bremsen.
+
+In Courchevel noch vor dem Saut des Jockeys durch den Bogen am Bouc Blanc
+lenken. Im Wald vor dem Mur de la Bux die Hocke lösen.
+
+In Zauchensee im oberen Teil früh auf die Linie zum Hot Air achten.
+Die Kante mit Shift drücken und vor dem engen Schlussabschnitt bremsen.
+
+A / D oder Pfeile links / rechts      Lenken
+W oder Pfeil nach oben                Hocke halten
+S oder Pfeil nach unten               Mit den Füßen bremsen
+Shift                                 Kante drücken, im Slalom anschieben
+C                                     Verfolgerkamera / Nahansicht
+G                                     Geist ein / aus im Zeitfahren
+R                                     Zeitfahren oder KI-Lauf neu starten
+Esc                                   Pause, zurück oder LAN-Ausstieg
+Leertaste                             Zeitfahren oder KI-Rennen pausieren
+B                                     Musik wechseln (Mix 2, Mix 1, aus)
+M                                     Gesamten Ton ein / aus
+F11                                   Vollbild ein / aus
+
+Im Hauptmenü kannst du auch auf „Hundertvierzig“ klicken, um den Mix
+zu wechseln. Die Musik spielt offline und gilt nur für deinen Rechner.
+
+Für die Zuschauer am besten mit Stereokopfhörern fahren. Jubel und
+Kuhglocken kommen von der jeweiligen Pistenseite. Beim Vorbeifahren
+sinkt die Tonhöhe. Der Zieljubel ertönt nur bei gültiger Zieleinfahrt.
+Mit B kannst du die Musik ausschalten und nur den Rennsound hören.
+
+Die Zeit läuft im LAN für alle weiter, auch wenn du das Ausstiegsmenü
+öffnest. Beendet der Host die Sitzung, endet sie für alle.
+
+TECHNIK
+
+Name, Outfits, Werkstatt, Abstimmungen und Bestfahrten liegen unter
+%LOCALAPPDATA%\Gipfelsturm.
+Das Spiel lädt keine Spielstände hoch. Die LAN-Daten sind unverschlüsselt.
+Für ein vertrauenswürdiges lokales Netz gedacht.
+
+Auf integrierten Grafikchips wird die Grafiklast automatisch reduziert.
+Bei Darstellungsproblemen kann die EXE aus dem Spielordner in PowerShell
+mit folgenden Optionen gestartet werden.
+
+.\Gipfelsturm.exe --dx12 --sparmodus
+
+Geländedaten, Fotos, Schriften und Rust-Bibliotheken sind in QUELLEN.txt,
+Barlow-Lizenz.txt und LIZENZEN-RUST.txt dokumentiert. Jeder der 13
+Streckenordner enthält seine eigene DATEN.txt mit Herkunft und Bearbeitung.

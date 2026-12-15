@@ -1,0 +1,81 @@
+L’ÉCLIPSE IN COURCHEVEL
+
+RENNSTRECKE
+
+Bei der WM 2023 führte die Männerabfahrt von der Loze nach Le Praz.
+Das FIS-Ergebnis des dritten Trainings am 11. Februar 2023 nennt
+2.235 m Starthöhe, 1.290 m Zielhöhe, 945 m Höhenunterschied, 3.100 m
+Streckenlänge und 40 Tore. Homologation 14186/11/21.
+https://medias1.fis-ski.com/pdf/2023/AL/0075/2023AL0075RLT3.pdf#page=2
+
+Die Reihenfolge der Schlüsselstellen vom Saut du Zénith über den
+Saut des Jockeys und den Trou Noir bis zum Mur des Braves folgt dem
+Medienführer des Veranstalters. Der Saut des Jockeys ist darin als
+weitester Sprung ausgewiesen.
+https://ski.worldcupcourchevel.com/wp-content/uploads/2026/03/AUDI-FIS-Courchevel-Media-Guide-%E2%80%93-March-2026-V13-15.pdf#page=4
+https://www.sportcourchevel.com/wp-content/uploads/SPORTSMAGAZINE_Courchevel_2020-PAP-BD.pdf#page=38
+
+GELÄNDE
+
+© IGN France, MNT LiDAR HD und RGE ALTI®, abgerufen am 15. Dezember 2026.
+Licence Ouverte / Open Licence 2.0, Etalab
+https://www.etalab.gouv.fr/licence-ouverte-open-licence/
+https://www.data.gouv.fr/datasets/mnt-lidar-hd
+https://www.data.gouv.fr/datasets/rge-alti-r
+
+Projektion RGF93 / Lambert-93 (EPSG 2154), Ursprung E 982500, N 6486500.
+x wächst nach Osten, z nach Süden. Alle Strecken und Höhen in Metern.
+Die WMS-Anfragen liefern Float32-Raster. Beide DGM enthalten die auf
+Dezimeter gerundeten Meereshöhen ohne Dateikopf als vorzeichenlose
+16-Bit-Werte in Little Endian. Die erste Zeile beginnt im Nordwesten
+und läuft nach Osten, die folgenden Zeilen laufen nach Süden.
+
+Courchevel.dgm    IGN MNT LiDAR HD, 1000 × 1600 Zellen, Abstand 2,5 m
+Erste Zellmitte   x -1248,75 und z -1998,75
+https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93&STYLES=&CRS=IGNF:LAMB93&BBOX=981250,6484500,983750,6488500&WIDTH=1000&HEIGHT=1600&FORMAT=image/x-bil%3Bbits%3D32
+SHA-256 2034ae131db34c6488cc98edc499f625b3fadec69d79cf70383573d654b43a8b
+
+Tarentaise.dgm    IGN RGE ALTI®, 750 × 750 Zellen, Abstand 30 m
+Erste Zellmitte   x -11685 und z -11735
+https://data.geopf.fr/wms-r?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RGEALTI-MNT_PYR-ZIP_FXX_LAMB93_WMS&STYLES=&CRS=IGNF:LAMB93&BBOX=970800,6475750,993300,6498250&WIDTH=750&HEIGHT=750&FORMAT=image/x-bil%3Bbits%3D32
+SHA-256 e7807004e8794ddfdf39a3d713710320a40e2f0753d2db67be200a8b42178b0a
+
+PISTENLINIE
+
+Eclipse.csv enthält die abgeleitete Liniengeometrie unter ODbL 1.0.
+© OpenStreetMap-Mitwirkende, abgerufen am 15. Dezember 2026.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die 109 Punkte stehen in Abfahrtsrichtung. Die ersten beiden Spalten
+geben x und z an. Die dritte Spalte enthält die bilinear interpolierte
+Höhe aus dem LiDAR-Raster vor der Rundung auf Dezimeter. Bei 106 Punkten
+enthält die vierte Spalte die OSM-Knoten-ID. Zwei eigene Punkte an der
+Startkuppe verbinden den Rennstart mit dem oberen Ast von L’Éclipse.
+Ab Knoten 12573222687 folgt die Linie dem Hauptast. An dessen Ende bei
+Knoten 8188506249 geht sie in die gemeinsam mit Murettes genutzte
+Schlusspassage über. Den Zielpunkt bestimmt die 1.290-m-Höhenlinie
+kurz unterhalb des Knotens 338368661. Der Auslauf ist nicht enthalten.
+https://www.openstreetmap.org/way/1358493058
+https://www.openstreetmap.org/way/867513501
+https://www.openstreetmap.org/way/655035736
+
+UMSETZUNG IM SPIEL
+
+Die räumliche Verbindung der Punkte ergibt rund 3.067 m. Das Spiel
+glättet die Linie und passt die Bogenlänge auf 3.100 Rennmeter sowie
+die Endhöhen von 2.234,63 und 1.290,12 m an die FIS-Vorgaben an.
+Abschnittsgrenzen, Schwünge, Torpositionen, Sprungkanten, Pistenbreite
+und Zwischenzeiten sind für das Spiel gesetzt. Die Linie ist eine
+Rekonstruktion, keine aufgezeichnete Fahrt oder historische Torsetzung.
+
+Die Bergstation Forêt, die beiden olympischen Schanzen und der Juryturm
+sind eigene Modelle. Ihre Lage orientiert sich an der Kartierung im
+Höhenraster. Die Schanzen folgen den beiden OSM-Anlaufachsen. Form,
+Gebäudehöhen und Ausstattung sowie die übrigen Hütten und der kreuzende
+Lift sind gestalterische Annäherungen.
+https://www.openstreetmap.org/way/329191816
+https://www.openstreetmap.org/way/340073296
+https://www.openstreetmap.org/way/340073295
+https://www.openstreetmap.org/way/340073299
+https://www.mairie-courchevel.com/services-et-infos-pratiques/amenagement-et-urbanisme/grands-projets-et-amenagement-du-territoire/tremplins-olympiques.html

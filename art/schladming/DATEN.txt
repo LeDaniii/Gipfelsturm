@@ -1,0 +1,49 @@
+SCHLADMING / PLANAI – DATENGRUNDLAGE
+Stand: 15.12.2026
+
+Eckdaten aus dem ersten Durchgang am 29.01.2025
+Start 958 m, Ziel 744 m, Differenz 214 m, 65 Tore und 63 Richtungswechsel.
+https://medias2.fis-ski.com/pdf/2025/AL/0038/2025AL0038SLR2.pdf
+Länge 596 m laut Schladming-Dachstein
+https://www.schladming-dachstein.at/de/events/top-events/nightrace
+
+GELÄNDE
+
+Mapzen / Tilezen AWS Terrain Tiles, abgerufen am 15.12.2026
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+© offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich.
+CC BY 3.0 AT, https://creativecommons.org/licenses/by/3.0/at/
+Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+Die Kacheln kombinieren mehrere Datenquellen. Die Zuordnung einzelner
+Rasterpunkte zu einer bestimmten Quelle ist im RGB-Bild nicht enthalten.
+
+Lokales Koordinatensystem in Metern um 47,389° N und 13,691° E (WGS84).
+x zeigt nach Osten und z nach Süden. Die Kacheln wurden aus dem Format
+Terrarium dekodiert (R × 256 + G + B / 256 − 32768 m), bilinear abgetastet
+und auf Dezimeter gerundet. Je Raster 241 × 241 Werte, Zeilen in Richtung
+wachsender z-Werte, je Höhe u16 im Little-Endian-Format.
+
+Planai.dgm   Zoom 14   Schritt 10 m    x und z ab −1.200 m
+Ennstal.dgm  Zoom 10   Schritt 100 m   x und z ab −12.000 m
+Die Abstände bezeichnen das Ausgaberaster, keine Messgenauigkeit.
+
+RENNSTRECKE
+
+Planai.csv beschreibt einen eigenen Kurs mit zwölf Stützpunkten vom
+Start (595, −94) zum Ziel (90, −310). Das Spiel glättet das Höhenprofil
+und passt es an Länge und Eckhöhen an. Die Torpositionen, die beiden
+Zwischenzeiten bei 195 und 395 m und das Stadion sind für das Spiel
+gestaltet. Eine GPS-Aufzeichnung des Wettkampfs wurde nicht verwendet.
+
+QUELLKACHELN
+
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8814/5735.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8815/5735.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8814/5736.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8815/5736.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8814/5737.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8815/5737.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/550/358.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/551/358.png

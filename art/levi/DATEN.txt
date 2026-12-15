@@ -1,0 +1,73 @@
+LEVI / LEVI BLACK
+FIS, Herren-Slalom 2025/26, erster Durchgang, 438 m auf 258 m, 69 Tore.
+https://medias4.fis-ski.com/pdf/2026/AL/0013/2026AL0013SLR1.pdf
+Zum flachen Beginn und dem anschließenden Steilhang
+https://www.usskiandsnowboard.org/news/tough-slalom-start-shiffrin
+
+Kartenursprung 67.787° N, 24.835° E. Referenzlinie Levi Black SL
+https://www.openstreetmap.org/relation/16686119
+https://www.openstreetmap.org/way/1222956566
+https://www.openstreetmap.org/way/1222956565
+https://www.openstreetmap.org/way/33513153
+https://www.openstreetmap.org/way/1222956564
+Start ca. 67.787072° N, 24.841558° E am oberen Ende der Slalomlinie.
+Ziel ca. 67.786542° N, 24.827325° E auf der Fortsetzung in Richtung G.1,
+nach Höheninterpolation zwischen den letzten Stützpunkten. Die Länge
+von 652 m ist aus der räumlichen Modellachse abgeleitet. Die Kachelhöhen
+liegen an Start und Ziel rund 22 m über den Rennhöhen. Beide Raster
+sind einheitlich um 22 m abgesenkt, das Relief bleibt dabei erhalten.
+
+DATENGRUNDLAGE UND VERARBEITUNG · 15.12.2026
+
+Pistenachsen © OpenStreetMap-Mitwirkende, über OpenSkiMap.
+https://tiles.openskimap.org/geojson/runs.geojson
+https://www.openstreetmap.org/copyright
+Abgeleitete Linie.csv unter ODbL 1.0, ebenso die aus den Pistenpunkten
+abgeleiteten Profilanpassungen, soweit anwendbar.
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die Koordinaten sind Modellpunkte in WGS84. Die Rennlinie folgt einer
+kubisch interpolierten Auswahl von Stützpunkten nahe der kartierten Achse.
+Es liegt keine Vermessung der tatsächlichen Start- und Zielanlagen vor.
+Die Spielengine glättet die Achse, gleicht Restdifferenzen an den Eckhöhen
+linear aus und leitet die Querneigung aus dem Gelände beiderseits der
+Linie ab. Torpositionen, Abschnittsgrenzen, Zusatzwellen und Gebäude
+sind gestalterische Annäherungen für das Spiel.
+
+Mapzen / Tilezen AWS Terrain Tiles
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+Die Kacheln enthalten keine Zuordnung einzelner Pixel zur Ursprungsquelle.
+
+Terrarium-Höhen R × 256 + G + B / 256 − 32768, bilinear aus Web Mercator
+abgetastet. Je 241 × 241 Höhenwerte in Dezimetern (u16 little endian),
+zeilenweise ab Nordwest. Nah.dgm mit 10 m Rasterweite ab (−1200, −1200),
+Fern.dgm mit 100 m ab (−12000, −12000). Lokale Meterkoordinaten x nach
+Osten und z nach Süden, 111320 m pro Breitengrad und für die Länge mit
+dem Kosinus der Ursprungsbreite skaliert. Das Rasterintervall beschreibt
+die Abtastung im Spiel, die Quelldaten können wesentlich gröber sein.
+
+Verwendete Kacheln
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9320/3945.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9321/3945.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9322/3945.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9323/3945.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9320/3946.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9321/3946.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9322/3946.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9323/3946.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9320/3947.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9321/3947.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9322/3947.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/9323/3947.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/581/245.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/582/245.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/583/245.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/581/246.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/582/246.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/583/246.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/581/247.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/582/247.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/583/247.png

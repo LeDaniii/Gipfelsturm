@@ -1,0 +1,332 @@
+GIPFELSTURM  /  Quellen und Bildnachweise
+
+SCHLADMING  /  NACHTSLALOM AUF DER PLANAI
+
+Die Streckenlänge, Eckhöhen und Toranzahl orientieren sich an der
+Veranstalterseite und dem ersten Durchgang am 29. Januar 2025.
+https://www.schladming-dachstein.at/de/events/top-events/nightrace
+https://medias2.fis-ski.com/pdf/2025/AL/0038/2025AL0038SLR2.pdf
+
+Rennaufnahmen zur Beobachtung von Kantenwechsel, Stockarbeit und Stangenkontakt
+https://www.youtube.com/watch?v=nLf9t608qv4&t=26s
+https://www.youtube.com/watch?v=d4ilU6kqPX8&t=54s
+Das Spiel enthält keine Bilder oder Tonspuren aus den Videos.
+
+Höhenraster aus Mapzen / Tilezen AWS Terrain Tiles
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+© offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich.
+CC BY 3.0 AT, https://creativecommons.org/licenses/by/3.0/at/
+Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+Die Raster wurden neu abgetastet und das Fahrprofil an die Eckhöhen
+angepasst. Die Rennlinie, Torpositionen und Gebäude sind eigene Entwürfe.
+Kacheln und Bearbeitung sind unter Schladming/DATEN.txt dokumentiert.
+
+SLALOM-WELTCUP  /  WEITERE HÄNGE
+
+Ganslern/DATEN.txt        Kitzbühel, Ganslern
+Campiglio/DATEN.txt       Madonna di Campiglio, Canalone Miramonti
+Levi/DATEN.txt            Levi Black
+Adelboden/DATEN.txt       Chuenisbärgli
+Wengen-Slalom/DATEN.txt   Lauberhorn Slalom, mit Geländedaten aus Wengen
+Flachau/DATEN.txt         Hermann-Maier-Weltcupstrecke
+
+Pistenachsen © OpenStreetMap-Mitwirkende, über OpenSkiMap.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Die abgeleiteten Pistenlinien liegen als Linie.csv bzw. Rennlinie.csv bei.
+Gelände je nach Ort aus dem DGM Tirol (© Land Tirol, CC BY 4.0),
+swissALTI3D (© Bundesamt für Landestopografie swisstopo) und
+Mapzen / Tilezen AWS Terrain Tiles. Quellen, Lizenzen und Bearbeitung
+sind in der jeweiligen DATEN.txt aufgeführt. Die Rennprofile wurden
+an die Eckhöhen und Längen angepasst. Beide Torsetzungen pro Ort
+wurden für das Spiel entworfen.
+
+STREIF AM HAHNENKAMM
+
+Digitales Geländemodell Tirol, © Land Tirol, CC BY 4.0
+https://www.data.gv.at/datasets/0454f5f3-1d8c-464e-847d-541901eb021a
+https://creativecommons.org/licenses/by/4.0/
+Verlauf © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/relation/12870777
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Das Spiel glättet die Geländehöhen und den Verlauf, ergänzt eine
+Schneedecke und passt Pistenbreite und Absprungkanten an. Die verwendeten
+Daten und Hinweise zu ihrer Bearbeitung liegen im Paket unter Streif,
+im Quellprojekt unter art/streif.
+Streckenbeschreibung und Richtwerte für die Geschwindigkeiten
+https://cdn.hahnenkamm.com/site/assets/files/24698/2022_rennstrecke_streif_de.pdf
+
+LAUBERHORN IN WENGEN
+
+Quelle: Bundesamt für Landestopografie swisstopo, swissALTI3D
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+https://www.swisstopo.admin.ch/de/nutzungsbedingungen-kostenlose-geodaten-und-geodienste
+Pistenverlauf © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/way/52331677
+https://www.openstreetmap.org/way/670568314
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Das Gelände stammt aus einem 2-m-Raster. Für das Panorama wurden
+die Werte auf 20 m gemittelt. Die Streckenlinie ist geglättet und auf
+4.480 Rennmeter skaliert. Daten, Bearbeitung und Lizenz der CSV stehen
+unter Wengen im Paket und unter art/wengen im Quellprojekt.
+Streckenbeschreibung und Abschnitte
+https://www.lauberhorn.ch/rennen/abfahrt/
+https://www.jungfrau.ch/de-ch/jungfrau-ski-region/lauberhorn-rennstrecke/
+
+SASLONG IN GRÖDEN
+
+Digitales Geländemodell Südtirols 2,5 m, Autonome Provinz Bozen, CC0
+https://data.civis.bz.it/de/dataset/modello-digitale-del-terreno-dtm-25m
+https://creativecommons.org/publicdomain/zero/1.0/
+Pistenverlauf © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/way/30002144
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Das Spiel verwendet zwei Ausschnitte des Geländes. Die geglättete Linie
+wurde im Startbereich verlängert und auf 3.446 Rennmeter skaliert.
+Kamelbuckel, Ciaslat-Wellen, Tore und Fahrbreiten sind für die Rodel
+ausgelegt. Daten und Bearbeitungshinweise liegen im Spielpaket unter
+Saslong und im Quellprojekt unter art/saslong.
+
+Streckenbeschreibung und Höhen der Schlüsselstellen
+https://www.saslong.org/de/rennen/
+https://www.saslong.org/de/news/detail/die-kernelemente-der-saslong/
+
+STELVIO IN BORMIO
+
+5m Resolution Digital Terrain Model for Italy (HR-DTM-5m), Version 1.1
+Mario Panza, Marina Muto, Mauro Rossi, Massimiliano Alvioli,
+Giulio Iovine und Ivan Marchesini, Zenodo, 5. März 2026, CC BY 4.0
+https://doi.org/10.5281/zenodo.18872933
+https://creativecommons.org/licenses/by/4.0/
+
+Pistenverlauf © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/relation/15393117
+https://www.openstreetmap.org/way/1196009338
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Streckenbeschreibung, Start, Ziel und Länge
+https://www.bormioski.eu/pista-stelvio/
+
+Die zwei Geländeausschnitte sind in Dezimeter umgerechnet und für das
+Panorama auf 25 m ausgedünnt. Der obere Pistenast am Praimont ergänzt
+die vier verknüpften Abschnitte. Das Spiel glättet die Linie und passt
+sie auf 3.250 Rennmeter an. Die Flutlichtanlage und der Zielort sind
+frei gestaltet. Daten und Bearbeitungshinweise liegen im Spielpaket
+unter Stelvio und im Quellprojekt unter art/stelvio.
+
+KANDAHAR 2 IN GARMISCH-PARTENKIRCHEN
+
+Bayerische Vermessungsverwaltung – www.geodaten.bayern.de
+Digitale Geländemodelle DGM1 und DGM5, bearbeitet, CC BY 4.0
+https://geodaten.bayern.de/opengeodata/OpenDataDetail.html?pn=dgm1
+https://geodaten.bayern.de/opengeodata/OpenDataDetail.html?pn=dgm5
+https://geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html
+https://creativecommons.org/licenses/by/4.0/
+
+Pistenverlauf, Gebäude und Seilbahn © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/way/799124724
+https://www.openstreetmap.org/way/100995049
+https://www.openstreetmap.org/way/1472589095
+https://www.openstreetmap.org/way/23948696
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Streckendaten und Reihenfolge der Abschnitte
+https://zugspitze.de/de/Unsere-Bergwelten/Highlights/Kandahar-Abfahrt
+https://de.wikipedia.org/wiki/Kandahar-Abfahrt_Garmisch
+
+Das Spiel verwendet einen Ausschnitt des DGM1, ein aus DGM5 auf 25 m
+gemitteltes Panorama und eine geglättete Linie über 3.330 Rennmeter.
+Pistenbreite, Kurven, Sprünge und Gefälle sind für die Rodel angepasst.
+Die Gebäude im Tal sind aus vereinfachten OSM-Grundrissen erzeugt.
+Daten und Bearbeitungshinweise liegen im Spielpaket unter Kandahar und
+im Quellprojekt unter art/kandahar.
+
+CORVIGLIA  /  ST. MORITZ
+
+Gelände und Panorama © Bundesamt für Landestopografie swisstopo
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+
+Pistenabschnitte, Gebäude und See © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/copyright
+https://www.openstreetmap.org/way/469481005
+
+Streckendaten der vollen Abfahrt und Free Fall
+https://medias4.fis-ski.com/pdf/2017/AL/0212/2017AL0212.pdf#page=5
+https://www.skiweltcup-stmoritz.ch/de/stories-news/freefall
+
+Höhenraster, bearbeitete Kartendaten und Nachweise liegen im Spielpaket
+unter Corviglia und im Quellprojekt unter art/corviglia.
+
+NATIONALE  /  CRANS-MONTANA
+
+Höhen und Alpenpanorama © Bundesamt für Landestopografie swisstopo
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+https://www.swisstopo.admin.ch/en/height-model-dhm25
+
+Pisten, Sessellift und Gebäude © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/copyright
+
+Eckdaten und Abschnittsnamen
+https://medias1.fis-ski.com/pdf/2026/AL/0031/2026AL0031SLT2.pdf#page=2
+https://www.cransmontana2027.ch/de/wettkaempfe/pisten/piste-nationale/
+
+Die bearbeiteten Daten und ihre Nachweise liegen im Spielpaket unter
+Nationale und im Quellprojekt unter art/nationale.
+
+BIRDS OF PREY  /  BEAVER CREEK
+
+Höhendaten USGS 3D Elevation Program (3DEP), Bearbeitung für Gipfelsturm
+https://data.usgs.gov/datacatalog/data/USGS:77ae0551-c61e-4979-aedd-d797abdcde0e
+https://bcworldcup.com/wp-content/uploads/2025/11/birdsofprey_course.pdf
+https://medias2.fis-ski.com/pdf/2025/AL/0007/2025AL0007SLR0.pdf
+
+OLYMPIABAKKEN  /  KVITFJELL
+
+Geländemodell © Kartverket, CC BY 4.0, bearbeitet
+https://www.kartverket.no/api-og-data/terrengdata
+https://worldcupkvitfjell.no/en/courses
+https://medias1.fis-ski.com/pdf/2025/AL/0050/2025AL0050SLR0.pdf#page=2
+
+OLYMPIA DELLE TOFANE  /  CORTINA D’AMPEZZO
+
+Höhenraster aus HR-DTM-5m v1.1 von Panza et al., CC BY 4.0, bearbeitet
+https://doi.org/10.5281/zenodo.18872933
+https://medias1.fis-ski.com/pdf/2025/AL/5024/2025AL5024SLT1.pdf#page=2
+
+L’ÉCLIPSE  /  COURCHEVEL
+
+Höhendaten IGN, LiDAR HD und RGE ALTI, bearbeitet
+https://www.data.gouv.fr/datasets/rge-alti-r
+https://medias1.fis-ski.com/pdf/2023/AL/0075/2023AL0075RLT3.pdf#page=2
+
+KÄLBERLOCH  /  ZAUCHENSEE
+
+Höhendaten © Land Salzburg, DGM 5 m, CC BY 4.0, bearbeitet
+https://service.salzburg.gv.at/ogd/client/showDetail/d585e816-1a36-4c76-b2dc-6db487d22ca3
+https://medias1.fis-ski.com/pdf/2024/AL/5056/2024AL5056.pdf#page=8
+
+Kartendaten der fünf Abfahrten © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+https://creativecommons.org/licenses/by/4.0/
+
+Die Höhenraster, bearbeiteten Kartenlinien, Einzelquellen und Lizenzen
+liegen im Spielpaket in Beaver, Kvitfjell, Cortina, Eclipse und Zauchensee.
+Details stehen in der jeweiligen DATEN.txt. Torpositionen, Sprungkanten
+und einzelne Kurven sind für die Fahrphysik von Gipfelsturm gesetzt.
+
+FOTOS UND TEXTUREN
+
+Hintertux Glacier view
+Foto von Tiia Monto, Wikimedia Commons, CC BY-SA 3.0
+https://commons.wikimedia.org/wiki/File:Hintertux_Glacier_view.jpg
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Die Originaldatei ist eingebettet. Der Shader projiziert einen Ausschnitt
+als Fernkulisse und passt die Farbe, den Dunst und den Lichteinfall an.
+Die angepasste Fotokulisse steht ebenfalls unter CC BY-SA 3.0.
+Die Fotokulisse dient als künstlerischer Hintergrund für Kitzbühel.
+
+Snow 01
+Normalentextur von Rob Tuytel, Poly Haven, CC0
+https://polyhaven.com/a/snow_01
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Rock Face
+Felsfarbe und Normalentextur von Greg Zaal und Dario Barresi, Poly Haven, CC0
+https://polyhaven.com/a/rock_face
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Kloofendal 48d Partly Cloudy (Pure Sky)
+Himmelsaufnahme von Greg Zaal und Jarod Guest, Poly Haven, CC0
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Barlow SemiBold und Barlow Condensed ExtraBold Italic
+Copyright 2017 The Barlow Project Authors. SIL Open Font License 1.1.
+https://github.com/jpt/barlow
+Lizenztext in Barlow-Lizenz.txt
+
+ZUSCHAUER UND KUHGLOCKEN
+
+Fünf Feld- und Gruppenaufnahmen von Freesound, jeweils unter CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+HowardV · small crowd cheering · fans.mp3
+https://freesound.org/people/HowardV/sounds/264377/
+
+FoolBoyMedia · Crowd Cheer · applaus.mp3
+https://freesound.org/people/FoolBoyMedia/sounds/397434/
+
+jessepash · Crowd.Yay.Applause.25ppl.Short.wav · zieljubel.mp3
+https://freesound.org/people/jessepash/sounds/139972/
+
+schmutz · Cow Bells.wav · glocken.mp3
+https://freesound.org/people/schmutz/sounds/359125/
+
+Sadiquecat · Cowbell multi hit · schelle.mp3
+https://freesound.org/people/Sadiquecat/sounds/801800/
+
+Das Spiel enthält die MP3-Fassungen. Die Tonmischung verwendet Ausschnitte,
+filtert tieffrequentes Rumpeln und gleicht die Pegel an. Position und Tempo
+der Rodel bestimmen Stereobild, Lautstärke, Höhen und Doppler-Effekt.
+
+MUSIK
+
+Gipfelsturm – Hundertvierzig
+Für dieses Spiel mit Suno am 14.12.2026 erstellt.
+Mix 1   https://suno.com/song/ce5b834c-ba4d-4cdf-828c-10e3c1eeffc6
+Mix 2   https://suno.com/song/7fdb0ac6-931f-420b-979e-93567d691055
+Beide Dateien sind lokal eingebettet. Das Spiel mischt die Musik mit
+den Fahrgeräuschen und überblendet das Ende bei längeren Rennen.
+
+Rust-Abhängigkeiten
+Die Hinweise und Lizenztexte der Pakete stehen in LIZENZEN-RUST.txt.
+
+GESTALTUNG UND FAHRTECHNIK
+
+Die einfache Steuerung, die Suche nach der schnellsten Linie und die
+Bestzeitjagd wurden von klassischen Ski-Abfahrtsspielen inspiriert.
+https://www.ots.at/presseaussendung/OTS_20051124_OTS0111/orf-ski-challenge-06-das-groesste-skirennen-der-welt
+https://www.srf.ch/news/schweiz/computerspiel-ski-challenge-wie-ein-luzerner-mit-dem-tablet-das-lauberhorn-runterbrettert
+https://de.wikipedia.org/wiki/Ski_Challenge
+
+Die Lenkbewegung und das Bremsen mit den Füßen orientieren sich an
+den Beschreibungen von Rodel Austria und Tirol Werbung.
+https://www.rodel-austria.at/naturbahn
+https://www.tirol.at/aktivitaeten/sport/rodeln/fahrtechniktipps
+
+Als Bewegungsreferenz für den Schistart und die Hocke diente das Video
+https://www.youtube.com/watch?v=15PwLKaq7r4
+Für den Start wurden 17 Posen anhand von Bildpunkten von Hand geschätzt.
+Verdeckte Bewegungen sind mit Gelenk- und Stocklängen ergänzt. Bilder
+und Ton des Videos sind im Spiel nicht enthalten.
+
+Bewegungsreferenzen für das Anschieben im Slalom
+Lee Morse, Ski Race Start Technique, Abschnitt zum ersten Tor
+https://www.youtube.com/watch?v=QHSdapaAZCg&t=321s
+Deutscher Skiverband, DSV-Experten-Tipps, Skating 1-1
+https://www.youtube.com/watch?v=XmAuZz3kGbY
+Die Bewegung kombiniert den alpinen Stockeinsatz mit dem seitlichen
+Beinabdruck. Animation, Geräusche und Fahrphysik entstehen in Rust.
+
+Die Rodel mit gebogenen Holzhörnern und geflochtenem Sitz ist nach
+der vom Auftraggeber gezeigten Bauform in Rust modelliert. Die vier
+Figuren Max, Lena, Toni und Nora sowie Wald, Starthaus, Hütten,
+Felsmodelle und Seilbahn wurden für das Spiel in Blender erstellt.
+Die Rennschi, Bindungen, Schuhe und Stöcke entstehen im Spiel aus
+eigenen Rust-Modellen. Die Schianimation nutzt die Gelenke der vier
+Blender-Figuren. Das Kantengeräusch wird in Rust synthetisiert.
+Die Helmdesigns, Tore, Fahrgeräusche und Benutzeroberfläche sind eigene
+Arbeiten. Gipfelsturm ist ein eigenständiges Spiel ohne Verbindung
+zum ORF oder den Herstellern der Ski Challenge.

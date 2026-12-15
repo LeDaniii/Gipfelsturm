@@ -1,0 +1,39 @@
+GIPFELSTURM  /  STREIF AM HAHNENKAMM
+Datenstand des abgerufenen Ausschnitts im Projekt vom 14.12.2026
+
+Hahnenkamm.tif
+Digitales Geländemodell Tirol, © Land Tirol, CC BY 4.0
+https://www.data.gv.at/datasets/0454f5f3-1d8c-464e-847d-541901eb021a
+https://creativecommons.org/licenses/by/4.0/
+Unveränderter GeoTIFF-Ausschnitt des Höhendiensts. Das Raster umfasst
+980 × 1.000 Höhenwerte in EPSG 4326 mit rund 5 m Abstand am Hahnenkamm.
+Abruf über den WCS des Landes Tirol
+https://gis.tirol.gv.at/arcgis/services/Service_Public/terrain/MapServer/WCSServer?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=1&CRS=EPSG:4326&RESPONSE_CRS=EPSG:4326&BBOX=12.335,47.41,12.400,47.455&WIDTH=980&HEIGHT=1000&FORMAT=GeoTIFF
+
+Streif.csv
+© OpenStreetMap-Mitwirkende, Open Database License 1.0 (ODbL)
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+https://www.openstreetmap.org/relation/12870777
+Die CSV enthält den Verlauf der Rennstrecke einschließlich Auslauf
+in WGS 84, geografische Länge und Breite in Dezimalgrad. Für diesen
+Auszug wurden die zehn Wege der Relation in Fahrtrichtung verbunden,
+doppelte Anschlussknoten ausgelassen und die übrigen Attribute entfernt.
+Der Auszug steht unter der ODbL 1.0. Die maschinenlesbaren Daten zum
+Spiel liegen hier bei und dürfen zu den genannten Bedingungen genutzt
+und weitergegeben werden.
+
+Streckenaufbereitung im Spiel
+Das Spiel projiziert die Linie in ein lokales Koordinatensystem um
+12,37° Ost und 47,425° Nord. Der Höhenwert ergibt sich aus den jeweils
+vier benachbarten Rasterpunkten. Die Strecke wird geglättet, beim
+Erreichen von etwa 805 m Höhe abgeschnitten und auf 3.200 Rennmeter
+verteilt. Die Pistenneigung quer zur Fahrtrichtung wird abgemildert.
+Die Oberfläche außerhalb der Strecke nutzt ebenfalls das Geländemodell.
+Schnee, Kanten, Tore, Eis und Bebauung sind für das Rennen gestaltet.
+Die Fotokulisse am Horizont zeigt Hintertux. Die Abfahrt ist eine
+Spielinterpretation ohne Anspruch auf Vermessungsgenauigkeit.
+
+Als Referenz für Länge, Abschnitte und Geschwindigkeit dient die
+Streckenbeschreibung des Hahnenkamm-Rennens.
+https://cdn.hahnenkamm.com/site/assets/files/24698/2022_rennstrecke_streif_de.pdf

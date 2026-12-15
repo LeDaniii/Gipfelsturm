@@ -1,0 +1,46 @@
+WENGEN / LAUBERHORN SLALOM
+Stand 15.12.2026
+
+644 m, Start 1475 m bei der Allmend, Ziel 1285 m in Innerwengen.
+Der Veranstalter nennt bis zu 36 Grad im Steilhang.
+https://www.lauberhorn.ch/rennen/slalom/
+Lage der Sesselbahn zur Orientierung
+https://www.bergbahnen.org/de/datenbank/seilbahn/575/
+
+Direkte Nutzung von ../wengen/Wengen.dgm (1800 × 1750, 2 m) und
+../wengen/Panorama.dgm (650 × 550, 20 m). Ursprung E 2638000, N 1159000,
+erste Rasterzentren bei (-1799, -2199) bzw. (-4990, -4990).
+Quellkacheln und Prüfsummen in ../wengen/Kacheln.txt und Panorama.txt,
+Aufbereitung in ../wengen/DATEN.txt.
+Start E 2637682, N 1160420. Ziel E 2637253, N 1160393.
+Der kartierte Pistenanfang liegt höher als der Rennstart und wurde gekürzt.
+Die geglättete Mittellinie ist mit rund 555 m kürzer als die angegebene
+Rennlänge. Die Spielstationierung verteilt sie auf 644 Rennmeter.
+
+Quelle der Schweizer Nahdaten: Bundesamt für Landestopografie swisstopo,
+swissALTI3D, LV95 (EPSG:2056), Höhen LN02. Zur Orientierung dienten auch
+die Landeskarte und SWISSIMAGE von swisstopo. Keine Bildkacheln im Spiel.
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+https://www.swisstopo.admin.ch/de/nutzungsbedingungen-kostenlose-geodaten-und-geodienste
+https://map.geo.admin.ch/
+
+RENNLINIE UND AUFBEREITUNG
+
+Rennlinie.csv enthält lokale Stützpunkte in Metern, x nach Osten und z
+nach Süden. Vorlage sind die unten genannten kartierten Pisten, abgeglichen
+mit den Veranstalterangaben und dem Höhenmodell. Die Punkte wurden für
+weichere Kurven und passende Start- und Zielhöhen verschoben. Keine
+GPS-Aufzeichnung eines Weltcuplaufs. Die Angabe in Rennmetern folgt dem
+Veranstalter. Die geglättete Linie im Gelände kann davon abweichen.
+Das Spiel interpoliert die Höhen, gleicht die Endpunkte an und leitet
+die abgemilderte Querneigung aus dem Gelände beiderseits der Linie ab.
+Die zusätzlichen Wellen, Sektorgrenzen, Tore, Häuser und Bauwerke sind
+gestaltet. Alle Raster speichern Dezimeter als u16 Little Endian, zeilenweise
+von Nord nach Süd und spaltenweise von West nach Ost.
+
+Rennlinie.csv © OpenStreetMap-Mitwirkende, ODbL 1.0. Dieser bearbeitete
+Auszug steht unter der Open Database License und liegt maschinenlesbar bei.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Pistendaten über OpenSkiMap, https://tiles.openskimap.org/geojson/runs.geojson
+https://www.openstreetmap.org/way/52331694

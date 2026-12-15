@@ -1,0 +1,65 @@
+MADONNA DI CAMPIGLIO / CANALONE MIRAMONTI
+3Tre nennt 1730 m und 1550 m, 470 m Streckenlänge, 60 % Maximalgefälle
+und beschreibt die Abfolge von der Mini Centrale über Diagonale, Ginocchio
+und Muro bis zu zwei Wellen vor dem Ziel.
+https://www.3trecampiglio.it/it/evento/canalone-miramonti
+
+Kartenursprung 46.232° N, 10.822° E. Referenzpiste Nr. 91
+https://www.openstreetmap.org/way/47403567
+Start ca. 46.232072° N, 10.818935° E am oberen Ende der kartierten Piste.
+Ziel ca. 46.232386° N, 10.824221° E nahe der interpolierten 1550-m-Marke.
+Die kartierte Linie geht weiter bis zum Auslauf. Die modellierte Achse
+misst räumlich ca. 505 m. Die Stationierung folgt den 470 m des Veranstalters.
+Im engen Einschnitt liegt das grobe Geländeraster stellenweise über der
+Piste. Deshalb sind entlang der Achse die von OpenSkiMap gelieferten
+Stützpunkthöhen nach relativem Streckenfortschritt interpoliert, auf die
+Eckhöhen bezogen und die Differenzen zum Raster geglättet. Die Korrektur
+klingt quer dazu gaußförmig mit 74 m Standardabweichung aus. Die kurzen
+Wellen vor dem Ziel sind der Beschreibung von 3Tre nachempfunden.
+
+DATENGRUNDLAGE UND VERARBEITUNG · 15.12.2026
+
+Pistenachsen © OpenStreetMap-Mitwirkende, über OpenSkiMap.
+https://tiles.openskimap.org/geojson/runs.geojson
+https://www.openstreetmap.org/copyright
+Abgeleitete Linie.csv unter ODbL 1.0, ebenso die aus den Pistenpunkten
+abgeleiteten Profilanpassungen, soweit anwendbar.
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die Koordinaten sind Modellpunkte in WGS84. Die Rennlinie folgt einer
+kubisch interpolierten Auswahl von Stützpunkten nahe der kartierten Achse.
+Es liegt keine Vermessung der tatsächlichen Start- und Zielanlagen vor.
+Die Spielengine glättet die Achse, gleicht Restdifferenzen an den Eckhöhen
+linear aus und leitet die Querneigung aus dem Gelände beiderseits der
+Linie ab. Torpositionen, Abschnittsgrenzen, Zusatzwellen und Gebäude
+sind gestalterische Annäherungen für das Spiel.
+
+Mapzen / Tilezen AWS Terrain Tiles
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+Die Kacheln enthalten keine Zuordnung einzelner Pixel zur Ursprungsquelle.
+
+Terrarium-Höhen R × 256 + G + B / 256 − 32768, bilinear aus Web Mercator
+abgetastet. Je 241 × 241 Höhenwerte in Dezimetern (u16 little endian),
+zeilenweise ab Nordwest. Nah.dgm mit 10 m Rasterweite ab (−1200, −1200),
+Fern.dgm mit 100 m ab (−12000, −12000). Lokale Meterkoordinaten x nach
+Osten und z nach Süden, 111320 m pro Breitengrad und für die Länge mit
+dem Kosinus der Ursprungsbreite skaliert. Das Rasterintervall beschreibt
+die Abtastung im Spiel, die Quelldaten können wesentlich gröber sein.
+
+Verwendete Kacheln
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8683/5812.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8684/5812.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8685/5812.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8683/5813.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8684/5813.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8685/5813.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8683/5814.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8684/5814.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/8685/5814.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/542/362.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/543/362.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/542/363.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/543/363.png

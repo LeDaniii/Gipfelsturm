@@ -1,0 +1,52 @@
+GIPFELSTURM  /  KÄLBERLOCH  /  ZAUCHENSEE
+Stand der abgerufenen Ausschnitte im Projekt vom 15.12.2026
+
+Gamskogel.dgm und Tauern.dgm
+© Land Salzburg, Referat Geodateninfrastruktur, CC BY 4.0
+Digitales Geländemodell 5 m (DGM) Land Salzburg, Airborne Laserscan 2007–2016
+https://service.salzburg.gv.at/ogd/client/showDetail/d585e816-1a36-4c76-b2dc-6db487d22ca3
+https://static.salzburg.gv.at/sagisdaten_download/SAGIS_DATEN/ALS/DGM5M.zip
+https://creativecommons.org/licenses/by/4.0/
+
+Aus DGM5M.tif wurden in BMN M31 (EPSG 31258) zwei Ausschnitte gewonnen.
+Beide Dateien enthalten Höhen über dem Meer in Dezimetern, auf den nächsten
+Dezimeter gerundet als vorzeichenlose 16-Bit-Zahlen in Little Endian.
+Jede Zeile läuft von Westen nach Osten, die erste liegt im Norden.
+Gamskogel.dgm enthält 800 × 800 Werte im Originalraster von 5 m. Der erste
+Rastermittelpunkt liegt bei E 456750,5 m und N 240249,5 m.
+Tauern.dgm enthält 680 × 680 Werte mit 30 m Abstand. In beiden Richtungen
+wurde jeder sechste Wert übernommen. Der erste Rastermittelpunkt liegt
+bei E 448550,5 m und N 248449,5 m.
+
+Kaelberloch.csv
+Planlage © OpenStreetMap-Mitwirkende, Open Database License 1.0 (ODbL).
+Höhenspalte aus dem oben genannten DGM des Landes Salzburg, CC BY 4.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+https://www.openstreetmap.org/way/787223848
+https://www.openstreetmap.org/way/30754010
+https://www.openstreetmap.org/way/46914538
+https://www.openstreetmap.org/way/254153544
+https://www.openstreetmap.org/way/254342383
+
+Die CSV ist ein maschinenlesbarer Auszug unter ODbL 1.0. Die Pistenwege
+wurden abschnittsweise in Fahrtrichtung verbunden und von WGS 84 nach
+BMN M31 projiziert. Der lokale Nullpunkt liegt bei E 458750 m und N 238250 m.
+x wächst nach Osten, z nach Süden, alle Angaben in Metern. Die dritte Spalte
+enthält die bilinear abgetastete Geländehöhe. Die vierte Spalte nennt die
+ursprüngliche Knotennummer. Die beiden Endpunkte wurden auf dem ersten und
+letzten Wegstück anhand der offiziellen Höhen interpoliert.
+
+Abfahrt vom Gipfel des Gamskogels
+Als Renndaten dienen die 3.005 m lange Damenabfahrt vom 13.01.2024 mit
+40 Toren, der Start auf 2.176 m und das Ziel auf 1.380 m.
+https://medias1.fis-ski.com/pdf/2024/AL/5056/2024AL5056.pdf#page=8
+Für die Abfolge der Abschnitte wurde der Plan des Veranstalters herangezogen.
+https://www.zauchensee.at/de/rennstrecke/weltcupstrecke-zauchensee.html
+https://www.zauchensee.at/media/weltcuprennen/streckenplaene/Gamskogel-Weltcupstrecke-Zauchensee-2026.pdf
+
+Das Spiel glättet die Pistenlinie, legt sie auf die Renndistanz um und
+gleicht die Endhöhen aus. Torpositionen, Abschnittsgrenzen, Zwischenzeiten,
+Eis, Absprungkanten und Bauwerke sind spielerische Annäherungen. Der
+Schrägaufzug orientiert sich am Verlauf des Weltcupexpress.
+https://www.openstreetmap.org/way/224491888

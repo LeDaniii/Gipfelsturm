@@ -1,0 +1,66 @@
+NATIONALE  /  CRANS-MONTANA  /  SCHWEIZ
+
+Streckendaten
+
+Die Eckdaten folgen der FIS-Startliste zum zweiten Abfahrtstraining
+vom 31. Januar 2026, Seite 2. Start bei 2.514 m, Ziel bei 1.560 m,
+954 m Höhendifferenz, 3.600 m Länge, 39 Tore.
+https://medias1.fis-ski.com/pdf/2026/AL/0031/2026AL0031SLT2.pdf#page=2
+
+Abschnittsnamen und Charakter der Piste
+https://www.cransmontana2027.ch/de/wettkaempfe/pisten/piste-nationale/
+https://www.cransmontana2027.ch/de/news-1/nationale-und-mont-lachaux-zwei-renommierte-pisten-mit-eigenstaendigem-charakter/
+
+Höhendaten © Bundesamt für Landestopografie swisstopo
+https://www.swisstopo.admin.ch/de/nutzungsbedingungen-kostenlose-geodaten-und-geodienste
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swissalti3d
+
+Kacheln.txt enthält URLs und SHA-256 der 143 verwendeten Kacheln aus
+swissALTI3D 2024, 2 m, LV95 / LN02. Die DGM-Dateien enthalten Höhen
+in Dezimetern (u16 little endian), zeilenweise von Nord nach Süd und
+innerhalb jeder Zeile von West nach Ost. Angaben zum ersten Zellzentrum.
+
+Nationale.dgm   2.000 × 2.000   2 m   E 2.602.001  N 1.133.499
+Wallis.dgm        650 ×   550  20 m   E 2.597.010  N 1.134.990
+Im 20-m-Raster ist jede Zelle ein Mittelwert aus 10 × 10 Höhen.
+
+Alpen.dgm         401 ×   401 200 m   E 564.087,5  N 171.412,5 (LV03, ca.)
+Fernpanorama aus dem Übersichtsraster des DHM25-Matrixmodells. Je
+4 × 4 Werte der ersten Übersichtsstufe wurden gemittelt. Die Position
+für die Fernansicht ist über den LV03-Ursprung angenähert.
+https://www.swisstopo.admin.ch/en/height-model-dhm25
+https://cms.geo.admin.ch/ogd/topography/DHM25_MM_ASCII_GRID.zip
+ASCII_GRID_1part/dhm25_grid_raster.asc.ovr
+SHA-256 4d97c5af8ca91fb179fe70e504913a1b8c589bc16cf38e6fd86a766fbc915cf8
+
+Kartendaten © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die drei abgeleiteten CSV-Dateien werden unter ODbL 1.0 mitgeliefert.
+Abruf am 15.12.2026 über die OpenStreetMap-Karten-API. Ost- und
+Nordwerte sind näherungsweise LV95 in Metern. Dezimaltrennzeichen Punkt.
+
+Nationale.csv enthält 63 ausgewählte Stützpunkte, ihre geografischen
+Koordinaten und die OSM-Knoten der drei verbundenen Pistenabschnitte.
+https://www.openstreetmap.org/way/470386064
+https://www.openstreetmap.org/way/910616546
+https://www.openstreetmap.org/way/208126913
+
+Express.csv enthält die Achse des Sessellifts Nationale Express.
+https://www.openstreetmap.org/way/29919602
+
+Ort.csv enthält für 1.242 Gebäude die OSM-Wegnummer, den Mittelwert
+der Eckpunkte, die Geländehöhe aus swissALTI3D und die Grundfläche in m².
+Gebäude im unmittelbaren Rennbereich wurden ausgespart. Die Baukörper,
+Fassaden und Dächer werden im Spiel vereinfacht erzeugt.
+
+Umsetzung in Gipfelsturm
+
+Der lokale Bezugspunkt liegt bei E 2.604.000, N 1.131.500 und 2.514 m.
+Das Spiel glättet die Linie und passt Länge und Gefälle an die
+FIS-Eckdaten an. Die exakten Fahrwege, Kurvenradien, Tore, Eisflächen,
+Sprünge, Zwischenzeiten und Bauwerke sind für das Spiel gestaltet.
+Die Tore sind eine eigene Kurssetzung. Die Stützen des Sessellifts
+sind an das Gelände und die freie Rennschneise angepasst.

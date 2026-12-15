@@ -1,0 +1,8 @@
+Groeden.dgm
+https://geoservices9.civis.bz.it/geoserver/ows?service=WCS&version=2.0.1&request=GetCoverage&coverageId=p_bz-Elevation__DigitalTerrainModel-2.5m&format=image/tiff&subset=E(708000,712000)&subset=N(5156500,5160500)
+SHA-256 GeoTIFF 601714f5e79e04a34d6f68ff1bbc211bf3b8d6b4815a2d36597be110b977f0a9
+
+Dolomiten.dgm
+https://geoservices9.civis.bz.it/geoserver/ows?service=WCS&version=2.0.1&request=GetCoverage&coverageId=p_bz-Elevation__DigitalTerrainModel-2.5m&format=image/tiff&subset=E(701000,719000)&subset=N(5151000,5169000)&scaleFactor=0.125
+SHA-256 GeoTIFF c045ddb1b6367fef970befff3e930ec7f5dbf9449f800c27f00698d4424a44de
+

@@ -1,0 +1,55 @@
+SASLONG  /  GRÖDEN
+Spielpaket vom 14.12.2026
+
+GELÄNDE
+
+Digitales Geländemodell Südtirols (DGM 2,5 m)
+Autonome Provinz Bozen – Südtirol, Amt für Landesplanung und Kartografie
+CC0 1.0
+https://data.civis.bz.it/de/dataset/modello-digitale-del-terreno-dtm-25m
+https://creativecommons.org/publicdomain/zero/1.0/
+https://geoservices9.civis.bz.it/geoserver/ows?service=WCS&version=2.0.1&request=GetCapabilities
+
+Raster.txt enthält die WCS-Abfragen und SHA-256-Prüfsummen der beiden
+gelieferten GeoTIFFs. Die DGM-Dateien enthalten je Zeile von West
+nach Ost die Höhe über dem Meeresspiegel in Dezimetern. Das Format
+verwendet vorzeichenlose 16-Bit-Werte
+(Little Endian, ohne Dateikopf). Die erste Zeile liegt im Norden.
+
+Koordinaten in Metern, ETRS89 / UTM 32N (EPSG 25832).
+Gemeinsamer Spielursprung E 710000, N 5158500.
+
+Groeden.dgm     1.600 × 1.600 Rasterwerte mit 2,5 m Abstand.
+                Mittelpunkt links oben bei E 708000, N 5160500.
+Dolomiten.dgm   900 × 700 Rasterwerte mit rund 20 m Abstand.
+                Mittelpunkt links oben bei E 701018,454 und N 5168980,235.
+                Schrittweiten Ost 19,997856 m und Süd 20,018772 m.
+                Vom Server verkleinert. Die südlichen Zeilen mit Lücken
+                außerhalb Südtirols wurden abgeschnitten.
+
+PISTENVERLAUF
+
+Saslong.csv  © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/way/30002144
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Die CSV steht unter der Open Database License 1.0. Sie enthält die
+66 Punkte der Saslong vom Ciampinoi nach Ruacia in der Reihenfolge
+des OSM-Wegs. Spalten sind Ost und Nord in Metern (UTM 32N, aus
+WGS84 angenähert), Länge und Breite in Grad und die OSM-Knotenkennung.
+
+UMSETZUNG IM SPIEL
+
+Der Beginn der Linie wird um 22 m bergauf verlängert und das Starthaus
+angehoben. Die Zielhöhe bestimmt das Ende. Das Spiel glättet den Verlauf
+und skaliert ihn auf 3.446 Rennmeter. Grundlage für die Schlüsselstellen
+sind die Höhen und Beschreibungen des Veranstalters.
+https://www.saslong.org/de/rennen/
+https://www.saslong.org/de/news/detail/die-kernelemente-der-saslong/
+
+Die Kamelbuckel, 17 Wellen der Ciaslat, die Linie durch die Nucia-Kurve,
+die übrigen Absprünge, die Pistenbreite und die 43 Tore sind im Spiel für
+Holzrodeln ausgelegt. Die Sprungweite wird entlang der Piste gemessen.
+Die Gebäude, Tribünen und Personen sind eigene Modelle. Die Abfahrt ist
+eine Interpretation und bildet keine bestimmte Weltcup-Setzung ab.

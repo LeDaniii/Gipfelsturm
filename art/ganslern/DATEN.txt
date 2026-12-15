@@ -1,0 +1,61 @@
+KITZBÜHEL / GANSLERN
+Stand 15.12.2026
+
+590 m, Start 1004 m, Ziel 811 m. Die Beschreibung des Veranstalters
+bestimmt die Reihenfolge der Passagen und die Modellierung von Goasweg,
+Steilhang, Höhenweg und Doppelwelle. Die Stadl-Kurve ist weiter gezogen.
+https://hahnenkamm.com/rennstrecken/der-ganslern-slalom/
+
+Ganslern.dgm, 481 × 481 Werte ab (-1200, -1200), Rasterweite 5 m.
+Aus ../streif/Hahnenkamm.tif bilinear abgetastet und auf Dezimeter gerundet.
+© Land Tirol, Digitales Geländemodell Tirol, CC BY 4.0
+https://www.data.gv.at/datasets/0454f5f3-1d8c-464e-847d-541901eb021a
+https://creativecommons.org/licenses/by/4.0/
+WCS-Abfrage und Details in ../streif/DATEN.txt.
+Ursprung 47,442° N, 12,382° E (WGS84), 75450 m je Längengrad und
+111180 m je Breitengrad. Start (-463, -20) ≈ 47,44218° N, 12,37586° E,
+Ziel (77, -161) ≈ 47,44345° N, 12,38302° E. Der kartierte Ganslernhang
+deckt nur den oberen Abschnitt ab. Die weitere Linienführung bis zum
+Talei wurde anhand des Geländes und der Beschreibung rekonstruiert.
+Zur Orientierung diente Esri World Imagery, https://www.arcgis.com/
+
+RENNLINIE UND AUFBEREITUNG
+
+Rennlinie.csv enthält lokale Stützpunkte in Metern, x nach Osten und z
+nach Süden. Vorlage sind die unten genannten kartierten Pisten, abgeglichen
+mit den Veranstalterangaben und dem Höhenmodell. Die Punkte wurden für
+weichere Kurven und passende Start- und Zielhöhen verschoben. Keine
+GPS-Aufzeichnung eines Weltcuplaufs. Die Angabe in Rennmetern folgt dem
+Veranstalter. Die geglättete Linie im Gelände kann davon abweichen.
+Das Spiel interpoliert die Höhen, gleicht die Endpunkte an und leitet
+die abgemilderte Querneigung aus dem Gelände beiderseits der Linie ab.
+Die zusätzlichen Wellen, Sektorgrenzen, Tore, Häuser und Bauwerke sind
+gestaltet. Alle Raster speichern Dezimeter als u16 Little Endian, zeilenweise
+von Nord nach Süd und spaltenweise von West nach Ost.
+
+Rennlinie.csv © OpenStreetMap-Mitwirkende, ODbL 1.0. Dieser bearbeitete
+Auszug steht unter der Open Database License und liegt maschinenlesbar bei.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Pistendaten über OpenSkiMap, https://tiles.openskimap.org/geojson/runs.geojson
+https://www.openstreetmap.org/way/30860855
+https://www.openstreetmap.org/way/547439925
+
+FERNGELÄNDE
+
+Panorama.dgm, 241 × 241 Werte ab (-12000, -12000), 100 m Schrittweite.
+Mapzen / Tilezen AWS Terrain Tiles, Zoom 10, lokale Näherung um den
+Kartenmittelpunkt mit konstantem Web-Mercator-Maßstab. Terrarium dekodiert
+als R × 256 + G + B / 256 − 32768 m, bilinear auf das Raster interpoliert.
+Die Kacheln weisen den einzelnen Pixeln keine Datenquelle zu.
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+© offene Daten Österreichs – DGM Österreich, CC BY 3.0 AT
+https://creativecommons.org/licenses/by/3.0/at/
+
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/546/357.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/547/357.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/546/358.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/547/358.png

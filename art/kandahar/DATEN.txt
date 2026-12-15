@@ -1,0 +1,67 @@
+KANDAHAR 2 IN GARMISCH-PARTENKIRCHEN
+
+Bayerische Vermessungsverwaltung – www.geodaten.bayern.de
+Digitale Geländemodelle DGM1 und DGM5, bearbeitet, CC BY 4.0
+https://geodaten.bayern.de/opengeodata/OpenDataDetail.html?pn=dgm1
+https://geodaten.bayern.de/opengeodata/OpenDataDetail.html?pn=dgm5
+https://geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html
+https://creativecommons.org/licenses/by/4.0/
+
+Pistenverlauf, Gebäude und Seilbahn © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/way/799124724
+https://www.openstreetmap.org/way/100995049
+https://www.openstreetmap.org/way/1472589095
+https://www.openstreetmap.org/way/23948696
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Streckendaten und Reihenfolge der Abschnitte
+https://zugspitze.de/de/Unsere-Bergwelten/Highlights/Kandahar-Abfahrt
+https://de.wikipedia.org/wiki/Kandahar-Abfahrt_Garmisch
+
+GELÄNDE
+
+Beide Raster verwenden ETRS89 / UTM 32N (EPSG 25832). X zeigt nach
+Osten, Z nach Süden. Der Nullpunkt liegt bei E 656000 und N 5258500.
+Die DGM-Dateien enthalten vorzeichenlose 16-Bit-Höhen in Dezimetern
+in Little Endian ohne Kopfzeile. Sie beginnen im Nordwesten und
+laufen zeilenweise von West nach Ost und von Nord nach Süd.
+
+Kreuzjoch.dgm      3000 × 3000 Werte im Abstand von 1 m
+Erste Zellmitte    E 654500,5   N 5259999,5
+Zuschnitt aus zwölf DGM1-GeoTIFFs mit Rundung auf Dezimeter.
+Kacheln.txt enthält die verwendeten URLs und SHA-256-Summen.
+
+Werdenfels.dgm     640 × 520 Werte im Abstand von 25 m
+Erste Zellmitte    E 648012,5   N 5267987,5
+Für das Panorama werden aus 208 DGM5-XYZ-Kacheln jeweils 5 × 5 gültige
+Werte gemittelt. Fehlwerte werden dabei ausgelassen. 1.169 Randzellen
+ohne Höhenwert im äußersten Südwesten sind mit den nächstliegenden
+gültigen Werten aufgefüllt. Außerhalb Bayerns ist dieses kleine Stück
+des Panoramas also angenähert. Panorama.txt enthält URLs und SHA-256.
+
+PISTENLINIE UND GEBÄUDE
+
+Kandahar.csv und Tal.csv sind abgeleitete Daten unter ODbL 1.0.
+Kandahar.csv enthält 70 Punkte entlang der Abfahrt 5b mit Auslauf.
+Spalten in Reihenfolge sind Ost- und Nordwert in Metern, Länge und
+Breite in Grad und OSM-Knoten-ID. Die Linie folgt dem gemeinsamen
+oberen Abschnitt, dem Herrenast und der Variante über den Freien Fall.
+Tal.csv enthält 2.940 aus Grundrissen abgeleitete Rechtecke. Pro Gebäude
+sind lokales X und Z, Breite, Tiefe, Winkel in Radiant und die ID des
+OSM-Wegs angegeben. Höhe, Dachform und Farbe sind im Spiel erzeugt.
+
+Die Lage der Kreuzeckbahn folgt den unteren Stützen des OSM-Wegs
+23948696. Masthöhen, Seildurchhang, Gondeln und Bewegung sind gestaltet.
+
+RENNSTRECKE
+
+Das Spiel versetzt den Start entlang des ersten Abschnitts um 5,45 m,
+ermittelt das Ziel über die Höhe von 770 m und skaliert das geglättete
+Profil auf 3.330 Rennmeter. Start 1.690 m, Höhenunterschied 920 m.
+Die Torsetzung und die Rennlinie im Stegerwald, am Eishang und vor
+dem Tauber-Schuss sind für die Rodel ausgelegt. Am Freien Fall wird
+weniger geglättet und die kurze Kante auf etwa 92 % Gefälle abgestimmt.
+Die Sprünge, Schneeverhältnisse, Zuschauerbereiche, das Portal und der
+Zielbau sind für das Spiel entworfen. Die Version bildet keinen einzelnen
+Weltcup-Lauf exakt nach.

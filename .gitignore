@@ -1,0 +1,7 @@
+/target/
+/captures/
+/source-art/
+/Gipfelsturm-Windows/*
+!/Gipfelsturm-Windows/Gipfelsturm.exe
+/Gipfelsturm-Windows.zip
+*.tmp

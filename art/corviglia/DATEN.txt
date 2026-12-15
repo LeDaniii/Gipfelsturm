@@ -1,0 +1,60 @@
+CORVIGLIA  /  ST. MORITZ  /  OBERENGADIN
+
+Vorbild ist die volle Herrenabfahrt mit Start über dem Free Fall.
+Die FIS-Startliste der WM 2017 nennt 2.840 m Start, 2.040 m Ziel,
+800 m Höhendifferenz, 3.050 m Länge und 39 Tore.
+https://medias4.fis-ski.com/pdf/2017/AL/0212/2017AL0212.pdf#page=5
+https://www.skiweltcup-stmoritz.ch/de/stories-news/freefall
+
+HÖHENMODELL
+
+Quelle © Bundesamt für Landestopografie swisstopo, swissALTI3D
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+https://www.swisstopo.admin.ch/de/nutzungsbedingungen-kostenlose-geodaten-und-geodienste
+https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swissalti3d
+
+Kacheln.txt enthält die 143 verwendeten GeoTIFF-Adressen und jeweils
+die SHA-256-Prüfsumme der Quelldatei. Ausgangsraster mit 2 m Abstand,
+LV95 (EPSG 2056), Höhen in LN02 (EPSG 5728). Beide Spielraster sind
+zeilenweise von Nord nach Süd und spaltenweise von West nach Ost
+gespeichert. Jede Höhe ist eine vorzeichenlose 16-Bit-Zahl in
+Dezimetern, Little Endian, ohne Kopfzeile.
+
+Corviglia.dgm    2.000 × 2.000 Werte, 2 m Abstand
+                 Erstes Zellzentrum E 2.780.001, N 1.154.999
+Engadin.dgm        650 × 550 Werte, 20 m Abstand
+                 Erstes Zellzentrum E 2.775.010, N 1.156.990
+                 Mittelwerte aus je 10 × 10 Höhen vor der Rundung
+
+PISTEN, SEE UND ORT
+
+© OpenStreetMap-Mitwirkende, Open Database License (ODbL) 1.0.
+Die abgeleiteten Kartendaten liegen als CSV unter derselben Lizenz bei.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Corviglia.csv enthält 48 Stützpunkte mit OSM-Knoten, WGS84-Koordinaten
+und angenäherter LV95-Position. Die Linie verbindet ausgewählte Teile
+des Starthangs, des Swing und des Corviglia Run.
+https://www.openstreetmap.org/way/469481005
+https://www.openstreetmap.org/way/1392128842
+https://www.openstreetmap.org/way/159066178
+https://www.openstreetmap.org/way/889222565
+https://www.openstreetmap.org/way/158408892
+https://www.openstreetmap.org/way/158408896
+
+See.csv enthält das Ufer des St. Moritzersees in LV95.
+https://www.openstreetmap.org/way/140549286
+Ort.csv enthält für 663 ausgewählte Gebäude die OSM-Wegnummer, die
+gemittelte Lage der Eckpunkte in LV95, die interpolationsfrei aus dem
+Geländemodell gelesene Bodenhöhe in Metern und die Grundfläche in m².
+Gebäudeformen, Fassaden und Geschosszahlen sind für das Spiel entworfen.
+
+SPIELFASSUNG
+
+Der Spielursprung liegt bei E 2.782.000, N 1.153.000 auf 2.840 m Höhe.
+Die geglättete Linie wird auf die Rennlänge umgerechnet. Anpassungen
+betreffen vor allem den 45° steilen Start, die Traverse, das Doppel-S
+und den Zieleinlauf in Salastrains. Die Torpositionen, Abschnittsnamen,
+Sprungkanten, Zwischenzeiten und Zuschauerbereiche dienen dem Spiel.
+Die Fahrt rekonstruiert keine konkrete Torsetzung eines WM-Laufs.

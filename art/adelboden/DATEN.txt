@@ -1,0 +1,72 @@
+ADELBODEN / CHUENISBÄRGLI
+Stand 15.12.2026
+
+622 m, Start 1513 m, Ziel 1302 m. Streckenplan und Slalomprofil im
+offiziellen Programm 2026, gedruckte Seite 17. Abgeflachter Übergang
+bei der Chäla vor dem Zielhang Giisbrunni, Festzelt und Videowand.
+https://weltcup-adelboden.ch/wp-content/uploads/2026/01/WC26_Programm_Website-1.pdf
+
+Chuenis.dgm, 2000 × 1500 Werte ab (-1704, -1362), 2 m Rasterweite.
+Die zwölf 2-m-Kacheln von 2025 wurden zusammengefügt und auf Dezimeter
+gerundet. Ursprung E 2608705, N 1147637, etwa 46,480° N, 7,552° E.
+Start E 2608684, N 1147458. Ziel E 2609074, N 1147887.
+Verwendet wird der untere Teil der Weltcuppiste. Die seitlichen Bögen
+am Zielhang wurden gegenüber der kartierten Linie vereinfacht.
+
+Quelle der Schweizer Nahdaten: Bundesamt für Landestopografie swisstopo,
+swissALTI3D, LV95 (EPSG:2056), Höhen LN02. Zur Orientierung dienten auch
+die Landeskarte und SWISSIMAGE von swisstopo. Keine Bildkacheln im Spiel.
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+https://www.swisstopo.admin.ch/de/nutzungsbedingungen-kostenlose-geodaten-und-geodienste
+https://map.geo.admin.ch/
+
+RENNLINIE UND AUFBEREITUNG
+
+Rennlinie.csv enthält lokale Stützpunkte in Metern, x nach Osten und z
+nach Süden. Vorlage sind die unten genannten kartierten Pisten, abgeglichen
+mit den Veranstalterangaben und dem Höhenmodell. Die Punkte wurden für
+weichere Kurven und passende Start- und Zielhöhen verschoben. Keine
+GPS-Aufzeichnung eines Weltcuplaufs. Die Angabe in Rennmetern folgt dem
+Veranstalter. Die geglättete Linie im Gelände kann davon abweichen.
+Das Spiel interpoliert die Höhen, gleicht die Endpunkte an und leitet
+die abgemilderte Querneigung aus dem Gelände beiderseits der Linie ab.
+Die zusätzlichen Wellen, Sektorgrenzen, Tore, Häuser und Bauwerke sind
+gestaltet. Alle Raster speichern Dezimeter als u16 Little Endian, zeilenweise
+von Nord nach Süd und spaltenweise von West nach Ost.
+
+Rennlinie.csv © OpenStreetMap-Mitwirkende, ODbL 1.0. Dieser bearbeitete
+Auszug steht unter der Open Database License und liegt maschinenlesbar bei.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Pistendaten über OpenSkiMap, https://tiles.openskimap.org/geojson/runs.geojson
+https://www.openstreetmap.org/way/1485484361
+https://www.openstreetmap.org/way/475945568
+
+FERNGELÄNDE
+
+Panorama.dgm, 241 × 241 Werte ab (-12000, -12000), 100 m Schrittweite.
+Mapzen / Tilezen AWS Terrain Tiles, Zoom 10, lokale Näherung um den
+Kartenmittelpunkt mit konstantem Web-Mercator-Maßstab. Terrarium dekodiert
+als R × 256 + G + B / 256 − 32768 m, bilinear auf das Raster interpoliert.
+Die Kacheln weisen den einzelnen Pixeln keine Datenquelle zu.
+https://registry.opendata.aws/terrain-tiles/
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
+
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/533/361.png
+https://s3.amazonaws.com/elevation-tiles-prod/terrarium/10/533/362.png
+
+swissALTI3D – GeoTIFFs mit SHA-256
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2607-1146/swissalti3d_2025_2607-1146_2_2056_5728.tif 361c88446201e71ad04efc228686bddd0ccb0101b582720c1cf7d1af37dba7fe
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2607-1147/swissalti3d_2025_2607-1147_2_2056_5728.tif 74c1dc36fef28962f1bd3d37867b22508bc40e9ff75085a038731d9eea2f5ab5
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2607-1148/swissalti3d_2025_2607-1148_2_2056_5728.tif 6798421a7ad07e0cd43e0cbb13a0ba9e711094319a0cbdd42ee5da33d1db2c34
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2608-1146/swissalti3d_2025_2608-1146_2_2056_5728.tif 90dbf0a7bd358a5841046b037875409c92c960c6523617995b9a60fcc75617c8
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2608-1147/swissalti3d_2025_2608-1147_2_2056_5728.tif 15140ac7bf69194d66e576a0e792eee5622017816d5d66828b63e45d02ab8ebb
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2608-1148/swissalti3d_2025_2608-1148_2_2056_5728.tif c9c1957f3d39ff69836b07fb08f66a4fe958ca09d4fe2faa1f401d2a789e95dc
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2609-1146/swissalti3d_2025_2609-1146_2_2056_5728.tif cafbad9cc4d8e6a61387279914227a148e73b3a129be6ed109a41cb888fd6e3d
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2609-1147/swissalti3d_2025_2609-1147_2_2056_5728.tif 47966fed40472109f4ab3322a7045d18a1e007a9215f44080108a85637c939bc
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2609-1148/swissalti3d_2025_2609-1148_2_2056_5728.tif e6a2e15c42eee90da4f6225909d42b65a42bb0863c8db25112cc5ca3e189077c
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2610-1146/swissalti3d_2025_2610-1146_2_2056_5728.tif 0ed3adede61440e502e35edd2696caebbfac5a5d4d4dc7ccef7d41763430bc3a
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2610-1147/swissalti3d_2025_2610-1147_2_2056_5728.tif 540ef67ba5df93d416b62adea300d570e7937e772029e88b012ad4bce8228143
+https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2025_2610-1148/swissalti3d_2025_2610-1148_2_2056_5728.tif 7e2bb570fa6632314f23ac0c6168db38859937f25564ba87b2054f43cd741987

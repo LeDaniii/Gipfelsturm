@@ -1,0 +1,51 @@
+LAUBERHORN  /  WENGEN
+Datenstand des Spielpakets 14.12.2026
+
+GELÄNDE
+
+Quelle: Bundesamt für Landestopografie swisstopo
+swissALTI3D, 2 m, Lage LV95 (EPSG 2056), Höhen LN02 (EPSG 5728)
+https://www.swisstopo.admin.ch/de/hoehenmodell-swissalti3d
+https://www.swisstopo.admin.ch/de/nutzungsbedingungen-kostenlose-geodaten-und-geodienste
+https://data.geo.admin.ch/api/stac/v1/collections/ch.swisstopo.swissalti3d
+
+Kacheln.txt und Panorama.txt listen die URLs und SHA-256-Prüfsummen
+der verwendeten GeoTIFFs. Die beiden DGM-Dateien enthalten je einen
+Ausschnitt ohne Dateikopf. Die Höhen sind in Dezimetern als vorzeichenlose
+16-Bit-Werte in Little-Endian-Reihenfolge gespeichert. Die Spalten laufen
+von West nach Ost, die Zeilen von Nord nach Süd.
+
+Wengen.dgm     1.800 Spalten, 1.750 Zeilen, Rasterweite 2 m
+               Mittelpunkt links oben bei E 2636201, N 1161199
+               Aus 20 Kacheln ausgeschnitten und gerundet.
+Panorama.dgm   650 Spalten, 550 Zeilen, Rasterweite 20 m
+               Mittelpunkt links oben bei E 2633010, N 1163990
+               Aus 143 Kacheln zu je 10 × 10 Rasterwerten gemittelt.
+Lokaler Ursprung für beide Raster bei E 2638000, N 1159000.
+
+PISTENVERLAUF
+
+Lauberhorn.csv  © OpenStreetMap-Mitwirkende, ODbL 1.0
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+https://www.openstreetmap.org/way/52331677
+https://www.openstreetmap.org/way/670568314
+
+Die CSV steht unter der Open Database License 1.0. Sie enthält 92 Punkte
+mit LV95-Koordinaten in Metern, WGS84-Länge und -Breite in Grad und der
+OSM-Knotenkennung. Die LV95-Werte wurden näherungsweise aus den
+geografischen Koordinaten umgerechnet. Die ersten vier Punkte des oberen
+Wegs vor dem Starthaus entfallen. Der untere Weg schließt bei der
+Wasserstation an und enthält den Auslauf.
+
+UMSETZUNG IM SPIEL
+
+Das Spiel verbindet die Teilstücke, glättet die Linie und das Höhenprofil,
+passt Start und Ziel an und skaliert die Renndistanz auf 4.480 m. Die Tore,
+Absprünge, Schneedecke, Pistenbreite und Geschwindigkeiten sind für die
+Rodeln abgestimmt. Brücke, Zug, Gebäude und Vegetation sind gestaltete
+Spielobjekte. Das Spiel bildet keine bestimmte Rennsetzung ab.
+
+Streckenbeschreibung und Orientierungspunkte
+https://www.lauberhorn.ch/rennen/abfahrt/
+https://www.jungfrau.ch/de-ch/jungfrau-ski-region/lauberhorn-rennstrecke/
