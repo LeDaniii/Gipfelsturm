@@ -33,8 +33,8 @@ pub fn banners() -> image::RgbaImage {
         Default::default(),
     )
     .unwrap();
-    // Drei Spalten mit je 28 Bannern. Das Format in alpine.wgsl mitführen.
-    let mut out = image::RgbaImage::new(4096, 7168);
+    // Fünf Spalten mit je 28 Bannern. Das Format in alpine.wgsl mitführen.
+    let mut out = image::RgbaImage::new(5120, 7168);
     for (row, msg) in [
         "GIPFELSTURM",
         "ZIEL",
@@ -138,6 +138,38 @@ pub fn banners() -> image::RgbaImage {
         "FLACHAU",
         "SALZBURG",
         &crate::course::metres(crate::flachau::INFO.start),
+        "HOCHFILZEN",
+        "TIROL",
+        "BIATHLON",
+        "STRAFRUNDE",
+        "SPRINT",
+        "PILLERSEETAL",
+        "WELTCUP",
+        "SCHIESSSTAND",
+        "BERGISEL",
+        "INNSBRUCK",
+        "KULM",
+        "BAD MITTERNDORF",
+        "SKIFLIEGEN",
+        "SKISPRINGEN",
+        "TIROL",
+        "STEIERMARK",
+        "100",
+        "110",
+        "120",
+        "130",
+        "140",
+        "150",
+        "160",
+        "170",
+        "180",
+        "190",
+        "200",
+        "210",
+        "220",
+        "230",
+        "240",
+        "250",
     ]
     .iter()
     .enumerate()

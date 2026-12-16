@@ -7,6 +7,7 @@ mod adelboden;
 mod audience;
 mod audio;
 mod beaver;
+mod biathlon;
 mod bots;
 mod campiglio;
 mod cortina;
@@ -19,6 +20,8 @@ mod game;
 mod ganslern;
 mod geometry;
 mod gpu;
+mod hochfilzen;
+mod jump;
 mod kandahar;
 mod kit;
 mod kvitfjell;
@@ -117,6 +120,19 @@ impl ApplicationHandler for App {
         ))
         .expect("Grafikstart");
         let mut game = Game::new(!self.smoke);
+        if !self.smoke {
+            if let Some(hill) = jump::active() {
+                game.key(KeyCode::Digit5, None);
+                if hill == jump::Hill::Kulm {
+                    game.key(KeyCode::ArrowRight, None);
+                }
+            }
+        }
+        if !self.smoke
+            && std::env::args().any(|arg| matches!(arg.as_str(), "--biathlon" | "--hochfilzen"))
+        {
+            game.key(KeyCode::Digit4, None);
+        }
         game.reduced = gpu.reduced();
         if !self.smoke && std::env::args().any(|arg| arg == "--outfit") {
             game.key(KeyCode::KeyF, None);
@@ -734,6 +750,28 @@ fn weather_pictures(low: bool) {
 fn main() {
     let has = |s: &str| std::env::args().any(|a| a == s);
     let low = has("--sparmodus");
+    if has("--sprung-bilder") {
+        jump::pictures(low);
+        return;
+    }
+    if has("--bergisel") || has("--springen") || has("--kulm") {
+        jump::activate(Some(if has("--kulm") {
+            jump::Hill::Kulm
+        } else {
+            jump::Hill::Bergisel
+        }));
+    }
+    if has("--biathlon-bilder") {
+        biathlon::pictures(low);
+        return;
+    }
+    if has("--biathlon") || has("--hochfilzen") {
+        if has("--benchmark") {
+            biathlon::benchmark(low);
+            return;
+        }
+        biathlon::activate(true);
+    }
     if let Some(track) = course::SLALOMS.into_iter().find(|&t| {
         (t == course::Track::Schladming && (has("--slalom") || has("--schladming-bilder")))
             || has(&format!(

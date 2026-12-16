@@ -958,6 +958,24 @@ pub struct Course {
 impl Course {
     pub fn new() -> Self {
         let mut mesh = Mesh::default();
+        if let Some(hill) = crate::jump::active() {
+            crate::jump::build(&mut mesh, hill);
+            let end = mesh.i.len() as u32;
+            return Self {
+                mesh,
+                offsets: vec![end],
+                landscape: 0,
+            };
+        }
+        if crate::biathlon::active() {
+            crate::hochfilzen::build(&mut mesh);
+            let end = mesh.i.len() as u32;
+            return Self {
+                mesh,
+                offsets: vec![end],
+                landscape: 0,
+            };
+        }
         let mut offsets = vec![];
         let mut rng = Rand(531937);
         let alps = crate::alpen::Alpen::load();
@@ -1130,6 +1148,9 @@ impl Course {
         }
     }
     pub fn range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
+        if self.offsets.len() == 1 {
+            return 0..self.offsets[0];
+        }
         let id = |s: f32| {
             self.offsets
                 [((s / 50.).floor() as i32 + 2).clamp(0, self.offsets.len() as i32 - 1) as usize]

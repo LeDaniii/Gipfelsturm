@@ -75,7 +75,7 @@ impl Music {
     }
 
     pub fn sync(&mut self, control: u32) {
-        let [selected, area, _, _] = control.to_le_bytes();
+        let [selected, area, timing, _] = control.to_le_bytes();
         let scene = match area {
             1 => Scene::Countdown,
             2 => Scene::Race,
@@ -111,6 +111,7 @@ impl Music {
             match scene {
                 Scene::Menu => 0.62,
                 Scene::Countdown => 0.58,
+                Scene::Race if timing != 0 => 0.33,
                 Scene::Race => 1.,
                 Scene::Finish => 0.72,
                 Scene::Pause => 0.,

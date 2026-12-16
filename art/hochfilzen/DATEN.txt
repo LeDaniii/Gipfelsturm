@@ -1,0 +1,65 @@
+HOCHFILZEN · BIATHLON IM PILLERSEETAL
+Spielmodell vom 16.12.2026
+
+Vorbild
+Der Veranstalter nennt im Streckenplan für den 7,5-km-Sprint der Frauen
+drei Runden, einen Stadionstandort auf 1.010,9 m Seehöhe und einen
+Höhenbereich von 997 m bis 1.028,5 m. Die angegebenen Einzellängen
+betragen 2.436 m, 2.616 m und 2.577 m.
+https://www.biathlon-hochfilzen.at/streckenplaene.html
+https://www.biathlon-hochfilzen.at/files/content/Pl%C3%A4ne%20Strecke/Course%20Map%20-%207%2C5%20km%20WOMEN%20Sprint.pdf
+
+Stadion- und Tribünenpläne des Veranstalters
+Die Pläne zeigen die Nähe der Strafrunde zum Stadion, die Tribünen A und B,
+Sitzplätze, Kommentatorenkabinen, Zeitnehmung und mehrere Videowände.
+https://www.biathlon-hochfilzen.at/stadionplan.html
+https://www.biathlon-hochfilzen.at/tribuenenplan.html
+
+Motive aus den Streckentouren
+Dunja Zdouc, IBU, etwa 0:49 und 7:29. Doppelte Loipenspur am rechten
+Rand, Wald, Leuchten und der kurze gewölbte Durchlass aus Wellstahl.
+https://www.youtube.com/watch?v=GvRqfhy2nw4
+Lisa Hauser, etwa 3:25 und 6:09. Kamerakran am Waldrand sowie die
+Stadionpassage mit nummerierten blauen Matten und gegenüberliegenden Banden.
+https://www.youtube.com/watch?v=TMHNAWAS8p0
+
+Bewegung und Rennatmosphäre
+Biathlonworld, Weltcup Hochfilzen 2024/25, Verfolgung der Damen, etwa
+0:38 bis 0:46 und 1:40. Nummerierte blaue Matten neben der Loipe.
+https://www.youtube.com/watch?v=Ql1-yfLOaXk
+ORF, Sprint der Damen in Hochfilzen, etwa 24:15 bis 24:30.
+Ausgleiten in der Stadionpassage und Kameraperspektive.
+https://on.orf.at/video/14350172/biathlon-weltcup-hochfilzen-damen-sprint
+
+ORF, Verfolgung der Herren in Hochfilzen, etwa 29:15 bis 29:35.
+Gewichtswechsel, Stockschub und Zuschauer direkt an der Loipe.
+https://on.orf.at/video/14350687/biathlon-weltcup-verfolgung-herren-highlights-aus-hochfilzen
+
+Fotohinweise zum Zuschauerbereich
+Tribünenpublikum, Galerie der Herrenstaffel, Manzoni/NordicFocus, xc-ski.de.
+https://www.xc-ski.de/events/biathlon-weltcup/biathlon-weltcup-bilder/bildergalerie-biathlon-weltcup-hochfilzen-aut-staffel-herren-2/12/
+Publikum mit Fahnen an der Strecke, PillerseeBote, KW 48/2025, Seite 23,
+Foto OK Hochfilzen/Weigl.
+https://www.medienkg.at/flipboten/pillerseebote/PDF/5866_Pillerseebote_KW48_2025.pdf#page=23
+
+Umsetzung im Spiel
+Die kurze Bürorunde ist ein eigener, frei modellierter Kurs. Die drei
+Runden messen jeweils 700 m. Die Strafrunde rechts der Zielgeraden misst
+80 m entlang der Mittellinie. Die Arena ist der gemeinsame Nullpunkt,
+die Fahrtrichtung dort ist −Z und die rechte Seite liegt in Richtung +X.
+Die Mittellinie ist ein periodischer kubischer B-Spline mit 21 Stützpunkten.
+Die Abtastung erfolgt in 25-cm-Schritten entlang der räumlichen Bogenlänge.
+Der höchste Punkt liegt etwa 17 m über dem Stadion. Der Durchlass bei
+Streckenmeter 572 ist für die Verfolgerkamera verbreitert.
+
+Die ersten zwei Runden zweigen im Stadion nach rechts auf acht Bahnen
+ab. Die Ausfahrt zur Strafrunde oder zurück zur Loipe wird separat
+gewertet. Für die Chancengleichheit verwenden alle Bahnen dieselben
+Rennmeter für Einfahrt und Ausfahrt. Die sichtbaren Kurven orientieren
+sich an der jeweiligen Matte. Die dritte Runde nutzt die Zielgerade.
+
+Streckenverlauf, Abschnittsnamen und Positionen der Gebäude wurden für
+das Spiel gewählt. Tal, Bergketten und Dorf entstehen prozedural. Für die
+Nahfichten, Chalets und Zuschauer werden vorhandene Spielmodelle verwendet.
+Es wurden keine Fotos, Videobilder, Veranstaltergrafiken oder Vermessungsdaten
+in die 3D-Szene übernommen.

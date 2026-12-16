@@ -232,18 +232,18 @@ impl Game {
             );
             self.garage_badge(c);
             for (i, sport) in [Sport::Rodel, Sport::Schi].into_iter().enumerate() {
-                let bx = x + 65. + i as f32 * 130.;
+                let bx = x + 65. + i as f32 * 105.;
                 let active = sport == self.sport && !course::slalom();
                 let focus = self.selected == self.buttons.len();
                 self.buttons.push(Button {
                     act: Act::Sport(sport),
                     pos: vec2(bx, y + 41.),
-                    size: vec2(125., 48.),
+                    size: vec2(99., 48.),
                 });
                 c.plate(
                     bx,
                     y + 41.,
-                    125.,
+                    99.,
                     48.,
                     if active {
                         FIRE
@@ -260,7 +260,7 @@ impl Game {
                 c.mid(
                     1,
                     if i == 0 { "RODEL" } else { "SCHI" },
-                    bx + 62.,
+                    bx + 49.,
                     y + 75.,
                     30.,
                     WHITE,
@@ -268,8 +268,8 @@ impl Game {
             }
             let sl = Button {
                 act: Act::Slalom,
-                pos: vec2(x + 325., y + 41.),
-                size: vec2(174., 48.),
+                pos: vec2(x + 275., y + 41.),
+                size: vec2(118., 48.),
             };
             let focus = self.selected == self.buttons.len();
             let color = if course::slalom() {
@@ -279,9 +279,43 @@ impl Game {
             } else {
                 0x173b5b
             };
-            c.plate(sl.pos.x, sl.pos.y, 174., 48., color, 1.);
-            c.mid(1, "SLALOM   [L]", x + 412., y + 75., 30., WHITE);
+            c.plate(sl.pos.x, sl.pos.y, sl.size.x, 48., color, 1.);
+            c.mid(1, "SLALOM [L]", x + 334., y + 75., 26., WHITE);
             self.buttons.push(sl);
+            let bx = x + 542.;
+            let focus = self.selected == self.buttons.len();
+            c.plate(
+                bx,
+                y + 41.,
+                134.,
+                48.,
+                if focus { FIRE } else { 0x0f5262 },
+                1.,
+            );
+            c.plate(bx, y + 41., 4., 48., MINT, 1.);
+            c.mid(1, "BIATHLON [4]", bx + 69., y + 75., 25., WHITE);
+            self.buttons.push(Button {
+                act: Act::Biathlon,
+                pos: vec2(bx, y + 41.),
+                size: vec2(134., 48.),
+            });
+            let bx = x + 399.;
+            let focus = self.selected == self.buttons.len();
+            c.plate(
+                bx,
+                y + 41.,
+                137.,
+                48.,
+                if focus { FIRE } else { 0x18477d },
+                1.,
+            );
+            c.plate(bx, y + 41., 4., 48., GOLD, 1.);
+            c.mid(1, "SPRINGEN [5]", bx + 71., y + 75., 25., WHITE);
+            self.buttons.push(Button {
+                act: Act::Jump,
+                pos: vec2(bx, y + 41.),
+                size: vec2(137., 48.),
+            });
             return;
         }
         let title = match self.page {

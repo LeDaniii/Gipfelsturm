@@ -1,12 +1,38 @@
 # Gipfelsturm
 
-Ein natives 3D-Rennspiel mit Holzrodel und Schi für Windows x64.
+Ein natives 3D-Wintersportspiel mit Holzrodel, Schiabfahrt, Slalom, Biathlon, Skispringen und Skifliegen für Windows x64.
 
 **[Gipfelsturm.exe für Windows herunterladen](https://github.com/LeDaniii/Gipfelsturm/raw/refs/heads/main/Gipfelsturm-Windows/Gipfelsturm.exe)** · ca. 152 MB
 
 Die EXE enthält alle Spielressourcen. Einfach herunterladen und starten. Für eine LAN-Partie sollten alle dieselbe Version verwenden. Zum Weitergeben das Windows-Paket mit den Lizenzhinweisen verwenden.
 
 [Kurzanleitung und LAN-Einrichtung](SPIELEN.txt) · [Bildnachweise und Recherche](QUELLEN.txt) · [Rust-Lizenzen](LIZENZEN-RUST.txt)
+
+## Skispringen und Skifliegen
+
+Im Hauptmenü **5** drücken. **1** wählt den Bergisel in Innsbruck (K 120, HS 128), **2** den Kulm in Bad Mitterndorf (K 200, HS 235). Direktstart mit `--bergisel` oder `--kulm`. Die Profile und Stadien sind frei nach den realen Schanzen modelliert. Quellen und Referenzvideos stehen in [QUELLEN.txt](QUELLEN.txt).
+
+**Enter** startet zwei Durchgänge gegen fünf KI-Springer. **W** im Anlauf halten, **Leertaste** am grünen Balken kurz vor dem Tisch antippen. Im V-Stil mit **A / D** in kleinen Schritten die Balance halten. Kurz vor dem Aufsetzen nochmals **Leertaste** im grünen Bereich für den Telemark drücken. **C** schaltet die Seitenkamera für Flug und Auslauf um. **Esc** pausiert im Einzelspiel, **R** wiederholt den aktuellen Sprung. Nach dem ersten Durchgang startet **Enter** das Finale, danach die Revanche.
+
+Zur Weite entlang des Hangs kommen Haltungspunkte und eine Windkorrektur. Ein Sturz zählt null Punkte im betreffenden Durchgang. Persönliche Bestweiten werden je Name und Schanze in `%LOCALAPPDATA%\Gipfelsturm\Springen` gespeichert.
+
+**H** eröffnet eine LAN-Partie für zwei bis acht Spieler, **J** sucht offene Partien oder nimmt die IPv4-Adresse des Hosts entgegen. Der Host startet jeden Durchgang mit **Enter**. Alle springen parallel bei gleicher Windfolge. Jeder Rechner berechnet den eigenen Sprung, die gemeinsame Tabelle zeigt die gemeldeten Ergebnisse. Nur in einem vertrauenswürdigen LAN verwenden. Der Host braucht UDP 42738. Im LAN gibt es weder Pause noch Neustart einzelner Sprünge.
+
+`--sprung-bilder` spielt beide Schanzen ohne Profilspeicherung durch und erzeugt Ansichten in `captures/Springen`.
+
+## Biathlon in Hochfilzen
+
+Im Hauptmenü **4** drücken oder mit `Gipfelsturm.exe --biathlon` direkt nach Hochfilzen wechseln. **Enter** startet den Massenstart. Mit **← / →** wählst du null bis sieben KI-Gegner und mit **K** ihre Stärke. Für ein LAN-Rennen mit zwei bis acht Personen erstellt einer mit **H** die Lobby. Die anderen treten mit **J** über die Spielsuche oder die IPv4-Adresse bei. Der Host startet mit **Enter**.
+
+Die frei modellierte Kurzstrecke führt dreimal über je 700 m durch das Stadion, den Wald und die gewölbte Unterführung. Die Figur folgt der Loipe. **A** und **D** abwechselnd im Halbsekundentakt drücken, **W** für Stockschübe halten und mit **Shift** sprinten. Bergab erholst du dich mit **S** in der Hocke.
+
+In den ersten beiden Runden führt die türkisfarbene Spur rechts zum **Schießstand**. Die Figur gleitet auf die Matte mit deiner Startnummer. Beim ersten Stopp geht sie in die liegende Pose, beim zweiten bleibt sie stehen. **C** wechselt zwischen der Sicht auf die Tafel und der seitlichen Nahaufnahme. Die dritte Runde führt direkt ins Ziel.
+
+Drücke für jede der fünf Scheiben einmal die **Leertaste**, sobald der weiße Ring im grünen Bereich liegt. Hoher Puls macht das Zeitfenster kleiner. Die sechs Sekunden für den ersten Versuch beginnen erst nach der Animation. Jeder Fehler und jede abgelaufene Scheibe kostet eine Strafrunde von 80 m. Die Ausfahrt führt automatisch zur Strafrunde oder zurück auf die Loipe.
+
+Für den neuen Stadionkurs brauchen alle Teilnehmer dieselbe Version (Biathlon-Protokoll 2). Die Zeiten sind mit der ersten Version ohne Einfahrt nicht vergleichbar. Die bisherigen Rekorde bleiben erhalten und neue Bestzeiten liegen je Name unter `%LOCALAPPDATA%\Gipfelsturm\Biathlon\Stadion`.
+
+[Strecke und Vorbilder](art/hochfilzen/DATEN.txt) · `--biathlon-bilder` erzeugt Spielansichten in `captures/Biathlon`. `--biathlon --benchmark` prüft die Grafik mit acht Läufern.
 
 ## Sieben Slaloms und der Slalom-Weltcup
 
@@ -67,7 +93,7 @@ Mit **W** in die Abfahrtshocke gehen und mit **A/D** aufkanten. Vor engen Toren 
 
 Alle zwölf Abfahrten haben vier präparierte Absprungkanten. Die Platzierung im Ziel ergibt sich aus der Fahrzeit plus zwei Sekunden pro verpasstem Tor. Die Live-Reihenfolge vor dem Ziel richtet sich nach dem Streckenfortschritt. Das Feld fährt ohne gegenseitige Kollisionen.
 
-- **LAN** für zwei bis acht Spieler mit automatischer Suche, direkter IPv4-Eingabe, gemeinsamem Start, Live-Positionen und Revanche. Ein Mitspieler übernimmt die Simulation. Der Host empfängt auf UDP 42736. Es gibt keine Benutzerkonten, Authentifizierung oder Verschlüsselung.
+- **LAN** für zwei bis acht Spieler mit automatischer Suche, direkter IPv4-Eingabe, gemeinsamem Start, Live-Positionen und Revanche. Ein Mitspieler übernimmt die Simulation. Der Host empfängt bei Biathlon auf UDP 42737 und bei den alpinen Rennen auf UDP 42736. Es gibt keine Benutzerkonten, Authentifizierung oder Verschlüsselung.
 - **Zeitfahren** mit lokaler Top 8, persönlichem Geist und Vergleich an den Zwischenzeiten. Für eine Runde am selben Rechner im Menü mit N den Namen wechseln.
 
 ## KI-Rennen und Werkstatt
@@ -228,6 +254,9 @@ Ohne weitere Optionen startet das Spiel mit der Streif. `--wengen` wählt das La
 | src/streif.rs | Höhenraster, Streckenverlauf und Geländeneigung |
 | src/race.rs | Physik in festen 1/120-Sekunden-Schritten, Tore und Testfahrer |
 | src/lan.rs und src/lan/ | UDP-Sitzung, Spielstände, Steuerdaten, Lobby und Tests |
+| src/biathlon.rs und src/biathlon/ | Skating, Puls, Scheiben, Strafrunden, KI, Ansicht und eigenes LAN-Rennen |
+| src/jump.rs und src/jump/ | Schanzen, Flugphysik, Wertung, KI und LAN-Wettkampf |
+| src/hochfilzen.rs und src/hochfilzen/ | Rundloipe, Gelände, Stadion und Publikum |
 | src/look.rs, src/game/wardrobe.rs | Outfit-Daten, lokale Speicherung und 3D-Auswahl |
 | src/bots.rs, src/kit.rs, src/game/extras.rs | Fahrstil der KI, Ausrüstung, Werkstatt und Gegnerauswahl |
 | src/cup.rs, src/game/worldcup.rs | Rennkalender, Punkte, Saisonstand, Weltcup-Menüs und LAN-Saisontest |

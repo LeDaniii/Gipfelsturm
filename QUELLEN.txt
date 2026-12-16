@@ -1,5 +1,32 @@
 GIPFELSTURM  /  Quellen und Bildnachweise
 
+BERGISEL UND KULM  /  SKISPRINGEN UND SKIFLIEGEN
+
+Anlauf, Aufsprunghang und Stadien wurden frei für das Spiel modelliert.
+K-Punkte und Hill Sizes orientieren sich an den Schanzenangaben.
+Die Flugphysik und die Punktewertung sind für das Spiel vereinfacht.
+
+Bergisel in Innsbruck, K 120 und HS 128
+https://www.bergisel.info/at/erkunden/bergiselschanze/bergisel-schanze.php
+https://medias4.fis-ski.com/pdf/2026/JP/3107/2026JP3107SLQ.pdf
+Kulm in Bad Mitterndorf, K 200 und HS 235
+https://www.wirsindkulm.at/ausflugsziel-kulm/schanzeninfos/
+
+Videovergleiche für Blickwinkel, Spur, Balken, V-Stil und Landung
+https://www.youtube.com/watch?v=eI--8BceCN4&t=15s
+https://www.youtube.com/watch?v=liGWmExd19E&t=20s
+https://www.youtube.com/watch?v=VeB7weZmhvM&t=6s
+Die Videos dienten als Anschauungsmaterial. Grafik und Bewegungen
+entstehen im Spiel aus eigener Geometrie und Animation.
+
+HOCHFILZEN  /  BIATHLON
+
+Eigene Kurzstrecke mit Stadion und Strafrunde. Vorbilder waren die
+Strecken- und Stadionpläne des Veranstalters, die Streckentouren mit
+Dunja Zdouc und Lisa Hauser sowie ORF-Rennbilder aus Hochfilzen.
+Quellen, Zeitmarken und Umsetzung stehen in Hochfilzen/DATEN.txt im
+Windows-Paket und in art/hochfilzen/DATEN.txt im Quellcode.
+
 SCHLADMING  /  NACHTSLALOM AUF DER PLANAI
 
 Die Streckenlänge, Eckhöhen und Toranzahl orientieren sich an der

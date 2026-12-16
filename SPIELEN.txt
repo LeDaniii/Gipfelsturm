@@ -3,6 +3,8 @@ Kitzbühel   /   Wengen   /   Gröden   /   Bormio   /   Garmisch   /   St. Mori
 Beaver Creek   /   Kvitfjell   /   Cortina   /   Courchevel   /   Zauchensee
 Slalom   /   Schladming   /   Kitzbühel   /   Madonna di Campiglio   /   Levi
 Adelboden   /   Wengen   /   Flachau
+Biathlon   /   Hochfilzen
+Skispringen   /   Bergisel      Skifliegen   /   Kulm
 
 ZIP entpacken und Gipfelsturm.exe doppelklicken.
 Mit N den Namen setzen, mit F die Figur anziehen. F1 zeigt die Steuerung.
@@ -11,6 +13,62 @@ Im Rennen schaltet C zur tiefen Nahkamera und wieder zurück. Bei höherem
 Tempo rückt die Kamera näher an die Piste und der Blickwinkel wird weiter.
 Die Standardansicht gibt dir mehr Überblick über die nächste Torfolge.
 Blender und Rust werden auf den Spielrechnern nicht benötigt.
+
+SKISPRINGEN UND SKIFLIEGEN
+
+Im Hauptmenü 5 drücken oder SPRINGEN anklicken. 1 wählt den Bergisel
+in Innsbruck, 2 den Kulm in Bad Mitterndorf. Enter startet gegen fünf KI.
+
+W halten       In der Anlaufspur in die Hocke gehen.
+Leertaste      Kurz vor der Tischkante im grünen Bereich abspringen.
+A / D          Mit kurzen Korrekturen die Balance in der Mitte halten.
+Leertaste      Vor dem Aufsetzen im grünen Bereich den Telemark setzen.
+C              Für Flug und Auslauf die Seitenkamera umschalten.
+Esc / R        Im Einzelspiel pausieren oder den Sprung wiederholen.
+
+Weite, Haltung und Windkorrektur ergeben die Punkte. Ein Sturz bringt
+null Punkte für den Sprung. Enter startet den zweiten Durchgang und
+nach der Gesamtwertung die Revanche.
+
+Für zwei bis acht Personen im Büro eröffnet einer mit H die LAN-Partie.
+Alle anderen wählen J und suchen den Host oder tippen seine IPv4 ein.
+Der Host startet mit Enter. Alle springen parallel bei gleichem Wind
+und sehen danach die gemeinsame Wertung. UDP 42738 im privaten LAN.
+
+BIATHLON IN HOCHFILZEN
+
+Im Hauptmenü 4 drücken oder oben auf BIATHLON klicken. Enter startet
+das Rennen. Mit den Pfeiltasten links und rechts wählst du zwischen
+Solo und bis zu sieben KI-Gegnern. K ändert die KI-Stärke.
+
+Für ein LAN-Rennen öffnen alle Hochfilzen. Einer erstellt mit H eine
+Lobby, die anderen treten mit J über die Suche oder die IPv4-Adresse
+des Hosts bei. Sobald zwei bis acht Läufer bereit sind, startet der
+Host mit Enter. Der Biathlon verwendet UDP 42737. Nach dem Zieleinlauf
+kann der Host mit Enter alle zurück in die Lobby holen.
+
+Du läufst drei Runden zu je 700 m. Deine Figur folgt der Loipe.
+Drücke A und D abwechselnd, ungefähr eine Taste pro halber Sekunde.
+Halte W für regelmäßige Stockschübe. Shift kostet Kraft und erhöht
+das Tempo. Halte bergab S für die Hocke, um dich zu erholen.
+
+In den ersten beiden Runden folgst du automatisch den türkisen Pfeilen
+nach rechts zum Schießstand. Deine Bahn entspricht der Startnummer.
+Du gleitest auf die blaue Matte und stoppst beim ersten Mal liegend,
+beim zweiten Mal stehend. C wechselt am Stand zur Seitenansicht.
+
+Das Timing beginnt nach der Animation. Drücke für jede Scheibe einmal
+die Leertaste, wenn der weiße Ring im grünen Bereich ist. Je höher
+dein Puls, desto schneller bewegt sich der Ring. Du hast pro Scheibe
+sechs Sekunden. Für jeden Fehler läufst du 80 m auf der Strafrunde.
+Nach dem fünften Versuch geht es mit A und D aus dem Stand zurück
+ins Rennen. In der dritten Runde läufst du geradeaus durch das Ziel.
+Alle im LAN brauchen die neue Version mit Stadioneinfahrt. Die Bestzeit
+für diesen Kurs wird getrennt von der früheren Variante gespeichert.
+
+C wechselt die Kamera. Im Einzelspiel pausiert Esc und R startet neu.
+Im LAN läuft das Rennen für alle weiter. Mit Esc und dann Q verlässt
+du die Partie. Deine persönliche Bestzeit gehört zu deinem Fahrernamen.
 
 SLALOM
 
@@ -397,5 +455,5 @@ mit folgenden Optionen gestartet werden.
 .\Gipfelsturm.exe --dx12 --sparmodus
 
 Geländedaten, Fotos, Schriften und Rust-Bibliotheken sind in QUELLEN.txt,
-Barlow-Lizenz.txt und LIZENZEN-RUST.txt dokumentiert. Jeder der 13
-Streckenordner enthält seine eigene DATEN.txt mit Herkunft und Bearbeitung.
+Barlow-Lizenz.txt und LIZENZEN-RUST.txt dokumentiert. Die Streckenordner
+enthalten jeweils eine DATEN.txt mit Herkunft und Bearbeitung.

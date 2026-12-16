@@ -49,6 +49,8 @@ pub struct Gpu {
     film_layout: BindGroupLayout,
     film_group: BindGroup,
     track: crate::course::Track,
+    arena: bool,
+    hill: Option<crate::jump::Hill>,
     course: Course,
     course_v: Buffer,
     course_i: Buffer,
@@ -543,6 +545,8 @@ impl Gpu {
             picture,
             film_group,
             track: crate::course::active(),
+            arena: crate::biathlon::active(),
+            hill: crate::jump::active(),
             course,
             course_v,
             course_i,
@@ -572,9 +576,16 @@ impl Gpu {
     }
     pub fn sync_course(&mut self) {
         let selected = crate::course::active();
-        if self.track != selected {
+        let arena = crate::biathlon::active();
+        let hill = crate::jump::active();
+        if self.hill != hill
+            || self.arena != arena
+            || (hill.is_none() && !arena && self.track != selected)
+        {
+            self.hill = hill;
             (self.course, self.course_v, self.course_i) = Self::upload(&self.dev);
             self.track = selected;
+            self.arena = arena;
         }
     }
     pub fn resize(&mut self, w: u32, h: u32) {

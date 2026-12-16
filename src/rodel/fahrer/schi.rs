@@ -4,6 +4,13 @@ use super::*;
 use crate::race::{blend, Rider, SkiStance as Stance, SKI_PUSHES};
 use crate::slalom::{Stride, LAUNCH_END};
 
+#[path = "schi/nordic.rs"]
+mod langlauf;
+pub use langlauf::nordic;
+#[path = "schi/sprung.rs"]
+mod sprung;
+pub use sprung::{jumper, JumpPose};
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Part {
     Racing,
@@ -382,6 +389,10 @@ const SHAFT: f32 = 1.20;
 // Ist der geplante Griff zu weit weg, bleibt die Hand beim Abdruck auf
 // dem Schnittkreis von Armreichweite und Stocklänge um die feste Spitze.
 fn grip(shoulder: V, goal: V, tip: V, contact: f32, limit: f32) -> V {
+    grip_for_length(shoulder, goal, tip, contact, limit, SHAFT)
+}
+
+fn grip_for_length(shoulder: V, goal: V, tip: V, contact: f32, limit: f32, shaft: f32) -> V {
     let reach = sub(goal, shoulder);
     let len = dot(reach, reach).sqrt();
     let clamped = offset(shoulder, unit(reach), len.clamp(0.134, limit));
@@ -390,7 +401,7 @@ fn grip(shoulder: V, goal: V, tip: V, contact: f32, limit: f32) -> V {
     }
     let axis = sub(tip, shoulder);
     let d = dot(axis, axis).sqrt().max(0.01);
-    let along = ((limit * limit + d * d - SHAFT * SHAFT) / (2. * d)).clamp(-limit, limit);
+    let along = ((limit * limit + d * d - shaft * shaft) / (2. * d)).clamp(-limit, limit);
     let axis = unit(axis);
     let radius = (limit * limit - along * along).max(0.).sqrt();
     let radial = unit(offset(reach, axis, -dot(reach, axis)));

@@ -125,7 +125,7 @@ fn edge_spray(mesh: &mut Mesh, trail: &VecDeque<Trace>, now: f32, fresh: f32, de
     }
 }
 pub struct View {
-    scratch: rodel::Model,
+    pub(crate) scratch: rodel::Model,
     pub kits: [crate::kit::Kit; 8],
     pub looks: [crate::look::Look; 8],
     preview_angle: Option<f32>,
@@ -889,7 +889,13 @@ impl View {
             );
         }
     }
-    fn place_model(&mut self, model: rodel::Model, pos: Vec3, rot: glam::Mat3, ghost: bool) {
+    pub(crate) fn place_model(
+        &mut self,
+        model: rodel::Model,
+        pos: Vec3,
+        rot: glam::Mat3,
+        ghost: bool,
+    ) {
         let off = self.mesh.v.len() as u32;
         self.mesh.v.extend(model.vertices.iter().map(|v| Vertex {
             p: pos + rot * Vec3::from(v.pos),

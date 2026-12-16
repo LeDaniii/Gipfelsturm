@@ -1,17 +1,80 @@
-//! Ortsfeste Zuschauer. Das Bild liefert nur den Zustand der eigenen Rodel.
+//! Ortsfeste Zuschauer. Das Bild liefert nur den Zustand der eigenen Figur.
 //! Im Audiothread laufen alle Gruppen mit eigener Abspielposition weiter.
 use super::{mp3, MusicScene};
 use crate::{
-    audience::{self, Group},
+    audience,
     course::{self, Track},
     race::{half_width, Rider},
 };
+use glam::{vec2, Vec2};
 use std::f32::consts::TAU;
 use symphonia::core::errors::Error;
 
 const START: u8 = 1;
 const RUN: u8 = 2;
 const FINISH: u8 = 3;
+const ARENA: u8 = 0xfc;
+const JUMP: u8 = 0xf8;
+
+// Der relative K-Punkt hält die Tribünen bei allen Schanzengrößen am Auslauf.
+pub(super) fn jump_listener(scene: MusicScene, progress: f32, speed: f32) -> u64 {
+    let mode = match scene {
+        MusicScene::Countdown => START,
+        MusicScene::Race => RUN,
+        MusicScene::Finish => FINISH,
+        _ => return 0,
+    };
+    let [a, b] = ((progress.clamp(-3., 4.) * 1400.).round() as i16).to_le_bytes();
+    u64::from_le_bytes([
+        JUMP | mode,
+        a,
+        b,
+        0,
+        0,
+        (speed.clamp(0., 51.) * 5.) as u8,
+        0,
+        0,
+    ])
+}
+
+// Auf der kleinen Runde dreht sich die Tribüne einmal vollständig um den
+// Läufer. Dafür übertragen wir Position und Blickrichtung in der XZ-Ebene.
+pub(super) fn arena_listener(scene: MusicScene, r: &crate::biathlon::Runner, id: u8) -> u64 {
+    let mode = match scene {
+        MusicScene::Countdown => START,
+        MusicScene::Race => RUN,
+        MusicScene::Finish if r.state == 3 => FINISH,
+        _ => return 0,
+    };
+    let (p, dir) = r.position(id);
+    let [a, b] = ((p.x * 100.).round() as i16).to_le_bytes();
+    let [x, y] = ((p.z * 100.).round() as i16).to_le_bytes();
+    u64::from_le_bytes([
+        ARENA | mode,
+        a,
+        b,
+        x,
+        y,
+        (r.speed * 5.).round() as u8,
+        (dir.x * 127.).round() as i8 as u8,
+        (dir.z * 127.).round() as i8 as u8,
+    ])
+}
+
+fn arena_groups() -> [(Vec2, bool); 6] {
+    let fans = |s: f32, side: f32| {
+        let p = crate::hochfilzen::pose(s, false, 8. * side).0;
+        (vec2(p.x, p.z), false)
+    };
+    [
+        (vec2(-15., -33.), true),
+        (vec2(-15., -10.), true),
+        (vec2(-15., 10.), true),
+        (vec2(-15., 33.), true),
+        fans(222., 1.),
+        fans(524., -1.),
+    ]
+}
 
 // Ein gemeinsames Wort verhindert, dass die Tonausgabe nach einem Neustart
 // noch das Tempo des alten Laufs mit dem neuen Standort kombiniert.
@@ -141,8 +204,8 @@ struct Voice {
 }
 
 impl Voice {
-    fn begin(group: Group, seed: usize, spatial: Spatial, sounds: &Sounds) -> Self {
-        let stadium = if group.stand {
+    fn begin(stand: bool, seed: usize, spatial: Spatial, sounds: &Sounds) -> Self {
+        let stadium = if stand {
             seed % 3 != 1
         } else {
             seed.is_multiple_of(3)
@@ -192,6 +255,7 @@ impl Voice {
 
 pub(super) struct Crowd {
     clips: Sounds,
+    arena: [(Vec2, bool); 6],
     voices: Vec<Voice>,
     audible: Vec<usize>,
     dt: f64,
@@ -211,6 +275,7 @@ impl Crowd {
             .max()
             .unwrap();
         Ok(Self {
+            arena: arena_groups(),
             clips: Sounds {
                 finish: Clip::new(include_bytes!("../../assets/zieljubel.mp3"), 0.08, 6.6)?,
                 fans: Clip::new(include_bytes!("../../assets/fans.mp3"), 0.22, 23.9)?,
@@ -232,12 +297,20 @@ impl Crowd {
     pub fn sync(&mut self, word: u64) {
         let [tag, a, b, x, y, v, vx, w] = word.to_le_bytes();
         let mode = tag & 3;
+        let arena = tag & ARENA == ARENA;
+        let jumping = tag & ARENA == JUMP;
+        let jump_s = i16::from_le_bytes([a, b]) as f32 * 0.1;
         let track = Track::from_id(tag >> 2).unwrap_or_default();
         let groups = audience::groups(track);
         let s = u16::from_le_bytes([a, b]) as f32 * 0.1;
         let lateral = i16::from_le_bytes([x, y]) as f32 * 0.01;
+        let pos = vec2(i16::from_le_bytes([a, b]) as f32 * 0.01, lateral);
+        let dir = vec2(vx as i8 as f32, w as i8 as f32) / 127.;
         let (speed, drift) = if mode == RUN {
-            (v as f32 * 0.2, vx as i8 as f32 * 0.2)
+            (
+                v as f32 * 0.2,
+                if arena { 0. } else { vx as i8 as f32 * 0.2 },
+            )
         } else {
             (0., 0.)
         };
@@ -251,18 +324,44 @@ impl Crowd {
         self.mode = mode;
         self.audible.clear();
         for (i, voice) in self.voices.iter_mut().enumerate() {
-            let near = groups.get(i).filter(|g| {
-                mode != 0 && (mode != FINISH || self.finish_time < 4.8) && (g.s - s).abs() < 106.
-            });
-            if let Some(&g) = near {
-                let x = (w as f32 * 0.1 + if g.stand { 4. } else { 2.1 }) * g.side - lateral;
-                let mut goal = Spatial::at(g.s - s, x, speed, drift, self.dt.recip() as f32);
+            let near = if jumping {
+                // Sechs Gruppen auf beiden Seiten des Aufsprunghügels.
+                // Lange Flüge tragen den Hörer mitten durch die Glocken.
+                let group = i % 6;
+                let along = [82., 105., 128., 151., 174., 197.][group];
+                let side = if i % 2 == 0 { -1. } else { 1. };
+                let forward = along - jump_s;
+                (i < 6 && forward.abs() < 106.).then_some((
+                    forward,
+                    side * (14. + group as f32 * 1.7),
+                    true,
+                ))
+            } else if arena {
+                self.arena.get(i).and_then(|&(p, stand)| {
+                    let delta = p - pos;
+                    (delta.length_squared() < 106. * 106.)
+                        .then(|| (delta.dot(dir), delta.dot(dir.perp()), stand))
+                })
+            } else {
+                groups.get(i).filter(|g| (g.s - s).abs() < 106.).map(|g| {
+                    let x = (w as f32 * 0.1 + if g.stand { 4. } else { 2.1 }) * g.side - lateral;
+                    (g.s - s, x, g.stand)
+                })
+            };
+            if let Some((forward, x, stand)) =
+                near.filter(|_| mode != 0 && (mode != FINISH || self.finish_time < 4.8))
+            {
+                let mut goal = Spatial::at(forward, x, speed, drift, self.dt.recip() as f32);
                 if mode == START {
                     goal.level = goal.level.map(|v| v * 0.37);
                 }
                 if voice.timbre == 0. {
-                    *voice =
-                        Voice::begin(g, i + 19 * track as usize + 7 * self.lap, goal, &self.clips);
+                    *voice = Voice::begin(
+                        stand,
+                        i + 19 * track as usize + 7 * self.lap,
+                        goal,
+                        &self.clips,
+                    );
                 }
                 voice.goal = goal;
             } else {

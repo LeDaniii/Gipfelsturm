@@ -2,8 +2,10 @@
 //! und Ereignisse, damit der Audiothread nie auf das nächste Bild warten muss.
 
 mod crowd;
+mod jump;
 mod mp3;
 mod music;
+mod nordic;
 use crate::race::Rider;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -23,6 +25,10 @@ pub enum Cue {
     Gate,
     Miss,
     Finish,
+    RhythmGood,
+    RhythmMiss,
+    Pulse,
+    DoublePole,
 }
 
 #[derive(Default)]
@@ -76,12 +82,15 @@ impl Audio {
     }
 
     pub fn scene(&self, selected: u8, scene: MusicScene, rider: &Rider) {
-        self.controls
-            .listener
-            .store(crowd::listener(scene, rider), Relaxed);
-        self.controls
-            .music
-            .store(u32::from_le_bytes([selected, scene as u8, 0, 0]), Relaxed);
+        self.set_scene(selected, scene, crowd::listener(scene, rider), 0);
+    }
+
+    fn set_scene(&self, selected: u8, scene: MusicScene, listener: u64, timing: u8) {
+        self.controls.listener.store(listener, Relaxed);
+        self.controls.music.store(
+            u32::from_le_bytes([selected, scene as u8, timing, 0]),
+            Relaxed,
+        );
     }
 
     pub fn play(&self, cue: Cue) {
@@ -216,7 +225,7 @@ fn build<T: SizedSample + FromSample<f32>>(
 
 // Einsatz, Frequenz und Dauer der einzelnen Glockentöne in Sekunden und Hz.
 type Note = (f32, f32, f32);
-const SOUNDS: [&[Note]; 6] = [
+const SOUNDS: [&[Note]; 10] = [
     &[(0., 820., 0.046)],
     &[(0., 523.25, 0.19)],
     &[(0., 1046.5, 0.47), (0.045, 1568., 0.31)],
@@ -230,6 +239,14 @@ const SOUNDS: [&[Note]; 6] = [
         (0.41, 1318.5, 0.68),
         (0.43, 1568., 0.62),
     ],
+    &[
+        (0., 1870., 0.032),
+        (0.011, 1046.5, 0.43),
+        (0.078, 1568., 0.32),
+    ],
+    &[(0., 392., 0.20), (0.081, 293.66, 0.34)],
+    &[(0., 84., 0.107), (0.104, 67., 0.092)],
+    &[(0., 1310., 0.041), (0.019, 1820., 0.032)],
 ];
 
 #[derive(Default)]
@@ -261,10 +278,14 @@ struct Mixer {
     dt: f32,
     bands: [f32; 4],
     sides: [Noise; 2],
-    target: [f32; 6],
-    motion: [f32; 6],
+    target: [f32; 7],
+    motion: [f32; 7],
     muted: bool,
     ski: bool,
+    jumping: bool,
+    gust_phase: f32,
+    timing: f32,
+    audience: f32,
     volume: f32,
     age: [f32; SOUNDS.len()],
     hit: f32,
@@ -290,10 +311,14 @@ impl Mixer {
                 seed,
                 ..Noise::default()
             }),
-            target: [0.; 6],
-            motion: [0.; 6],
+            target: [0.; 7],
+            motion: [0.; 7],
             muted: false,
             ski: false,
+            jumping: false,
+            gust_phase: 0.,
+            timing: 0.,
+            audience: 1.,
             volume: 1.,
             age: [2.; SOUNDS.len()],
             hit: 0.,
@@ -314,8 +339,10 @@ impl Mixer {
         if let Some(c) = &mut self.crowd {
             c.sync(controls.listener.load(Relaxed));
         }
+        let music = controls.music.load(Relaxed);
+        self.timing = music.to_le_bytes()[2] as f32 / 255.;
         if let Some(m) = &mut self.music {
-            m.sync(controls.music.load(Relaxed));
+            m.sync(music);
         }
         let events = controls.events.swap(0, Relaxed);
         for (i, age) in self.age.iter_mut().enumerate() {
@@ -341,8 +368,9 @@ impl Mixer {
             self.skate_pan = (skate & 255) as f32 / 127.5 - 1.;
         }
         let [speed, contact, scrape, pan] = controls.motion.load(Relaxed).to_le_bytes();
-        let [ice, fresh, ski, _] = controls.surface.load(Relaxed).to_le_bytes();
+        let [ice, fresh, ski, braking] = controls.surface.load(Relaxed).to_le_bytes();
         self.ski = ski != 0;
+        self.jumping = ski == 2;
         self.target = [
             speed as f32 / 255.,
             contact as f32 / 255.,
@@ -350,6 +378,7 @@ impl Mixer {
             pan as f32 / 127. - 1.,
             ice as f32 / 255.,
             fresh as f32 / 255.,
+            braking as f32 / 255.,
         ];
     }
 
@@ -376,16 +405,34 @@ impl Mixer {
                 *value = target;
             }
         }
-        let [velocity, contact, scrape, pan, ice, fresh] = self.motion;
+        let [velocity, contact, scrape, pan, ice, fresh, braking] = self.motion;
         let speed = (velocity * (WIND_RANGE / 25.)).min(1.);
         self.phase = (self.phase + self.dt * (56. + 78. * speed)).fract();
         let vibration = (TAU * self.phase).sin();
         let runner = speed * contact;
         let mut signal = vibration * (0.009 * runner * scrape + 0.058 * self.hit);
-        for (age, score) in self.age.iter_mut().zip(SOUNDS) {
+        // In der Pause zwischen den Versuchen tritt die Tribüne zurück.
+        // Ein gelungener Versuch lässt den echten Applaus kurz anschwellen.
+        if self.timing > 0. || self.audience != 1. {
+            let t = self.age[Cue::RhythmGood as usize];
+            let cheer = if t < self.age[Cue::RhythmMiss as usize] {
+                crate::race::blend(0.06, 0.21, t) * (1. - crate::race::blend(0.23, 0.85, t))
+            } else {
+                0.
+            };
+            let goal = 1. - self.timing * (0.85 - 0.77 * cheer);
+            self.audience += (goal - self.audience).clamp(-5. * self.dt, 5. * self.dt);
+        }
+        for (i, (age, score)) in self.age.iter_mut().zip(SOUNDS).enumerate() {
             if *age >= 2. {
                 continue;
             }
+            let gain = match i {
+                i if i == Cue::RhythmMiss as usize => 0.055,
+                i if i == Cue::Pulse as usize => 0.031,
+                i if i == Cue::DoublePole as usize => 0.023,
+                _ => 0.085,
+            };
             for &(start, frequency, duration) in score {
                 let t = *age - start;
                 if (0.0..duration).contains(&t) {
@@ -393,7 +440,7 @@ impl Mixer {
                     let envelope = (t * 320.).min(1.) * decay * decay;
                     let phase = TAU * frequency * t;
                     signal +=
-                        0.085 * envelope * (phase.sin() + 0.24 * decay * (2.013 * phase).sin());
+                        gain * envelope * (phase.sin() + 0.24 * decay * (2.013 * phase).sin());
                 }
             }
             *age += self.dt;
@@ -418,7 +465,13 @@ impl Mixer {
                 + 0.018 * rebound);
         // Wind hängt allein vom Fahrttempo ab, auch wenn beide Schi in der Luft sind.
         // Bei 45 km/h ist er schon deutlich, die Höhen nehmen bis zur Abfahrtsspitze zu.
-        let wind_speed = velocity * (1.60 - 0.52 * velocity);
+        self.gust_phase = (self.gust_phase + self.dt * 0.31).fract();
+        let flight = if self.jumping { 1. - contact } else { 0. };
+        let gust = 1.
+            + flight
+                * (0.23 * (TAU * self.gust_phase).sin()
+                    + 0.12 * (TAU * 3. * self.gust_phase).sin());
+        let wind_speed = velocity * (1.60 - 0.52 * velocity) * gust * (1. + 0.18 * flight);
         let edge = if self.ski {
             (0.037 + 0.174 * scrape.powf(1.35)) * (1. + 0.2 * ice)
         } else {
@@ -448,7 +501,10 @@ impl Mixer {
             // Eis betont das helle Kratzen der Kufen und Schikanten. Pulverschnee dämpft die Höhen.
             let rasp = grain * (1. + ice * (0.29 + 0.38 * scrape) - 0.67 * fresh);
             let powder = fresh * (0.76 * wind + 0.45 * bass);
-            let snow = runner * weight * edge * (rasp + powder) * (1. + 2. * bass);
+            // Das seitliche Schieben der Kanten bleibt bis kurz vor dem Halt hörbar.
+            let drag =
+                braking * (runner * 7.).min(1.) * (0.077 * rasp + 0.095 * wind + 0.046 * bass);
+            let snow = (runner * weight * edge * (rasp + powder) + drag) * (1. + 2. * bass);
             let thump = self.hit * (0.62 * bass + 0.18 * grain);
             let latch = strike * (0.15 * grain + 0.33 * bass);
             let gate_pan = if i == 0 {
@@ -485,7 +541,7 @@ impl Mixer {
                     + snow
                     + thump
                     + score[i]
-                    + fans[i]
+                    + fans[i] * self.audience
                     + latch
                     + gate
                     + plant

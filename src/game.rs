@@ -48,6 +48,8 @@ enum Page {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Act {
+    Biathlon,
+    Jump,
     Slalom,
     Sport(Sport),
     Extra(Extra),
@@ -161,6 +163,8 @@ enum Warning {
 }
 
 pub struct Game {
+    pub(crate) biathlon: Option<Box<crate::biathlon::Biathlon>>,
+    pub(crate) jumping: Option<Box<crate::jump::Jump>>,
     sport: Sport,
     alternate_season: Season,
     extras: Extras,
@@ -229,6 +233,8 @@ impl Game {
         let mut garage = Garage::new(interactive);
         let setup = garage.load(&name, track, Weather::Original);
         Self {
+            biathlon: None,
+            jumping: None,
             sport: sport::active(),
             alternate_season: Season::default(),
             setup,
@@ -339,6 +345,14 @@ impl Game {
     }
     pub fn mouse(&mut self, p: Vec2) {
         self.cursor = p;
+        if let Some(j) = &mut self.jumping {
+            j.cursor = p;
+            return;
+        }
+        if let Some(b) = &mut self.biathlon {
+            b.mouse(p);
+            return;
+        }
         if let Some(x) = &mut self.extras.drag {
             self.extras.angle += (p.x - *x) * 0.01;
             *x = p.x;
@@ -358,9 +372,27 @@ impl Game {
         }
     }
     pub fn clickable(&self) -> bool {
+        if let Some(j) = &self.jumping {
+            return j.click(self.cursor).is_some();
+        }
+        if let Some(b) = &self.biathlon {
+            return b.clickable(self.cursor);
+        }
         self.buttons.iter().any(|b| b.hit(self.cursor))
     }
     pub fn click(&mut self) {
+        if let Some(j) = &self.jumping {
+            if let Some(key) = j.click(self.cursor) {
+                self.key(key, None);
+            }
+            return;
+        }
+        if let Some(b) = &mut self.biathlon {
+            if let Some(key) = b.click(self.cursor) {
+                self.key(key, None);
+            }
+            return;
+        }
         if let Some(b) = self.buttons.iter().find(|b| b.hit(self.cursor)) {
             self.act(b.act);
         } else if self.page == Page::Workshop && self.cursor.x > 670. {
@@ -377,6 +409,34 @@ impl Game {
     pub fn key(&mut self, key: Key, txt: Option<&str>) {
         self.active_sport().activate();
         use Key::*;
+        if let Some(j) = &mut self.jumping {
+            match key {
+                KeyM => self.act(Act::Sound),
+                KeyB => self.act(Act::Music),
+                _ => {
+                    if j.key(key, txt) {
+                        self.jumping = None;
+                        crate::jump::activate(None);
+                        self.go(Page::Home);
+                    }
+                }
+            }
+            return;
+        }
+        if let Some(b) = &mut self.biathlon {
+            match key {
+                KeyM => self.act(Act::Sound),
+                KeyB => self.act(Act::Music),
+                _ => {
+                    if b.key(key, txt) {
+                        self.biathlon = None;
+                        crate::biathlon::activate(false);
+                        self.go(Page::Home);
+                    }
+                }
+            }
+            return;
+        }
         if key == Escape {
             let act = match self.page {
                 Page::Home => Act::Quit,
@@ -453,6 +513,8 @@ impl Game {
             }
         }
         match key {
+            Digit4 | KeyI if self.page == Page::Home => self.act(Act::Biathlon),
+            Digit5 if self.page == Page::Home => self.act(Act::Jump),
             KeyL if self.page == Page::Home => self.act(Act::Slalom),
             KeyH if self.active_course().is_slalom()
                 && matches!(
@@ -511,6 +573,14 @@ impl Game {
     }
     pub fn focus_lost(&mut self) {
         self.release();
+        if let Some(j) = &mut self.jumping {
+            j.focus_lost();
+            return;
+        }
+        if let Some(b) = &mut self.biathlon {
+            b.focus_lost();
+            return;
+        }
         if self.page == Page::Run && (self.net.is_none() || self.cpu()) {
             self.go(Page::Pause);
         }
@@ -574,6 +644,26 @@ impl Game {
         self.active_sport().activate();
         self.sound(Cue::Click);
         match a {
+            Act::Jump => {
+                if self.page == Page::Home && self.net.is_none() {
+                    self.buttons.clear();
+                    self.jumping = Some(Box::new(crate::jump::Jump::new(
+                        &self.name,
+                        self.look,
+                        self.interactive,
+                    )));
+                }
+            }
+            Act::Biathlon => {
+                if self.page == Page::Home && self.net.is_none() {
+                    self.buttons.clear();
+                    self.biathlon = Some(Box::new(crate::biathlon::Biathlon::new(
+                        &self.name,
+                        self.look,
+                        self.interactive,
+                    )));
+                }
+            }
             Act::Sport(sport) => self.choose_sport(sport),
             Act::Slalom
                 if self.page == Page::Home && self.net.is_none() && !self.track.is_slalom() =>
@@ -709,6 +799,14 @@ impl Game {
         }
     }
     pub fn update(&mut self, dt: f32, input: Input) {
+        if let Some(j) = &mut self.jumping {
+            j.update(dt, input, self.audio.as_mut(), self.muted, self.music);
+            return;
+        }
+        if let Some(b) = &mut self.biathlon {
+            b.update(dt, input, self.audio.as_mut(), self.muted, self.music);
+            return;
+        }
         self.active_sport().activate();
         self.active_course().activate();
         if matches!(self.page, Page::Courses | Page::Garage) {
@@ -951,6 +1049,16 @@ impl Game {
         }
     }
     pub fn draw(&mut self, c: &mut Canvas) {
+        crate::biathlon::activate(self.biathlon.is_some());
+        crate::jump::activate(self.jumping.as_ref().map(|j| j.hill));
+        if let Some(j) = &mut self.jumping {
+            j.draw(c, &mut self.view, self.reduced);
+            return;
+        }
+        if let Some(b) = &mut self.biathlon {
+            b.draw(c, &mut self.view, self.reduced);
+            return;
+        }
         self.active_sport().activate();
         self.active_course().activate();
         self.active_setup().during(|| self.draw_scene(c));

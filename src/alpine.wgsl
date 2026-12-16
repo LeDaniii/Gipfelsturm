@@ -468,7 +468,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             if abs(q.y)>0.88 {c*=0.74;}
         } else {
             let column=floor(uv.y/7.);
-            let tile=vec2f((uv.x+column)/4.,uv.y/7.-column);
+            let tile=vec2f((uv.x+column)/5.,uv.y/7.-column);
             let ink=textureSample(banners,linear_s,tile).a;
             c=mix(c,vec3f(0.985),ink);
             c*=0.889+0.039*sin(p.x*3.+p.z*3.)+0.026*sin(p.z*20.);
@@ -744,7 +744,12 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         let far=1.-exp(-dist*select(0.000097,0.000042,scene.sun.w>=6.));
         let haze=0.22*(1.-exp(-dist*0.0045))+0.77*far;
         let fade=select(haze,1.-(1.-haze)*(1.-smoothstep(182.,282.,dist)),k!=14u && k!=36u && k!=44u && k!=45u);
-        c=mix(c,air,fade);
+        if scene.sun.w==20. {
+            let valleyMist=1.-exp(-dist*0.00094);
+            c=mix(c,air,0.78*valleyMist);
+        } else {
+            c=mix(c,air,fade);
+        }
         if scene.sun.w==4. {
             let valleyMist=exp(-0.000024*(p.y+799.)*(p.y+799.));
             let hazeBand=0.23*valleyMist*smoothstep(215.,1150.,dist);
