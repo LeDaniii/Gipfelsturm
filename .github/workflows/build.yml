@@ -42,7 +42,7 @@ jobs:
           rustc -Vv
       - name: Spiel bauen
         run: cargo build --locked --release --target ${{ matrix.target }}
-      - name: Spiel und Symbol bereitstellen
+      - name: Spiel bereitstellen
         shell: bash
         run: |
           mkdir -p out
@@ -52,7 +52,6 @@ jobs:
           else
             cp "$dir/gipfelsturm" out/gipfelsturm
           fi
-          cp "$dir"/build/gipfelsturm-*/out/logo.rgba out/logo.rgba
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
