@@ -185,7 +185,7 @@ Auf den Abfahrten und im Slalom stehen einzelne Gruppen am Netz und im Ziel. Die
 
 Die fertigen Pakete liegen bei den [GitHub Releases](https://github.com/LeDaniii/Gipfelsturm/releases/latest). Alle Spielressourcen sind in die Programme eingebettet.
 
-Zum Bauen brauchst du Rust ab 1.90. Auf Windows benötigst du zusätzlich die Visual Studio C++ Build Tools, das Windows SDK und die MSVC-Toolchain. Auf dem Mac brauchst du die Xcode Command Line Tools. Unter Ubuntu installiere vorher `build-essential pkg-config libasound2-dev libx11-dev libxkbcommon-dev`.
+Zum Bauen brauchst du Rust ab 1.90. Auf Windows benötigst du zusätzlich die Visual Studio C++ Build Tools, das Windows SDK und die MSVC-Toolchain. Auf dem Mac brauchst du die Xcode Command Line Tools. Unter Ubuntu installiere vorher `build-essential pkg-config libasound2-dev libx11-dev libxkbcommon-x11-dev`.
 
 ```powershell
 cargo build --release --locked

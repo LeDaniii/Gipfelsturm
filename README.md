@@ -20,6 +20,8 @@
 | **Linux** · x86-64 | [**TAR.GZ herunterladen**][linux] | Entpacken und im Ordner `./gipfelsturm` starten |
 | **macOS** · Apple Silicon & Intel | [**Universal-ZIP herunterladen**][mac] | Entpacken und `Gipfelsturm.app` nach Programme ziehen |
 
+Unter Linux brauchst du einen Vulkan-Treiber und X11 oder XWayland. Bei fehlendem Tastaturmodul hilft unter Ubuntu das Paket `libxkbcommon-x11-0`.
+
 Die Mac-Testversion hat keine Apple Developer ID. macOS kann das erste Öffnen blockieren. Alle Spielinhalte sind in den Downloads enthalten.
 
 ## Erst die Streif. Dann das Flutlicht.

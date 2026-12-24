@@ -6,6 +6,7 @@ Adelboden   /   Wengen   /   Flachau
 
 Windows 64 Bit · ZIP entpacken und Gipfelsturm.exe öffnen.
 Linux 64 Bit · Archiv entpacken und im Ordner ./gipfelsturm starten.
+Linux braucht Vulkan, X11 oder XWayland und libxkbcommon-x11.
 macOS · ZIP entpacken und Gipfelsturm.app nach Programme ziehen.
 Die Mac-Fassung ist eine Testversion ohne Apple Developer ID.
 Mit N den Namen setzen, mit F die Figur anziehen. F1 zeigt die Steuerung.
