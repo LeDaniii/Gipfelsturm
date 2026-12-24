@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="de-AT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#06182e">
+  <title>Gipfelsturm – Kostenloses Schirennspiel für Windows, Linux und macOS</title>
+  <meta name="description" content="In der Helmkamera die Streif hinunter oder unter Flutlicht durch 65 Tore auf der Planai. Spiel Gipfelsturm kostenlos auf Windows, Linux und macOS.">
+  <meta property="og:title" content="Gipfelsturm – 12 Abfahrten und 7 Slaloms">
+  <meta property="og:description" content="Dein Rennen auf der Streif und der Planai. Kostenlos für Windows, Linux und macOS.">
+  <meta property="og:image" content="https://ledaniii.github.io/Gipfelsturm/media/planai.jpg">
+  <meta property="og:image:alt" content="Ein Rennläufer im Nachtslalom von Schladming in Gipfelsturm">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="berg.svg" type="image/svg+xml">
+  <link rel="preload" href="media/BarlowCondensed-ExtraBoldItalic.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body id="oben">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+      <path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5"/>
+    </symbol>
+    <symbol id="external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+      <path d="M5 19 19 5M6 5h13v13"/>
+    </symbol>
+  </svg>
+  <header class="frame">
+    <a class="brand" href="#oben"><img src="berg.svg" width="46" height="46" alt="">Gipfelsturm</a>
+    <nav aria-label="Hauptmenü">
+      <a href="#strecken">Strecken</a>
+      <a href="#steuerung">Steuerung</a>
+      <a href="https://github.com/LeDaniii/Gipfelsturm">GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="name">
+      <img class="cover" src="media/planai.jpg" width="1024" height="576" alt="Tief in der Kurve am Slalomtor auf der Planai" fetchpriority="high">
+      <div class="frame">
+        <div class="intro">
+          <div class="kicker">Abfahrt &amp; Slalom</div>
+          <h1 id="name">Gipfelsturm</h1>
+          <p>Zwölf Abfahrten, sieben Slaloms. Jag deine Bestzeit oder fahr im Weltcup gegen die KI.</p>
+          <div class="actions">
+            <a class="button" href="#download"><svg aria-hidden="true"><use href="#down"/></svg>Kostenlos spielen</a>
+            <a class="trailer" id="trailer" href="media/gipfelsturm.mp4"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" stroke="currentColor" fill="none" stroke-width="2"/><path d="M13 9.5V23l10-7z" fill="currentColor"/></svg>Trailer ansehen</a>
+          </div>
+        </div>
+        <span class="location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Schladming &nbsp;/&nbsp; Planai</span>
+      </div>
+    </section>
+    <section class="frame downloads" id="download" aria-labelledby="laden">
+      <div>
+        <h2 id="laden">Download</h2>
+        <a class="release" href="https://github.com/LeDaniii/Gipfelsturm/releases/tag/v1.1.0">Version 1.1.0 <svg aria-hidden="true"><use href="#external"/></svg></a>
+      </div>
+      <a class="package" href="https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.1.0/Gipfelsturm-1.1.0-windows-x86_64.zip">
+        <span>Windows<small>64 Bit · ZIP</small></span><svg aria-hidden="true"><use href="#down"/></svg>
+      </a>
+      <a class="package" href="https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.1.0/Gipfelsturm-1.1.0-linux-x86_64.tar.gz">
+        <span>Linux<small>64 Bit · TAR.GZ</small></span><svg aria-hidden="true"><use href="#down"/></svg>
+      </a>
+      <a class="package" href="https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.1.0/Gipfelsturm-1.1.0-macos-universal.zip">
+        <span>macOS <b>Universal · ZIP</b><small>Unsignierte Testversion</small></span><svg aria-hidden="true"><use href="#down"/></svg>
+      </a>
+    </section>
+    <section class="courses" id="strecken" aria-labelledby="strecken-titel">
+      <div class="frame">
+        <div class="switcher">
+          <h2 id="strecken-titel">Die Strecken</h2>
+          <div id="discipline" hidden>
+            <button type="button" aria-controls="abfahrt" aria-pressed="true">Abfahrt</button>
+            <button type="button" aria-controls="slalom" aria-pressed="false">Slalom</button>
+          </div>
+        </div>
+        <article class="split" id="abfahrt">
+          <div>
+            <img src="media/streif.jpg" alt="Schnee stiebt beim Schwung im Zielstadion von Kitzbühel auf" width="1056" height="594" loading="lazy">
+            <div class="kicker">Kitzbühel</div>
+            <h3>Streif</h3>
+            <p>Drück vor dem Seidlalmsprung <kbd>Shift</kbd>, um flach zu bleiben. Wer zu weit fliegt, dem fehlt der Platz für den nächsten Schwung.</p>
+          </div>
+          <table aria-label="Abfahrt">
+            <thead><tr><th>Piste</th><th>Länge</th><th>Tore</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Streif <span>Kitzbühel</span></th><td>3.200 m</td><td>36</td></tr>
+              <tr><th scope="row">Lauberhorn <span>Wengen</span></th><td>4.480 m</td><td>48</td></tr>
+              <tr><th scope="row">Saslong <span>Gröden</span></th><td>3.446 m</td><td>43</td></tr>
+              <tr><th scope="row">Stelvio <span>Bormio</span></th><td>3.250 m</td><td>43</td></tr>
+              <tr><th scope="row">Kandahar <span>Garmisch</span></th><td>3.330 m</td><td>45</td></tr>
+              <tr><th scope="row">Corviglia <span>St. Moritz</span></th><td>3.050 m</td><td>39</td></tr>
+              <tr><th scope="row">Nationale <span>Crans-Montana</span></th><td>3.600 m</td><td>39</td></tr>
+              <tr><th scope="row">Birds of Prey <span>Beaver Creek</span></th><td>2.623 m</td><td>35</td></tr>
+              <tr><th scope="row">Olympiabakken <span>Kvitfjell</span></th><td>3.035 m</td><td>30</td></tr>
+              <tr><th scope="row">Olympia delle Tofane <span>Cortina d’Ampezzo</span></th><td>2.660 m</td><td>37</td></tr>
+              <tr><th scope="row">L’Éclipse <span>Courchevel</span></th><td>3.100 m</td><td>40</td></tr>
+              <tr><th scope="row">Kälberloch <span>Zauchensee</span></th><td>3.005 m</td><td>40</td></tr>
+            </tbody>
+          </table>
+        </article>
+        <article class="split" id="slalom">
+          <div>
+            <img src="media/planai.jpg" alt="Nachtslalom in Schladming" width="1024" height="576" loading="lazy">
+            <div class="kicker">Schladming</div>
+            <h3>Planai</h3>
+            <p>65 Tore unter Flutlicht. Wechsle schon vor der Stange die Kante. In den letzten Schwüngen hörst du das ganze Stadion.</p>
+          </div>
+          <table aria-label="Slalom">
+            <thead><tr><th>Piste</th><th>Länge</th><th>Tore</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Planai <span>Schladming</span></th><td>596 m</td><td>65</td></tr>
+              <tr><th scope="row">Ganslern <span>Kitzbühel</span></th><td>590 m</td><td>59</td></tr>
+              <tr><th scope="row">Canalone Miramonti <span>Madonna di Campiglio</span></th><td>470 m</td><td>50</td></tr>
+              <tr><th scope="row">Levi Black <span>Levi</span></th><td>652 m</td><td>69</td></tr>
+              <tr><th scope="row">Chuenisbärgli <span>Adelboden</span></th><td>622 m</td><td>62</td></tr>
+              <tr><th scope="row">Lauberhorn Slalom <span>Wengen</span></th><td>644 m</td><td>64</td></tr>
+              <tr><th scope="row">Hermann-Maier-Weltcupstrecke <span>Flachau</span></th><td>637 m</td><td>65</td></tr>
+            </tbody>
+          </table>
+        </article>
+      </div>
+    </section>
+    <section class="frame split controls" id="steuerung" aria-labelledby="steuerung-titel">
+      <div>
+        <div class="kicker">Steuerung</div>
+        <h2 id="steuerung-titel">An den Start</h2>
+        <p>Wähl im Hauptmenü Schi, Rodel oder Slalom. Mit <kbd>Enter</kbd> startest du das Zeitfahren, mit <kbd>W</kbd> den KI-Weltcup. Für ein Duell am selben Rechner wechselt ihr mit <kbd>N</kbd> den Namen.</p>
+        <dl>
+          <div><dt>Lenken</dt><dd><kbd>A</kbd> <kbd>D</kbd></dd></div>
+          <div><dt>In die Hocke gehen</dt><dd><kbd>W</kbd></dd></div>
+          <div><dt>Bremsen</dt><dd><kbd>S</kbd></dd></div>
+          <div><dt>In der Abfahrt die Kante drücken</dt><dd><kbd>Shift</kbd></dd></div>
+          <div><dt>Vor einer Welle entlasten</dt><dd><kbd>E</kbd></dd></div>
+        </dl>
+        <a class="release" href="https://github.com/LeDaniii/Gipfelsturm/blob/main/SPIELEN.txt">Alle Tasten und Streckentipps <svg aria-hidden="true"><use href="#external"/></svg></a>
+      </div>
+      <figure>
+        <img src="media/helm.jpg" width="1280" height="720" loading="lazy" alt="Blick aus dem Helm über die Schispitzen die Streif hinunter">
+        <figcaption>Drück im Rennen zweimal <kbd>C</kbd> für die Helmkamera.</figcaption>
+      </figure>
+    </section>
+  </main>
+  <footer class="frame">
+    <a href="#oben" class="brand"><img src="berg.svg" alt="" width="42" height="42">Gipfelsturm</a>
+    <a href="https://github.com/LeDaniii/Gipfelsturm/issues">Feedback auf GitHub <svg aria-hidden="true"><use href="#external"/></svg></a>
+  </footer>
+  <dialog aria-label="Gipfelsturm-Trailer">
+    <form method="dialog"><button aria-label="Trailer schließen" autofocus>Schließen ×</button></form>
+    <video src="media/gipfelsturm.mp4" controls muted playsinline preload="none" poster="media/planai.jpg"></video>
+  </dialog>
+  <script>
+    const menu = document.getElementById('discipline');
+    function showCourse(id) {
+      for (const button of menu.querySelectorAll('button')) {
+        const panel = document.getElementById(button.getAttribute('aria-controls'));
+        panel.hidden = panel.id !== id;
+        button.setAttribute('aria-pressed', String(!panel.hidden));
+      }
+    }
+    menu.addEventListener('click', event => {
+      if (event.target.matches('button')) showCourse(event.target.getAttribute('aria-controls'));
+    });
+    showCourse('abfahrt');
+    menu.hidden = false;
+
+    const modal = document.querySelector('dialog');
+    const video = modal.querySelector('video');
+    if (modal.showModal) {
+      function playTrailer() {
+        if (!modal.open) modal.showModal();
+        video.play().catch(() => {});
+      }
+      document.getElementById('trailer').addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        playTrailer();
+      });
+      modal.addEventListener('close', () => {
+        video.pause();
+        if (location.hash === '#trailer') history.replaceState(null, '', location.href.split('#')[0]);
+      });
+      window.addEventListener('hashchange', () => {
+        if (location.hash === '#trailer') playTrailer();
+        else if (modal.open) modal.close();
+      });
+      if (location.hash === '#trailer') playTrailer();
+      modal.addEventListener('click', event => {
+        if (event.target === modal) modal.close();
+      });
+    }
+  </script>
+</body>
+</html>

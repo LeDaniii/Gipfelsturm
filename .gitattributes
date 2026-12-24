@@ -3,4 +3,3 @@
 *.dgm binary
 *.hdr binary
 *.tif binary
-Gipfelsturm-Windows/Gipfelsturm.exe filter=lfs diff=lfs merge=lfs -text

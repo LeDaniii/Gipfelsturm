@@ -1,0 +1,51 @@
+name: Gipfelsturm · Downloadpakete
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Nummer des erfolgreichen Desktop-Builds
+        type: string
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: gipfelsturm-release
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Geprüfte Desktop-Builds laden
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .conclusion == "success" and .path == ".github/workflows/build.yml" and
+            .head_repository.full_name == $repo and
+            (.event == "push" or .event == "workflow_dispatch")
+          ' <<< "$info" >/dev/null
+          sha=$(jq -r '.head_sha' <<< "$info")
+          git merge-base --is-ancestor "$sha" "$GITHUB_SHA"
+          git diff --exit-code "$sha" "$GITHUB_SHA" -- src assets art Cargo.toml Cargo.lock build.rs .cargo .github/workflows/build.yml
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --dir binaries
+      - name: App und Archive erstellen und prüfen
+        run: bash .github/package.sh
+      - name: Release als Entwurf anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" \
+            --title "Gipfelsturm $VERSION · Von der Streif ins Flutlicht" \
+            --notes-file ".github/releases/v$VERSION.md"
