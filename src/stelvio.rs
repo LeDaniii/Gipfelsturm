@@ -271,7 +271,11 @@ pub fn town(m: &mut Mesh) {
             let x = -1900. + k as f32 * 35. + (seed % 19) as f32;
             let z = -1870. + j as f32 * 32. + (seed % 17) as f32;
             let y = crate::streif::lidar(x, z);
-            if y > -984. || (x + 750.).hypot(z + 1046.) < 159. || (x > -758. && z > -1140.) {
+            if crate::geometry::downhill::in_runout(vec3(x, y, z), 16.)
+                || y > -984.
+                || (x + 750.).hypot(z + 1046.) < 159.
+                || (x > -758. && z > -1140.)
+            {
                 continue;
             }
             building(
@@ -440,8 +444,10 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
     if here(1989.) {
         place(m, 1989., |m| arch(m, 1989.));
     }
-    if here(length()) {
-        place(m, length(), square);
+    // Die Ortskulisse beginnt hinter der Rückwand des Zielauslaufs.
+    let backdrop = length() + 72.;
+    if here(backdrop) {
+        place(m, backdrop, square);
     }
     for (i, s) in [
         1864., 1931., 2014., 2027., 3170., 3183., 3196., 3209., 3222., 3235., 3259., 3272.,

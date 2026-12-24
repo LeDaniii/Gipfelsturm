@@ -56,3 +56,11 @@ Die genaue Torfolge, Abschnittsgrenzen, vier modellierte Sprungkanten,
 Liftquerungen und Kulissen sind für das Spiel gestaltet. Die CSV beschreibt
 den rekonstruierten Pistenverlauf. Eine vermessene Rennlinie einzelner
 Weltcupläufe liegt nicht vor.
+
+Startrampe im Spiel
+Auf Schi fällt der Flyway direkt aus dem Starthaus steiler ab. Gegenüber
+dem bisherigen Höhenprofil liegt die Piste nach 80 m um 14 m tiefer.
+Bis zum Streckenmeter 570 verschwindet dieser Versatz wieder. Start- und
+Zielhöhe bleiben gleich. Das umliegende Gelände folgt der Mulde im Spiel.
+Die Änderung betrifft nur die Schiabfahrt. Die Rodelstrecke, die CSV-Datei
+und die beiden Geländeraster bleiben unverändert.

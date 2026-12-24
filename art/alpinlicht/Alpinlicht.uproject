@@ -1,0 +1,10 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.9",
+    "Category": "Rendering",
+    "Description": "Gipfelsturm – Geländelicht",
+    "Plugins": [
+        {"Name": "PythonScriptPlugin", "Enabled": true},
+        {"Name": "GeometryScripting", "Enabled": true}
+    ]
+}

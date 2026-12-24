@@ -1,6 +1,12 @@
 use crate::race::*;
 use glam::{vec2, vec3, Vec2, Vec3};
 
+pub mod daylight;
+pub(crate) mod downhill;
+mod hahnenkamm;
+pub(crate) mod planai;
+pub(crate) use hahnenkamm::finish_clock;
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
@@ -74,7 +80,12 @@ impl Mesh {
             uv: uv[k],
             kind,
         }));
-        self.i.extend([a, a + 1, a + 2, a, a + 2, a + 3]);
+        let indices = if kind == NET {
+            &mut self.translucent
+        } else {
+            &mut self.i
+        };
+        indices.extend([a, a + 1, a + 2, a, a + 2, a + 3]);
     }
     pub fn face(&mut self, p: [Vec3; 4], color: Vec3, kind: f32) {
         let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
@@ -142,6 +153,14 @@ fn smooth(v: f32) -> f32 {
     let t = v.clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
+fn terrain_height(x: f32, z: f32) -> f32 {
+    let height = crate::streif::lidar(x, z);
+    if crate::beaver::ski_start() {
+        height - crate::beaver::terrain_cut(x, z)
+    } else {
+        height
+    }
+}
 fn hill(s: f32, x: f32) -> f32 {
     let p = track(s, x);
     let margin = x.abs() - half_width(s);
@@ -155,8 +174,17 @@ fn hill(s: f32, x: f32) -> f32 {
         + 0.22 * (s * 0.28 + margin * 0.93).cos()
         + 0.06 * (s * 1.41 + margin * 1.19).sin();
     let h = p.y + bank + wind * margin.min(1.);
-    let natural = crate::streif::lidar(p.x, p.z);
-    let h = h + (natural - h) * smooth((margin - 1.6) / 13.);
+    let natural = terrain_height(p.x, p.z);
+    // Das Sommergelände darf auf den letzten Metern nicht in die
+    // Zuschauerränge hineinragen, besonders auf der Saslong.
+    let apron =
+        if !crate::course::slalom() && crate::course::active() != crate::course::Track::Streif {
+            smooth((s - length() + 8.) / 31.)
+        } else {
+            0.
+        };
+    let blend_in = smooth((margin - 1.6 - 8.4 * apron) / 13.);
+    let h = h + (natural - h) * blend_in;
     for (a, sign) in chalets().iter().copied() {
         if (s - a).abs() > 17. || sign != side {
             continue;
@@ -204,7 +232,15 @@ fn mountains(m: &mut Mesh) {
         (5., 407, 540, 627., 345.)
     };
     let mut carve = vec![0f32; nx * nz];
-    for j in -40..=length() as i32 / 2 + 45 {
+    let downhill = !crate::course::slalom();
+    let extra = if saslong() {
+        165.
+    } else if downhill {
+        hahnenkamm::OUTRUN + 20.
+    } else {
+        90.
+    };
+    for j in -40..=(length() + extra) as i32 / 2 {
         let s = (j * 2) as f32;
         let p = track(s, 0.);
         let cx = (p.x + west) / step_m;
@@ -213,7 +249,15 @@ fn mountains(m: &mut Mesh) {
         for iz in (cz as usize).saturating_sub(8)..=(cz as usize + 8).min(nz - 1) {
             for ix in (cx as usize).saturating_sub(8)..=(cx as usize + 8).min(nx - 1) {
                 let edge = (ix as f32 - cx).hypot(iz as f32 - cz) * step_m - width;
-                let cut = 18. * smooth((16. - edge) / 9.);
+                // Im Tal kann der verlängerte Zielhang tiefer liegen als das Sommergelände.
+                let apron = if saslong() && s > length() { 14. } else { 0. };
+                let depth = if downhill && s > length() && edge < 16. + apron {
+                    let y = terrain_height(ix as f32 * step_m - west, south - iz as f32 * step_m);
+                    (y - p.y + 3.).max(18.)
+                } else {
+                    18.
+                };
+                let cut = depth * smooth((16. + apron - edge) / 9.);
                 let c = &mut carve[ix + iz * nx];
                 *c = c.max(cut);
             }
@@ -224,7 +268,7 @@ fn mountains(m: &mut Mesh) {
         for i in 0..nx {
             let x = step_m * i as f32 - west;
             let id = m.v.len() as u32;
-            let dem = crate::streif::lidar;
+            let dem = terrain_height;
             let y = dem(x, z) - carve[i + j * nx];
             let n = vec3(
                 dem(x - 3., z) - dem(x + 3., z),
@@ -394,36 +438,76 @@ fn clear_of_track(p: Vec3, s: f32, extra: f32) -> bool {
     }
     true
 }
+pub(crate) fn snow_lanes() -> i32 {
+    if crate::course::slalom() {
+        4
+    } else {
+        10
+    }
+}
+
 fn terrain(m: &mut Mesh, start: f32) {
     const CROSS: [f32; 18] = [
         0., 0.22, 0.42, 0.63, 0.89, 1.15, 1.48, 1.88, 2.4, 3.2, 4.4, 6., 8., 10., 13., 16., 19.,
         23.,
     ];
-    let row = CROSS.len() * 2 + 7;
-    for j in 0..=100 {
-        let s = start + j as f32 * 0.5;
+    let lanes = snow_lanes();
+    let row = CROSS.len() * 2 + 2 * lanes as usize - 1;
+    // Das Schneenetz bleibt beim Laufwechsel auf der Grafikkarte. Im Slalom
+    // halten der rote und der blaue Kanal deshalb je eine der beiden Linien.
+    let runs = crate::course::slalom().then(|| {
+        let track = crate::course::active();
+        (track.info().gates, crate::slalom::second(track))
+    });
+    // Eine eigene Querreihe unter dem Startstab verhindert, dass die
+    // erste schräge Schneefläche unter die Bindungen interpoliert wird.
+    let edge = (start == 0. && crate::sport::ski()).then_some(crate::start::SKI_EDGE);
+    let rows = std::iter::once(start)
+        .chain(edge)
+        .chain((1..=100).map(|j| start + j as f32 * 0.5));
+    for (j, s) in rows.enumerate() {
         let w = half_width(s);
+        let snow = if let Some((first, second)) = runs {
+            [
+                crate::slalom::line_for(first, s),
+                base_ice(s),
+                crate::slalom::line_for(second, s),
+                w,
+            ]
+        } else {
+            let half = hahnenkamm::gate_half(s);
+            [racing_line(s), base_ice(s), half, w]
+        };
         let id = m.v.len() as u32;
         for x in CROSS
             .iter()
             .rev()
             .map(|d| -w - d)
-            .chain((-3..4).map(|k| w * k as f32 * 0.25))
+            .chain((1 - lanes..lanes).map(|k| w * k as f32 / lanes as f32))
             .chain(CROSS.iter().map(|d| w + d))
         {
             let mut p = ground(s, x);
             let d = x.abs() - w;
+            let mut across = ground(s, x + 0.1) - ground(s, x - 0.1);
+            let mut along = ground(s + 0.15, x) - ground(s - 0.15, x);
+            if runs.is_none() && d < 0. {
+                // Flaches Streiflicht zeichnet die gleichen Rippen nach,
+                // die unter dem linken und dem rechten Schi liegen.
+                use crate::race::streif::relief;
+                let weight = 1. - blend(-1.5, 0., d);
+                p.y += relief(s, x) * weight;
+                across.y += (relief(s, x + 0.1) - relief(s, x - 0.1)) * weight;
+                along.y += (relief(s + 0.15, x) - relief(s - 0.15, x)) * weight;
+            }
             if d > 9. && !clear_of_track(p, s, 1.) {
                 p.y -= 18. * smooth((d - 9.) / 5.);
             }
             p.y -= 4. * smooth((d - 18.) / 5.);
-            let across = ground(s, x + 0.1) - ground(s, x - 0.1);
-            let along = ground(s + 0.15, x) - ground(s - 0.15, x);
             let n = across.cross(along).normalize_or_zero();
             m.v.push(Vertex {
                 p,
                 n,
-                col: [racing_line(s), base_ice(s), 1., w],
+                col: snow,
                 uv: vec2(x, s),
                 kind: SNOW,
             });
@@ -438,9 +522,18 @@ fn terrain(m: &mut Mesh, start: f32) {
     }
 }
 
-fn forest(m: &mut Mesh, start: f32, rng: &mut Rand, alps: &crate::alpen::Alpen) {
+fn forest(
+    m: &mut Mesh,
+    start: f32,
+    rng: &mut Rand,
+    alps: &crate::alpen::Alpen,
+    mut bake: Option<&mut daylight::Terrain>,
+) {
+    let streif = crate::course::active() == crate::course::Track::Streif;
     // Die Lauberhornschulter liegt oberhalb der Waldgrenze.
-    let open = crate::tour::active().is_some_and(|v| v.clearing(start))
+    let open = (!crate::course::slalom()
+        && (length()..length() + hahnenkamm::OUTRUN + 10.).contains(&start))
+        || crate::tour::active().is_some_and(|v| v.clearing(start))
         || nationale()
             && (start < 1770.
                 || (2200. ..2360.).contains(&start)
@@ -468,10 +561,16 @@ fn forest(m: &mut Mesh, start: f32, rng: &mut Rand, alps: &crate::alpen::Alpen) 
             } else {
                 14. + rng.next() * 42.
             };
-            if (d < 19. && (s < 8. || (s - length()).abs() < 32.)) || d < 27. * gap {
+            if (!crate::course::slalom() && s >= length() && d < 21.)
+                || (d < 19. && (s < 8. || (s - length()).abs() < 32.))
+                || d < 27. * gap
+            {
                 continue;
             }
             if stelvio() && d < 8.5 && crate::stelvio::near_light(s, sign) {
+                continue;
+            }
+            if streif && d < 7. && hahnenkamm::crowd_near(s, sign) {
                 continue;
             }
             if chalets()
@@ -488,6 +587,9 @@ fn forest(m: &mut Mesh, start: f32, rng: &mut Rand, alps: &crate::alpen::Alpen) 
             }
             let h = (4.8 + rng.next() * 12.8) * (1. - gap * 0.37);
             let w = h * (0.468 + 0.064 * rng.next());
+            if let Some(model) = &mut bake {
+                model.fir(p, h, w);
+            }
             let shade = 0.68 + rng.next() * 0.37;
             let u = (rng.next() * 4.).floor() * 0.25;
             if k < if stelvio() || kandahar() {
@@ -529,6 +631,9 @@ fn forest(m: &mut Mesh, start: f32, rng: &mut Rand, alps: &crate::alpen::Alpen) 
             let h = 1.6 + saplings.next() * 3.05;
             for k in 0..2 {
                 let t = s + 3.3 * k as f32;
+                if streif && hahnenkamm::crowd_near(t, sign) {
+                    continue;
+                }
                 let x = (half_width(t) + d + 1.45 * k as f32) * sign;
                 let p = ground(t, x) - Vec3::Y * 0.29;
                 if !clear_of_track(p, t, 1.4) {
@@ -545,8 +650,9 @@ fn forest(m: &mut Mesh, start: f32, rng: &mut Rand, alps: &crate::alpen::Alpen) 
         }
         for _ in 0..4 {
             let s = start + 50. * rng.next();
-            if (kandahar()
-                && ((2080. ..2150.).contains(&s) || (2680. ..2840.).contains(&s) || s > 3170.))
+            if (streif && hahnenkamm::crowd_near(s, sign))
+                || (kandahar()
+                    && ((2080. ..2150.).contains(&s) || (2680. ..2840.).contains(&s) || s > 3170.))
                 || (stelvio() && (s > 3060. || crate::stelvio::near_light(s, sign)))
                 || (saslong() && ((1680. ..1930.).contains(&s) || s > 3320.))
                 || crate::tour::active().is_some_and(|v| {
@@ -596,12 +702,28 @@ fn forest(m: &mut Mesh, start: f32, rng: &mut Rand, alps: &crate::alpen::Alpen) 
 }
 fn barriers(m: &mut Mesh, start: f32) {
     let red = rgb(0xf53b15);
+    let streif = crate::course::active() == crate::course::Track::Streif;
     for side in [-1., 1.] {
         for j in 0..10 {
             let s = start + 5. * j as f32;
+            if crate::course::active() == crate::course::Track::Schladming && s >= 450. {
+                if s < length() + planai::END {
+                    planai::barrier(m, s, side);
+                }
+                continue;
+            }
+            if streif && hahnenkamm::fenced(s) {
+                hahnenkamm::fence(m, s, side);
+                continue;
+            }
             let edge = |s: f32| track(s, side * (half_width(s) + 0.34));
             let (a, b) = (edge(s), edge(s + 5.));
-            if !(-6. ..=length() + 26.).contains(&s) {
+            let end = if streif || crate::course::slalom() {
+                26.
+            } else {
+                downhill::FENCE_END
+            };
+            if !(-6. ..=length() + end).contains(&s) {
                 continue;
             }
             if (s * 0.033 + side * 2.).sin() > -0.28 || !(62. ..=length() - 50.).contains(&s) {
@@ -743,11 +865,28 @@ fn gate_color(idx: usize) -> u32 {
 }
 
 // Der Fuß bleibt im Schnee; oberhalb des Gelenks biegt sich die Stange mit.
-fn bent_pole(foot: Vec3, bend: GateBend, height: f32, forward: Vec3, right: Vec3) -> Vec3 {
+fn bent_pole(
+    foot: Vec3,
+    bend: GateBend,
+    height: f32,
+    f: crate::streif::Frame,
+    slalom: bool,
+) -> Vec3 {
     let h = (height - 0.1).max(0.);
     let angle = bend.angle.length();
-    let tilt = angle * (0.78 + 0.22 * (height / 2.18).clamp(0., 1.));
-    let direction = (forward * bend.angle.x + right * bend.angle.y) / angle.max(0.00001);
+    if angle < 0.00001 || h == 0. {
+        return foot + Vec3::Y * height;
+    }
+    let axis = bend.angle / angle;
+    let direction = f.forward() * axis.x + f.right() * axis.y;
+    let mut tilt = angle * (0.78 + 0.22 * (height / 2.18).clamp(0., 1.));
+    if slalom {
+        // Beim vollen Schlag schließt die Stange mit dem lokalen Hang ab.
+        // Auf dem Steilhang liegt die Spitze deutlich tiefer als das Gelenk.
+        let slope = f.grade * axis.x + f.bank * axis.y;
+        let stop = std::f32::consts::FRAC_PI_2 - slope.atan() + 0.042;
+        tilt += (stop - tilt) * blend(0.88, crate::slalom::pole::STOP, angle);
+    }
     foot + Vec3::Y * (height.min(0.1) + h * tilt.cos()) + direction * (h * tilt.sin())
 }
 
@@ -762,24 +901,20 @@ pub fn moving_gate(
     let c = gate_color(idx);
     // Beim Laufwechsel bleiben die Berge unverändert, nur die Markierungen
     // wandern zusammen mit den beweglichen Slalomstangen.
-    if crate::course::slalom() {
+    let slalom = crate::course::slalom();
+    if slalom {
         gate(m, g, idx);
     }
-    let f = frame(g.s);
     for (side_index, side) in [-1., 1.].into_iter().enumerate() {
-        let p = track(g.s, g.x + side * g.half);
-        let q = track(g.s, g.x + side * (g.half + 1.42));
+        let post = crate::slalom::post(g, side);
+        let f = frame(post.s);
+        let p = f.at(post.x + side * post.half);
+        let q = f.at(post.x + side * (post.half + 1.42));
         let pair = bends[side_index];
         let point = |pole: usize, height: f32| {
-            bent_pole(
-                if pole == 0 { p } else { q },
-                pair[pole],
-                height,
-                f.forward(),
-                f.right(),
-            )
+            bent_pole(if pole == 0 { p } else { q }, pair[pole], height, f, slalom)
         };
-        if crate::course::slalom() {
+        if slalom {
             let segments = if pair[0].angle.length_squared() > 0.001 {
                 7
             } else {
@@ -861,17 +996,18 @@ pub fn moving_gate(
 fn gate(m: &mut Mesh, g: &Gate, idx: usize) {
     let q = |s: f32, x: f32| track(s, x) + Vec3::Y * 0.025;
     if crate::course::slalom() {
-        // Kurze Farbmarken am Gelenk statt durchgehender Abfahrtslinien.
+        // Die Farbmarke am Gelenk weist jeweils zur anderen Stange.
         for side in [-1., 1.] {
-            let x = g.x + side * g.half;
-            let to = x - side * 0.72;
+            let post = crate::slalom::post(g, side);
+            let x = post.x + side * post.half;
+            let (s0, s1, x0, x1) = if crate::slalom::closed(g) {
+                let center = post.s + if post.s < g.s { 0.36 } else { -0.36 };
+                (center - 0.36, center + 0.36, x - 0.09, x + 0.09)
+            } else {
+                (post.s - 0.09, post.s + 0.09, x, x - side * 0.72)
+            };
             m.face(
-                [
-                    q(g.s - 0.09, x),
-                    q(g.s - 0.09, to),
-                    q(g.s + 0.09, to),
-                    q(g.s + 0.09, x),
-                ],
+                [q(s0, x0), q(s0, x1), q(s1, x1), q(s1, x0)],
                 rgb(gate_color(idx)),
                 MARK,
             );
@@ -893,6 +1029,32 @@ fn gate(m: &mut Mesh, g: &Gate, idx: usize) {
 fn finish_arch(m: &mut Mesh, s: f32) {
     let p = track(s, 0.);
     let w = half_width(s) + 0.06;
+    if crate::course::active() == crate::course::Track::Streif {
+        hahnenkamm::finish_arch(m);
+    } else if crate::course::active() == crate::course::Track::Schladming {
+        planai::arch(m);
+    } else if !crate::course::slalom() {
+        downhill::arch(m);
+    } else {
+        standard_arch(m, s, p, w);
+    }
+    for i in -28..28 {
+        for j in 0..2 {
+            let x = w / 28.;
+            let s = s + j as f32 * x;
+            let a = track(s, x * i as f32) + Vec3::Y * 0.02;
+            let b = track(s + x, x * i as f32) + Vec3::Y * 0.02;
+            let d = frame(s).right() * x;
+            m.face(
+                [a, a + d, b + d, b],
+                rgb(if (i + j) % 2 == 0 { 0x111f34 } else { 0xffffff }),
+                0.,
+            );
+        }
+    }
+}
+
+fn standard_arch(m: &mut Mesh, s: f32, p: Vec3, w: f32) {
     let first = m.v.len();
     for side in [-1., 1.] {
         let foot = p + Vec3::X * w * side;
@@ -930,20 +1092,6 @@ fn finish_arch(m: &mut Mesh, s: f32) {
         );
     }
     rotate_since(m, first, p, s);
-    for i in -28..28 {
-        for j in 0..2 {
-            let x = w / 28.;
-            let s = s + j as f32 * x;
-            let a = track(s, x * i as f32) + Vec3::Y * 0.02;
-            let b = track(s + x, x * i as f32) + Vec3::Y * 0.02;
-            let d = frame(s).right() * x;
-            m.face(
-                [a, a + d, b + d, b],
-                rgb(if (i + j) % 2 == 0 { 0x111f34 } else { 0xffffff }),
-                0.,
-            );
-        }
-    }
 }
 
 pub fn terrace(s: f32, side: f32) -> Vec3 {
@@ -953,30 +1101,14 @@ pub fn terrace(s: f32, side: f32) -> Vec3 {
 pub struct Course {
     pub mesh: Mesh,
     offsets: Vec<u32>,
+    nets: Vec<u32>,
     pub landscape: u32,
 }
 impl Course {
     pub fn new() -> Self {
         let mut mesh = Mesh::default();
-        if let Some(hill) = crate::jump::active() {
-            crate::jump::build(&mut mesh, hill);
-            let end = mesh.i.len() as u32;
-            return Self {
-                mesh,
-                offsets: vec![end],
-                landscape: 0,
-            };
-        }
-        if crate::biathlon::active() {
-            crate::hochfilzen::build(&mut mesh);
-            let end = mesh.i.len() as u32;
-            return Self {
-                mesh,
-                offsets: vec![end],
-                landscape: 0,
-            };
-        }
         let mut offsets = vec![];
+        let mut nets = vec![];
         let mut rng = Rand(531937);
         let alps = crate::alpen::Alpen::load();
         mountains(&mut mesh);
@@ -988,6 +1120,7 @@ impl Course {
         }
         use crate::course::Track;
         match crate::course::active() {
+            Track::Streif => crate::kitzbuehel::town(&mut mesh),
             Track::Schladming => crate::schladming::town(&mut mesh),
             Track::Ganslern => crate::ganslern::town(&mut mesh),
             Track::Campiglio => crate::campiglio::town(&mut mesh),
@@ -1013,8 +1146,14 @@ impl Course {
         for k in -2..(length() as i32 / 50 + 4) {
             let s = k as f32 * 50.;
             offsets.push(mesh.i.len() as u32);
+            nets.push(mesh.translucent.len() as u32);
             terrain(&mut mesh, s);
             barriers(&mut mesh, s);
+            if crate::course::active() == Track::Streif {
+                hahnenkamm::finish_area(&mut mesh, s);
+            } else if !crate::course::slalom() {
+                downhill::area(&mut mesh, s);
+            }
             for &apex in crate::course::info().turns {
                 let turn = frame(apex).curvature.signum();
                 for at in [apex - 17., apex] {
@@ -1096,12 +1235,15 @@ impl Course {
                     rotate_since(&mut mesh, first, p, a);
                 }
             }
-            forest(&mut mesh, s, &mut rng, &alps);
+            forest(&mut mesh, s, &mut rng, &alps, None);
             for group in crate::audience::groups(crate::course::active()) {
                 if group.stand || !(s..s + 50.).contains(&group.s) {
                     continue;
                 }
                 let side = group.side;
+                if crate::course::active() == Track::Streif {
+                    hahnenkamm::flag(&mut mesh, group.s, side);
+                }
                 let count = if group.s > length() - 115. { 22 } else { 11 };
                 for i in 0..count {
                     let id = (group.s as usize * 113 + i) * 179;
@@ -1141,19 +1283,29 @@ impl Course {
             }
         }
         offsets.push(mesh.i.len() as u32);
+        // Die Fangnetze als letzten Teil desselben statischen Puffers hochladen.
+        // Der Höhenpuffer bleibt so an durchsichtigen Stellen unverändert.
+        nets.push(mesh.translucent.len() as u32);
+        for at in &mut nets {
+            *at += mesh.i.len() as u32;
+        }
+        mesh.i.append(&mut mesh.translucent);
         Self {
             mesh,
             offsets,
+            nets,
             landscape,
         }
     }
     pub fn range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
-        if self.offsets.len() == 1 {
-            return 0..self.offsets[0];
-        }
+        self.section(&self.offsets, s, back, front)
+    }
+    pub fn net_range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
+        self.section(&self.nets, s, back, front)
+    }
+    fn section(&self, offsets: &[u32], s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
         let id = |s: f32| {
-            self.offsets
-                [((s / 50.).floor() as i32 + 2).clamp(0, self.offsets.len() as i32 - 1) as usize]
+            offsets[((s / 50.).floor() as i32 + 2).clamp(0, offsets.len() as i32 - 1) as usize]
         };
         id(s - back)..id(s + front + 50.)
     }
@@ -1162,6 +1314,37 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn planai_vertical_has_two_marked_hinges_on_one_line() {
+        crate::sport::Sport::Schi.during(|| {
+            crate::course::Track::Schladming.during(|| {
+                let (idx, g) = gates()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, g)| crate::slalom::closed(g))
+                    .unwrap();
+                let mut mesh = Mesh::default();
+                moving_gate(&mut mesh, g, idx, &[[GateBend::default(); 2]; 2], 0., true);
+                let side = g.x.signum();
+                let x = g.x - side * g.half;
+                let upper = crate::slalom::post(g, side);
+                assert!(upper.s < g.s);
+                for s in [upper.s, g.s] {
+                    let foot = track(s, x);
+                    for kind in [MARK, 41.] {
+                        assert!(mesh
+                            .v
+                            .iter()
+                            .any(|v| v.kind == kind && v.p.distance(foot) < 0.15));
+                    }
+                }
+                let open = track(g.s, g.x + side * g.half);
+                assert!(mesh.v.iter().all(|v| v.p.distance(open) > 1.));
+            });
+        });
+    }
+
     #[test]
     fn chalet_terraces_leave_the_course_intact() {
         for (s, side) in chalets().iter().copied() {

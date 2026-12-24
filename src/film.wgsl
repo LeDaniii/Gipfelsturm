@@ -49,6 +49,7 @@ fn motion(uv:vec2f,dist:f32)->vec2f {
     var c=color.rgb;
     if scene.lens.w<0.5 {
         var glow=vec3f(0.);
+        var surround=0.;
         var occ=0.;
         var bokeh=vec3f(0.);
         var count=0.;
@@ -67,7 +68,9 @@ fn motion(uv:vec2f,dist:f32)->vec2f {
             // Gegenprobe filtert das gleichmäßige Gefälle der Piste heraus.
             let cavity=smoothstep(0.016,0.11,z+clamp(opposite,-scale,scale));
             occ+=cavity*smoothstep(0.009,0.078,z)*(1.-smoothstep(scale,scale*2.7,z));
-            glow+=x.rgb*smoothstep(0.79,1.,luminance(x.rgb));
+            let y=luminance(x.rgb);
+            surround+=y*0.1;
+            glow+=x.rgb*smoothstep(0.856,1.19,y);
             if focus>0. || exposure>0.01{
                 let b=textureSampleLevel(frame,linear_s,i.uv+dir*focus*pixel+vel*(f-0.5),0.);
                 let weight=1.-smoothstep(0.045,0.21,abs(b.a-color.a)*(1.+exposure));
@@ -77,7 +80,10 @@ fn motion(uv:vec2f,dist:f32)->vec2f {
         if count>0. {c=mix(c,bokeh/count,max(smoothstep(0.,0.9,focus),exposure*0.92));}
         let ao=(1.-0.051*occ*(1.-smoothstep(10.,27.,dist)));
         c*=ao;
-        c+=glow*0.0065*(vec3f(1.)-c*0.78);
+        // Begrenzter Lokalkontrast hält Zeichnung im sonnenhellen Schnee.
+        let detail=clamp(luminance(c)-surround,-0.092,0.092);
+        c*=1.+detail*0.23*(1.-exposure);
+        c+=glow*0.008*(vec3f(1.)-c*0.74);
     } else if exposure>0.1 {
         // Sparmodus ohne Tiefenschärfe, mit kurzer Bewegungsunschärfe.
         var sum=color.rgb;
@@ -92,9 +98,14 @@ fn motion(uv:vec2f,dist:f32)->vec2f {
     }
     let q=(i.uv-0.5)*vec2f(1.05,0.88);
     c*=1.-0.18*dot(q,q);
-    c=(c-0.42)*1.046+0.42;
-    let shoulder=max(c-0.854,vec3f(0.));
-    c=min(c,vec3f(0.854))+shoulder/(1.+shoulder*4.86);
-    c+=vec3f(0.008,0.015,0.018)*(1.-smoothstep(0.,0.3,luminance(c)));
+    let y=luminance(c);
+    // Auf dem 16-Bit-Zwischenbild das Sonnenlicht weich auslaufen lassen.
+    // Neutrale Weißpunkte verhindern einen Farbstich auf der Piste.
+    c=mix(vec3f(y),c,0.938);
+    c=(c-0.368)*1.075+0.368;
+    let shoulder=max(c-0.763,vec3f(0.));
+    c=min(c,vec3f(0.763))+shoulder/(1.+shoulder*3.55);
+    c+=vec3f(0.013,0.019,0.024)*(1.-smoothstep(0.,0.28,y));
+    c+=vec3f(0.019,0.011,0.004)*smoothstep(0.43,1.27,y);
     return vec4f(c,1.);
 }

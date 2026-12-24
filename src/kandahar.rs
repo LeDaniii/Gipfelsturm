@@ -199,7 +199,7 @@ pub fn cableway(m: &mut Mesh, s: f32, time: f32) {
 
 // Holzbalkone und Regieraum der Zeitnahme hinter der Ziellinie.
 fn stadium(m: &mut Mesh) {
-    let base = vec3(0., -5.8, -53.);
+    let base = vec3(0., -1.6, -53.);
     m.block(base, vec3(36., 9., 10.), 0x83624c);
     m.block(base + Vec3::Y * 4.4, vec3(37.4, 0.54, 11.8), INK);
     for i in -8..=8 {
@@ -242,7 +242,9 @@ fn stadium(m: &mut Mesh) {
     for i in -5..=5 {
         let p = base + vec3(i as f32 * 3.47, 3., 6.8);
         m.block(p, vec3(3.49, 2.17, 0.58), BLUE);
-        flag(m, p + Vec3::Y * 5.49, 1., 4.13);
+        if i % 2 != 0 {
+            flag(m, p + Vec3::Y * 5.49, 1., 4.13);
+        }
     }
     m.block(base + vec3(0., 4.55, 7.16), vec3(38.45, 0.68, 0.47), WHITE);
     diamonds(m, base + vec3(0., 4.55, 7.41), 38.4, 0.65, 46);
@@ -267,6 +269,9 @@ pub fn valley(m: &mut Mesh) {
         let height = (w.min(d) * 0.46 + (i % 5) as f32).clamp(4.5, 13.);
         let first = m.v.len();
         let center = vec3(x, y + height, z);
+        if crate::geometry::downhill::in_runout(center, w.hypot(d) * 0.5 + 1.) {
+            continue;
+        }
         let along = vec3(angle.cos(), 0., -angle.sin());
         let cross = vec3(angle.sin(), 0., angle.cos());
         let wall = rgb([0x957e70, 0xb7aa96, 0x714939, 0x9a8b7b, 0x72594d][i % 5]);
@@ -313,8 +318,10 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
     if here(2770.) {
         place(m, 2770., |m| arch(m, 2770.));
     }
-    if here(length()) {
-        place(m, length(), stadium);
+    // Die Ortskulisse beginnt hinter der Rückwand des Zielauslaufs.
+    let backdrop = length() + 60.;
+    if here(backdrop) {
+        place(m, backdrop, stadium);
     }
     for (i, s) in [
         2103., 2116., 2129., 2701., 2714., 2727., 2740., 2793., 2806., 3193., 3206., 3219., 3232.,

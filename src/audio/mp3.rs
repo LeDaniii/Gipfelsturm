@@ -5,7 +5,9 @@ use symphonia::core::{
     io::MediaSourceStream, meta::MetadataOptions, probe::Hint,
 };
 
-pub(super) fn decode(bytes: &'static [u8]) -> Result<(Vec<[i16; 2]>, f64), Error> {
+pub(super) fn decode(
+    bytes: impl AsRef<[u8]> + Send + Sync + 'static,
+) -> Result<(Vec<[i16; 2]>, f64), Error> {
     let stream = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
     let mut hint = Hint::new();
     hint.with_extension("mp3");

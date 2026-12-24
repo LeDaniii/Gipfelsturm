@@ -1,4 +1,6 @@
 //! Aus Blender ausgewertete Netze, in der Szene mehrfach verwendet.
+mod fels;
+
 use crate::geometry::{track, Mesh, Vertex};
 use glam::{vec2, vec3, Quat, Vec2, Vec3};
 
@@ -65,7 +67,7 @@ impl Alpen {
         m.i.extend(src.i.iter().map(|idx| id + *idx));
     }
     pub fn rock(&self, m: &mut Mesh, idx: usize, pos: Vec3, scale: Vec3, angle: f32) {
-        self.append(m, idx, pos, scale, angle, None);
+        fels::outcrop(m, idx, pos, scale, angle);
     }
 
     pub fn lift(&self, m: &mut Mesh, s: f32, angle: f32) {

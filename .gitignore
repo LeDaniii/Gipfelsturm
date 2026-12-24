@@ -5,3 +5,9 @@
 !/Gipfelsturm-Windows/Gipfelsturm.exe
 /Gipfelsturm-Windows.zip
 *.tmp
+/art/alpinlicht/Config/DefaultEngine.ini
+/art/alpinlicht/Intermediate/
+/art/alpinlicht/Saved/
+/art/alpinlicht/DerivedDataCache/
+/art/piste/*.blend[0-9]*
+/art/piste/probe.png

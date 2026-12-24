@@ -2,6 +2,9 @@
 use crate::{geometry::*, race::*};
 use glam::{vec2, vec3, Quat, Vec3};
 
+mod fans;
+pub(super) use fans::spectator;
+
 const RED: u32 = 0xd71f32;
 const WHITE: u32 = 0xf5f8ff;
 const GREEN: u32 = 0x00835a;
@@ -148,161 +151,6 @@ fn arch(m: &mut Mesh, s: f32) {
         };
         for k in 0..12 {
             m.beam(p(k), p(k + 1), 0.256, NATIONAL[(j + 1) as usize]);
-        }
-    }
-}
-// Runde Querschnitte mit geteilten Kanten halten das gesamte Zielstadion
-// innerhalb desselben Grafikpuffers wie die beiden anderen Abfahrten.
-fn form(m: &mut Mesh, up: Vec3, rings: &[(Vec3, f32)], color: u32) {
-    let axis = up.normalize();
-    let across = axis.any_orthonormal_vector();
-    let side = axis.cross(across);
-    const N: u32 = 8;
-    for (j, &(p, r)) in rings.iter().enumerate() {
-        let start = m.v.len() as u32;
-        let tilt = if j == rings.len() - 1 {
-            0.78
-        } else if j == 0 {
-            -0.41
-        } else {
-            0.
-        };
-        for k in 0..N {
-            let (s, c) = (k as f32 * std::f32::consts::TAU / N as f32).sin_cos();
-            let d = across * s + side * c;
-            m.v.push(Vertex {
-                p: p + d * r,
-                n: (d + axis * tilt).normalize(),
-                col: rgb(color).extend(0.028).to_array(),
-                uv: vec2(0., 0.),
-                kind: 0.,
-            });
-            if j > 0 {
-                let a = start + k;
-                let b = start + (k + 1) % N;
-                m.i.extend([a - N, a, b, b, b - N, a - N]);
-            }
-        }
-        if j == rings.len() - 1 {
-            for k in 1..N - 1 {
-                m.i.extend([start, start + k + 1, start + k]);
-            }
-        }
-    }
-}
-pub(super) fn spectator(m: &mut Mesh, p: Vec3, side: f32, id: usize) {
-    let palette = [
-        0xd74c20, 0xffb324, 0x293d54, 0x9b192a, 0x275cad, 0x172433, 0x163148, 0x21736f, 0x126e96,
-        0xcbcdd1, 0x404552,
-    ];
-    let color = palette[id % palette.len()];
-    let cap = palette[(id / 9 + 3) % palette.len()];
-    let skin = [0xc7835b, 0xd4a182, 0x9a583f, 0xe3aa7a, 0xcc9370][(id / 23) % 5];
-    let a = (id % 37) as f32 * 0.026;
-    let front = vec3(-side * a.cos(), 0., a.sin());
-    let right = Vec3::Y.cross(front);
-    let coat = p + Vec3::Y * (0.99 + 0.016 * (id % 15) as f32) + front * 0.048;
-    let head = coat + Vec3::Y * 0.48 + front * 0.05;
-    let y = Vec3::Y;
-    for sign in [-1., 1.] {
-        let hip = coat - y * 0.24 + right * (sign * 0.094);
-        form(
-            m,
-            y,
-            &[(p + right * (sign * 0.142), 0.076), (hip, 0.109)],
-            INK,
-        );
-    }
-    form(
-        m,
-        y,
-        &[
-            (coat - y * 0.344, 0.231),
-            (coat - y * 0.071, 0.213),
-            (coat + y * 0.206, 0.246),
-            (coat + y * 0.328, 0.149),
-        ],
-        color,
-    );
-    form(
-        m,
-        y,
-        &[
-            (head - y * 0.13, 0.076),
-            (head - y * 0.069, 0.128),
-            (head + y * 0.088, 0.125),
-        ],
-        skin,
-    );
-    form(
-        m,
-        y,
-        &[
-            (head + y * 0.054, 0.149),
-            (head + y * 0.137, 0.136),
-            (head + y * 0.213, 0.061),
-        ],
-        cap,
-    );
-    if id % 3 == 1 {
-        form(
-            m,
-            y,
-            &[
-                (head + y * 0.185, 0.049),
-                (head + y * 0.243, 0.062),
-                (head + y * 0.285, 0.022),
-            ],
-            WHITE,
-        );
-    }
-    if id % 4 != 3 {
-        m.prism(
-            head + front * 0.11 + y * 0.019,
-            right * 0.232,
-            y * 0.069,
-            front * 0.052,
-            rgb(INK),
-        );
-    }
-    form(
-        m,
-        y,
-        &[(head - y * 0.219, 0.189), (head - y * 0.111, 0.162)],
-        if id % 5 == 1 { WHITE } else { cap },
-    );
-    for arm in [-1., 1.] {
-        let shoulder = coat + y * 0.191 + right * (0.192 * arm);
-        let up = id % 7 == 1 || (id % 3 == 1 && arm > 0.) || (id % 5 == 3 && arm < 0.);
-        let elbow =
-            shoulder + front * 0.139 + right * (0.117 * arm) + y * if up { 0.217 } else { -0.265 };
-        let hand = elbow + front * 0.158 + y * if up { 0.296 } else { -0.097 };
-        let first = m.v.len();
-        form(
-            m,
-            hand - shoulder,
-            &[(shoulder, 0.111), (elbow, 0.093), (hand, 0.068)],
-            color,
-        );
-        let dir = (hand - elbow).normalize();
-        form(
-            m,
-            dir,
-            &[
-                (hand - dir * 0.016, 0.078),
-                (hand + dir * 0.08, 0.082),
-                (hand + dir * 0.144, 0.028),
-            ],
-            INK,
-        );
-        if up {
-            for v in &mut m.v[first..] {
-                v.uv = vec2(
-                    ((v.p.y - shoulder.y) / 0.64).clamp(0., 1.),
-                    (id % 117) as f32,
-                );
-                v.kind = 38.;
-            }
         }
     }
 }
@@ -539,8 +387,10 @@ pub(super) fn stand(m: &mut Mesh, s: f32, side: f32, seed: usize) {
 
 pub fn landmarks(m: &mut Mesh, start: f32) {
     let here = |s: f32| (start..start + 50.).contains(&s);
-    if here(3490.) {
-        place(m, length(), village);
+    // Die Ortskulisse beginnt hinter der Rückwand des Zielauslaufs.
+    let backdrop = length() + 67.;
+    if here(backdrop) {
+        place(m, backdrop, village);
     }
     let bridge = 1754.;
     if here(bridge) {

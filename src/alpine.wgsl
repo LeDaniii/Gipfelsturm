@@ -10,8 +10,10 @@ struct Scene {
     sleds: array<vec4f, 8>,
     lamps: array<vec4f,12>,
     weather: vec4f, // Eis, lockerer Schnee, Nebel, Schneefall
-    daylight: vec4f, // Sonne, Flutlicht, gewähltes Wetter
-    slalom_guide: vec4f, // Rennmeter, nächstes Tor, Tormitte, halbe Breite
+    daylight: vec4f, // Sonne, Flutlicht, gewähltes Wetter, Rodel -1 / Abfahrt 0 / Slalom 1
+    slalom_guide: vec4f, // Rennmeter, untere Stange, Mitte x, halbe Breite oder negative Länge
+    piste: vec4f, // Querposition, Rennmeter, halbe Breite, Slalomlauf 0/1 oder negative Abfahrtslänge
+    jumps: vec4f, // vier markierte Absprungkanten oder im Slalom die Länge in x
 
 };
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -25,6 +27,8 @@ struct Scene {
 @group(0) @binding(8) var clouds: texture_2d<f32>;
 @group(0) @binding(9) var branches: texture_2d<f32>;
 @group(0) @binding(10) var wood: texture_2d<f32>;
+@group(0) @binding(11) var corduroy: texture_2d<f32>;
+@group(0) @binding(12) var terrain_light: texture_2d<f32>;
 @group(1) @binding(0) var shadows: texture_depth_2d;
 @group(1) @binding(1) var close_shadows: texture_depth_2d;
 @group(1) @binding(2) var pcf: sampler_comparison;
@@ -70,7 +74,7 @@ fn world(v: Vtx, light:bool) -> vec3f {
     if v.kind==4. {
         return v.pos+vec3f(0.,0.,sin(3.14159*v.uv.x)*0.053*sin(v.uv.x*9.+v.pos.x+scene.eye.w*3.7));
     }
-    if v.kind==2. {
+    if v.kind==2. || v.kind==49. {
         var toEye=scene.eye.xyz-v.pos;
         if light {toEye=scene.sun.xyz;}
         let across=normalize(vec3f(toEye.z,0.,-toEye.x));
@@ -94,9 +98,9 @@ struct ShadowPixel{
     return ShadowPixel(scene.close_light*vec4f(world(v,true),1.),v.uv,u32(v.kind));
 }
 @fragment fn shadow_f(i:ShadowPixel){
-    if i.kind==2u && textureSampleLevel(forest,linear_s,i.uv,2.).a<0.33 {discard;}
+    if (i.kind==2u || i.kind==49u) && textureSampleLevel(forest,linear_s,i.uv,2.).a<0.33 {discard;}
     if i.kind==12u && textureSampleLevel(branches,linear_s,i.uv,1.).a<0.39 {discard;}
-    if i.kind==3u || i.kind==5u || i.kind==6u || i.kind==7u || i.kind==8u {discard;}
+    if i.kind==53u || i.kind==3u || i.kind==5u || i.kind==6u || i.kind==7u || i.kind==8u {discard;}
 }
 fn read_shadow(depth:texture_depth_2d,ls:vec4f,bias:f32)->f32{
     let xy=ls.xy*vec2f(0.5,-0.5)+0.5;
@@ -160,7 +164,24 @@ fn noise(p:vec2f)->f32{
     return mix(mix(hash(id),hash(id+vec2f(1.,0.)),t.x),mix(hash(id+vec2f(0.,1.)),hash(id+1.),t.x),t.y);
 }
 @fragment fn mist_f(i:Pixel)->@location(0) vec4f{
+    if i.kind==3u {return catch_net(i);}
+    if i.kind==51u {
+        // Verdichtete Rille, aufgeworfener Schnee und quer verwischter Abrieb.
+        let slip=abs(i.col.y);
+        let grain=noise(i.p.xz*26.)-0.5;
+        let u=i.uv.x+grain*(0.045+0.14*slip);
+        let x=abs(u);
+        let floorMask=1.-smoothstep(0.22+0.28*slip,0.65,x);
+        let groove=1.-smoothstep(0.04,0.21,abs(u+0.34*clamp(7.*i.col.y,-1.,1.)));
+        let ridge=1.-smoothstep(0.04,0.26,abs(x-0.70));
+        let cut=(floorMask*(0.245-0.122*slip)+groove*0.095*(1.-slip))*(1.+grain*(0.18+1.04*slip));
+        let rim=ridge*(0.28+0.13*i.col.z)*(0.78+0.22*u+0.42*u*i.col.y)*(1.+grain*0.5);
+        let snow=select(vec3f(1.05,1.08,1.13),vec3f(0.50,0.61,0.80),scene.daylight.y>0.5);
+        let tint=mix(vec3f(0.055,0.112,0.183),snow,rim/max(0.0001,cut+rim));
+        return vec4f(tint,(cut+rim)*i.col.x*i.col.a);
+    }
     let q=i.uv*2.-1.;
+    if i.n.z>=100. {return edge_mist(i,q);}
     if i.n.z < -10. {
         let r=length(q);
         let glint=exp(-abs(q.x)*78.)*exp(-abs(q.y)*10.)+exp(-abs(q.y)*90.)*exp(-abs(q.x)*5.);
@@ -174,25 +195,43 @@ fn noise(p:vec2f)->f32{
     let alpha=density*density*turbulence*i.col.a;
     return vec4f(i.col.rgb*scattering*select(vec3f(1.),vec3f(0.61,0.72,0.92),scene.daylight.y>0.5),alpha);
 }
+// Dieselbe HDR-Aufnahme erscheint in Himmel und Brillenglas. Ihr heller
+// Bereich folgt dem Azimut der Sonne. Die obere Hälfte ist equirektangular.
+fn cloud_color(d:vec3f)->vec3f{
+    let a=atan2(d.x,-d.z)-atan2(scene.sun.x,-scene.sun.z);
+    let u=0.595+a*0.159155+0.00023*scene.eye.w;
+    let v=0.477-asin(clamp(d.y,0.,0.99999))*0.301;
+    return textureSampleLevel(clouds,linear_s,vec2f(u,v),0.).rgb;
+}
+// Wandernde Wolkenschatten in Weltmetern. Objekte und Piste teilen sich
+// dieselbe Projektion, die Kamera geht nicht in die Berechnung ein.
+fn sun_patch(p:vec3f)->f32{
+    let q=p.xz-scene.sun.xz*(p.y/max(0.15,scene.sun.y))+scene.eye.w*vec2f(2.4,-1.7);
+    let w=noise(q*0.0071+vec2f(7.21,4.59))*0.74+noise(q*0.0182)*0.26;
+    let sun=1.-0.77*smoothstep(0.50,0.79,w);
+    let open=mix(sun,1.,scene.daylight.x);
+    return mix(open,1.,scene.daylight.y);
+}
 fn sky_color(d:vec3f)->vec3f{
     let u=0.513+0.431*sin(atan2(d.x,-d.z));
     let v=0.388-asin(clamp(d.y,-0.98,0.98))*1.12;
     let uv=vec2f(clamp(u,0.002,0.998),clamp(v,0.003,0.67));
     let bg=textureSampleLevel(panorama,linear_s,uv,0.).rgb;
     // Das Gletschermassiv bleibt in der Ferne, die Wolken bewegen sich am Himmel.
-    let cu=atan2(d.x,-d.z)*0.15915+0.265+0.00042*scene.eye.w;
-    let cv=0.449-max(d.y,0.)*0.52;
-    let cloud=textureSampleLevel(clouds,linear_s,vec2f(cu,clamp(cv,0.02,0.465)),0.).rgb;
-    let cold=vec3f(0.098,0.316,0.59);
-    let atmospheric=vec3f(0.806,0.877,0.935);
-    let horizon=pow(saturate(1.-1.49*max(0.,d.y)),2.55);
-    let mist=vec3f(0.954,0.936,0.91);
+    let cloud=cloud_color(d);
+    let cold=vec3f(0.051,0.215,0.456);
+    let atmospheric=vec3f(0.782,0.848,0.939);
+    let horizon=exp(-max(0.,d.y)*5.35);
+    let mist=vec3f(0.989,0.942,0.878);
     let blue=bg.b-bg.r;
     let sky=smoothstep(0.084,0.203,blue)*(1.-smoothstep(0.22,0.465,v));
     let depth=0.23+0.37*smoothstep(0.22,0.52,v);
     let mountain=mix(bg*vec3f(1.075,1.058,1.02),vec3f(0.65,0.767,0.869),depth);
-    let soft=mix(cold,vec3f(0.903,0.925,0.939),smoothstep(0.32,0.88,cloud.r));
-    let nonblue=mix(soft,atmospheric,0.51*horizon);
+    let skyDome=mix(cold,vec3f(0.37,0.604,0.847),exp(-max(0.,d.y)*2.12));
+    let diffuse=mix(skyDome,cloud*vec3f(0.87,1.,1.16),0.34);
+    let silver=smoothstep(0.54,0.968,cloud.r);
+    let soft=mix(diffuse,mix(cloud,vec3f(1.09,1.055,1.026),silver*0.78),smoothstep(0.43,0.78,cloud.r));
+    let nonblue=mix(soft,atmospheric,0.78*horizon);
     var c=mix(mountain,nonblue,max(sky,1.-smoothstep(0.112,0.215,v)));
     c=mix(c,atmospheric,smoothstep(0.402,0.558,v));
     if scene.sun.w>0.5 {c=mix(nonblue,atmospheric,1.-smoothstep(-0.035,0.154,d.y));}
@@ -262,11 +301,12 @@ fn sky_color(d:vec3f)->vec3f{
         c=mix(baseSky,mistColor,veil*smoothstep(-0.02,0.16,d.y));
     }
     let radius=saturate(dot(scene.sun.xyz,d));
-    let sun=pow(radius,8.)*0.18+pow(radius,48.)*0.32+pow(radius,540.)*0.32;
+    let sun=pow(radius,7.)*0.221+pow(radius,48.)*0.33+pow(radius,543.)*0.36;
     c=mix(c,mist,sun);
     c+=vec3f(0.27,0.118,0.018)*sun;
     let azure=mix(vec3f(0.036,0.269,0.608),vec3f(0.768,0.89,0.997),horizon);
     c=mix(c,azure+min(1.0,sun)*vec3f(1.05,0.89,0.57),scene.daylight.x*0.86);
+    c+=vec3f(1.6,1.39,1.14)*(0.57*pow(radius,2700.)+smoothstep(0.99991,0.99999,radius));
     let mistCover=saturate(scene.weather.z*1.52+scene.weather.w*scene.daylight.z*0.56);
     let skyMist=vec3f(0.753,0.834,0.906)+vec3f(0.062)*(cloud.r-0.42);
     return mix(c,skyMist,mistCover);
@@ -284,11 +324,22 @@ fn env(d:vec3f)->vec3f{
     let above=mix(vec3f(0.98,0.95,0.85),vec3f(0.11,0.26,0.50),smoothstep(-0.05,0.80,gap));
     return mix(hills,above,smoothstep(-0.016,0.009,gap-tree));
 }
+// Unreal Geometry Script tastet alle 2 m je 33 Punkte ab. Im Atlas liegt
+// pro Strecke eine Spalte mit zwei zusätzlichen Messpunkten je Pistenrand.
+// Die direkte Sonne und das sichtbare Himmelslicht wirken getrennt.
+fn terrain_at(coord:vec2f, width:f32)->vec2f{
+    let lateral=coord.x*14./max(width,0.01);
+    let at=vec2f(scene.sun.w*33.+16.5+clamp(lateral,-16.,16.),clamp(coord.y*0.5+0.5,0.5,2303.5));
+    let tex=textureSampleLevel(terrain_light,linear_s,at/vec2f(textureDimensions(terrain_light)),0.);
+    let direct=select(tex.r,mix(tex.g,tex.b,scene.daylight.x),scene.daylight.z>0.5);
+    let sun=mix(1.,direct,0.94*(1.-scene.daylight.y));
+    return mix(vec2f(sun,tex.a),vec2f(1.),smoothstep(14.,17.,abs(lateral)));
+}
 fn snow_lighting(n:vec3f, vis:f32, hot:f32, scatter:f32)->vec3f{
     let diffuse=max(0.,dot(n,scene.sun.xyz));
-    let rebound=vec3f(0.185,0.280,0.443)+vec3f(0.067,0.074,0.09)*max(n.y,0.);
-    let light=select(vec3f(1.36,1.087,0.755),vec3f(1.68,1.055,0.59),(scene.sun.w==2. && scene.daylight.z<0.5 || scene.sun.w==3. && scene.daylight.z<0.5));
-    return gamma(rebound*(0.88+0.12*n.y)+vis*light*(0.082+0.975*diffuse+hot+scatter));
+    let rebound=vec3f(0.132,0.212,0.339)+vec3f(0.080,0.110,0.145)*max(n.y,0.);
+    let light=select(vec3f(1.247,1.039,0.779),vec3f(1.68,1.055,0.59),(scene.sun.w==2. && scene.daylight.z<0.5 || scene.sun.w==3. && scene.daylight.z<0.5));
+    return gamma(rebound*(0.88+0.12*n.y)+vis*light*(0.052+0.946*diffuse+hot+scatter));
 }
 fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
     let diffuse=max(0.,dot(n,scene.sun.xyz));
@@ -299,6 +350,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
 }
 
 @fragment fn fragment(i:Pixel)->@location(0) vec4f{
+    if i.kind==46u {discard;} // Eigener Oberkörper in der Helmkamera
     let p=i.p;
     let to_eye=scene.eye.xyz-p;
     let dist=length(to_eye);
@@ -384,49 +436,96 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         let marks=textureSample(snow,linear_s,piste*vec2f(0.49,0.0531)).rg*2.-1.;
         let micro=textureSample(snow,linear_s,p.xz*0.771).rg*2.-1.;
         let sheet=noise(piste*vec2f(0.135,0.07));
-        let strip=diff*126.+0.7*wind.r;
-        let fade=1.-smoothstep(0.57,3.8,fwidth(strip));
-        let groom=sin(strip)*fade*(1.-edge)*smoothstep(0.1,0.6,sheet);
-        let dn=grain*(0.14+edge*0.57)+wind*0.265+marks*0.17+micro*0.16+vec2f(groom*0.028,0.);
-        let normal=normalize(n+vec3f(dn.x,0.,dn.y));
-        let light=visibility(p,n);
+        // Tangenten aus den Pistenkoordinaten, damit die Rillen der Kurve
+        // und der Querneigung folgen. 4 m Relief aus dem Blender-Material.
+        let dx=dpdx(uv);
+        let dy=dpdy(uv);
+        let tangent=dpdx(p)*dy.y-dpdy(p)*dx.y;
+        let across=tangent*inverseSqrt(max(1.e-24,dot(tangent,tangent)))*sign(dx.x*dy.y-dx.y*dy.x);
+        let along=cross(n,across);
+        let soft=scene.weather.y;
+        let tiller=(1.-edge)*(1.-soft*0.76)*(1.-smoothstep(12.,57.,dist));
+        let path=vec2f(piste.x+0.048*wind.x, s+0.196*wind.y);
+        let relief=textureSample(corduroy,linear_s,path*0.25);
+        let groom=tiller*(0.6+0.53*sheet);
+        let grooves=(relief.rg*2.-1.)*groom;
+        let dn=grain*(0.084+edge*0.48)+wind*0.216+marks*0.098+micro*0.095+grooves;
+        // Die Belastung konzentriert sich in der Fahrlinie. Ältere Spuren
+        // verschwinden unter Neuschnee und laufen zum Pistenrand hin aus.
+        let racing_line=select(i.col.r,i.col.b,scene.piste.w>0.5);
+        let axis=uv.x-racing_line;
+        let traffic=(1.-edge)*(1.-soft*0.87)*(1.-smoothstep(13.,52.,dist));
+        let cuts=edge_marks(vec2f(axis,s),wind)*traffic;
+        let wear=race_wear(uv,axis,dist,fwidth(axis));
+        // Auf blankem Schnee bleibt wenig von der Riffelung der Pistenraupe.
+        // Der weich aufgeschobene Rand fängt dagegen grobe Schneekörner auf.
+        let hard=wear.polish*(1.-soft*0.82);
+        let bump=dn*(1.-0.69*hard+0.42*wear.bank)+vec2f(cuts.z*0.258,0.)-wear.gradient;
+        let normal=normalize(n+across*bump.x+along*bump.y);
+        let terrain=terrain_at(uv,width);
+        let light=visibility(p,n)*terrain.x*sun_patch(p);
         let crystal=hash(floor(p.xz*247.));
-        let gleam=pow(saturate(dot(h,normal)),73.);
+        let rough=mix(mix(0.51,relief.a,groom),0.105,hard);
+        let gleam=pow(saturate(dot(h,normal)),mix(152.,32.,rough));
         let distant=pow(saturate(dot(h,n)),19.);
-        let highlights=0.067*gleam+0.058*distant;
-        let scatter=0.035*pow(max(0.,dot(-view,sun)),4.);
+        let highlights=(0.22-0.18*rough)*gleam+0.047*distant;
+        let scatter=0.052*pow(saturate(dot(-view,sun)),4.);
         let dye=smoothstep(0.038,0.174,abs(x-width+1.27+0.082*wind.x+0.20*grain.y));
-        let blueLine=1.-dye;
-        let tint=mix(vec3f(1.),vec3f(0.203,0.53,0.82),blueLine*(0.64+0.38*micro.x));
-        let ao=contact(p)*(1.-0.089*edge-0.09*abs(n.x));
+        var tint=mix(vec3f(1.),vec3f(0.203,0.53,0.82),(1.-dye)*(0.64+0.38*micro.x));
+        if scene.piste.w<0. {
+            // Auf allen Abfahrten folgen die gesprühten Linien den Torstangen.
+            // i.col.r ist die Mitte, i.col.b die interpolierte halbe Torbreite.
+            let spray=textureSample(snow,linear_s,piste*vec2f(0.59,0.86)).rg*2.-1.;
+            let hand=0.079*sin(0.73*s)+0.097*sin(0.31*s+0.27*diff);
+            let lateral=abs(axis+hand+0.139*wind.x+0.075*grain.y+0.052*spray.x);
+            let line=abs(lateral-i.col.b);
+            let sides=0.69*(1.-smoothstep(0.043,0.27+0.11*marks.r,line))
+                +0.31*(1.-smoothstep(0.07,0.57+0.18*wind.r,line));
+            let stroke=s+0.065*wind.y+0.07*grain.x+0.11*sin(0.61*uv.x);
+            // Bis zur letzten Querlinie am aktuellen Sprung bleiben. Auch
+            // bei dicht aufeinander folgenden Kanten liegt die nächste noch vor uns.
+            let jump=scene.jumps;
+            let lip=select(select(jump.x,jump.y,s>jump.x+53.),select(jump.z,jump.w,s>jump.z+53.),s>jump.y+53.);
+            let ds=stroke-lip;
+            let crossLine=min(min(abs(ds),abs(ds-16.)),min(abs(ds-32.),abs(ds-51.)));
+            let band=(1.-smoothstep(0.08,0.49,crossLine))*(1.-smoothstep(i.col.b-0.18,i.col.b+0.01,lateral));
+            let tick=abs(fract(ds/7.+0.5)-0.5)*7.;
+            let approach=smoothstep(-27.,-23.,ds)*(1.-smoothstep(-6.,-4.,ds));
+            let marksAtLip=approach*(1.-smoothstep(0.05,0.3,tick))*(1.-smoothstep(0.45,0.95,line));
+            let paint=max(sides,max(0.82*marksAtLip,band*0.84))*smoothstep(7.,20.,s)*(1.-smoothstep(-scene.piste.w-20.,-scene.piste.w,s));
+            tint=vec3f(0.966,0.987,1.)*mix(vec3f(1.),vec3f(0.013,0.423,0.76),saturate(paint*(0.82+0.21*wind.y+0.49*micro.x+0.11*spray.y-0.24*cuts.x)));
+        }
+        let ambient=mix(0.48+0.52*terrain.y,1.,light*0.63);
+        let ao=contact(p)*ambient*(1.-0.122*edge-0.084*abs(n.x));
         let sheen=snow_lighting(normal,light,highlights,scatter);
+        let trafficPolish=traffic*(1.-smoothstep(1.1,4.2,abs(axis)))*smoothstep(0.15,0.79,sheet+0.37*marks.r);
         let ice_area=i.col.g*(1.-scene.weather.y)*(1.-0.68*scene.daylight.x);
-        let glazing=mix(ice_area,1.,scene.weather.x);
-        let ice=glazing*(1.-edge)*mix(smoothstep(0.13,0.67,sheet+0.14*wind.x),0.92,0.68*scene.weather.x);
-        let polished=mix(sheen*vec3f(0.68,0.84,0.968),env(reflect(-view,normal)),0.23)+gleam*0.26;
+        let glazing=mix(max(ice_area,0.43*trafficPolish+0.23*cuts.x),1.,scene.weather.x);
+        let icePatch=glazing*(1.-edge)*mix(smoothstep(0.13,0.67,sheet+0.14*wind.x),0.92,0.68*scene.weather.x);
+        let ice=max(icePatch,saturate(hard*(0.69+0.35*sheet+0.14*marks.x)))*(1.-0.64*wear.bank);
+        let fresnel=pow(1.-saturate(dot(view,normal)),4.);
+        let polished=mix(sheen*vec3f(0.71,0.854,0.973),env(reflect(-view,normal)),0.075+0.33*fresnel)+gleam*0.28*light;
         c=mix(sheen,polished,ice*0.86)*tint*ao;
         let glaze=scene.weather.x*(1.-edge);
-        c=mix(c,c*vec3f(0.65,0.84,1.08)+vec3f(0.11,0.14,0.19)*(1.-f)*sheet,glaze);
+        c=mix(c,c*vec3f(0.81,0.924,1.024)+vec3f(0.096,0.109,0.128)*(1.-f)*sheet,glaze);
         let reflec=pow(max(0.,dot(reflect(-view,normal),sun)),56.);
         c+=glaze*(0.39*reflec+0.051*sheet)*vec3f(0.76,0.93,1.);
-        let fromLine=abs(uv.x-i.col.r+wind.r*0.14);
+        let fromLine=abs(uv.x-racing_line+wind.r*0.14);
         let packed=1.-smoothstep(1.34,4.35,fromLine);
         let rut=smoothstep(1.47,1.76,fromLine)*(1.-smoothstep(1.76,2.1,fromLine));
         let crust=mix(vec3f(1.02,1.028,1.045)+vec3f(0.07*wind.x),vec3f(0.675,0.821,0.94),packed);
         c*=mix(vec3f(1.),crust-vec3f(0.065*rut),scene.weather.y*(1.-edge));
         let pale=sin(diff*2.35)+0.5*sin(5.1*diff+1.13);
-        c*=0.969+0.038*(sheet-0.5)-0.008*pale-0.007*groom;
-        // Gebündelte Kufenrillen, getrennt von den parallelen Walzenlinien.
-        for(var lane=0;lane<2;lane++){
-            let j=f32(lane);
-            let track=uv.x+1.31*sin(s*(0.058+0.017*j)+1.2*j)+0.34*cos(s*0.157+2.9*j)+j*3.11;
-            let unit=3.63+1.84*j;
-            let grooves=abs(fract(track/unit)-0.50)*unit-0.19;
-            let aa=fwidth(grooves);
-            let edge1=1.-smoothstep(0.,0.032+aa,abs(grooves));
-            let edge2=1.-smoothstep(0.,0.042+aa,abs(grooves+0.028));
-            c*=1.-(edge1*0.145-edge2*0.084)*(1.-edge)*(1.-smoothstep(0.016,0.11,aa))*(0.75+0.25*sin(0.31*s+uv.x));
-        }
+        c*=(0.986+0.042*(sheet-0.5)-0.009*pale)*mix(1.,relief.b/0.923,0.71*groom);
+        c*=1.-0.182*cuts.x+0.13*cuts.y;
+        // Lichtkante an der Kuppe, unmittelbar dahinter die dunklere Mulde.
+        // Auch im diffusen Flutlicht sind die Lastwechsel dadurch lesbar.
+        let loose=wear.bank*(0.87+0.31*marks.y+0.19*micro.y);
+        let ridge=0.134*wear.wave-0.16*wear.gradient.y;
+        c*=1.+ridge+loose*0.12-0.175*wear.groove-0.19*wear.gradient.x;
+        c+=vec3f(0.07,0.085,0.109)*loose*smoothstep(0.36,0.88,crystal);
+        let scraped=pow(saturate(dot(normal,h)),42.);
+        c+=vec3f(0.18,0.21,0.27)*scraped*light*(trafficPolish+0.8*cuts.x+0.64*hard);
         let powder=crystal-0.5;
         let glint=smoothstep(0.975,1.,crystal)*max(0.,sin(dot(view,vec3f(52.,124.,20.))))*0.18;
         c+=(powder*0.043+glint*light)*(1.-smoothstep(6.,24.,dist));
@@ -439,26 +538,23 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             let rib=sin(uv.x*16.+0.7*s+3.1*wind.r)*0.014;
             c*=1.+near*(rib+0.049*marks.g-0.137*cut);
         }
-    } else if k==2u || k==12u {
+    } else if k==2u || k==49u || k==12u {
         var b:vec4f;
-        if k==2u {b=textureSample(forest,linear_s,uv);}else{b=textureSample(branches,linear_s,uv);}
+        if k==2u || k==49u {b=textureSample(forest,linear_s,uv);}else{b=textureSample(branches,linear_s,uv);}
         if b.a<mix(0.34,0.24,smoothstep(52.,145.,dist)){discard;}
         let texel=b.rgb/max(0.73,b.a);
         c=texel*base;
-        if k==2u{
-            c*=vec3f(1.033,1.,0.977)*(0.61+0.47*smoothstep(0.,0.83,1.-uv.y));
+        if k==2u || k==49u {
+            let sideLight=dot(normalize(vec2f(view.z,-view.x)),sun.xz);
+            let edge=(fract(uv.x*4.)-0.5)*sideLight;
+            let sunlit=0.62*smoothstep(0.,0.96,1.-uv.y)+edge*0.69;
+            let hue=mix(vec3f(0.57,0.70,0.88),vec3f(1.29,1.15,0.98),saturate((sunlit+0.18)*sun_patch(p)));
+            c*=hue*(0.6+0.55*smoothstep(0.,0.83,1.-uv.y));
         }else{
             let sh=visibility(p,vec3f(0.,1.,0.));
             c*=mix(vec3f(0.555,0.66,0.812),vec3f(1.255,1.15,1.044),sh);
         }
         c+=vec3f(0.013,0.022,0.036);
-    } else if k==3u {
-        let net=uv+vec2f(0.14*sin(0.39*uv.x)+0.31*uv.y,0.13*sin(uv.x*0.36));
-        let q=abs(fract(net)-0.5);
-        let width=0.043+min(0.135,dist*0.00214);
-        if min(q.x,q.y)>width {discard;}
-        c=mix(base,vec3f(0.87,0.737,0.66),smoothstep(10.,55.,dist)*0.54);
-        c*=0.63+0.34*visibility(p,vec3f(0.,1.,0.));
     } else if k==4u || k==9u {
         let q=uv*2.-1.;
         if k==4u {
@@ -468,12 +564,22 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             if abs(q.y)>0.88 {c*=0.74;}
         } else {
             let column=floor(uv.y/7.);
-            let tile=vec2f((uv.x+column)/5.,uv.y/7.-column);
+            let tile=vec2f((uv.x+column)/4.,uv.y/7.-column);
             let ink=textureSample(banners,linear_s,tile).a;
             c=mix(c,vec3f(0.985),ink);
-            c*=0.889+0.039*sin(p.x*3.+p.z*3.)+0.026*sin(p.z*20.);
+            let hem=abs(fract(uv.y*4.)-0.5);
+            let tension=sin(uv.x*59.+hem*22.+p.z)+0.5*sin(uv.x*117.+p.x);
+            let buckle=sin(uv.y*64.+uv.x*8.);
+            let wrinkle=noise(vec2f(uv.x*36.,uv.y*42.)+p.xz);
+            let frost=smoothstep(0.873,1.,fract(uv.y*4.)+0.147*(wrinkle-0.5));
+            let rim=smoothstep(0.464,0.488,hem);
+            c*=0.90+0.037*tension+0.042*buckle-0.24*rim-0.15*abs(0.53-wrinkle);
+            c=mix(c,vec3f(0.85,0.91,0.96),0.76*frost);
         }
-        c*=0.78+0.22*visibility(p,vec3f(0.,1.,0.));
+        c*=0.665+0.335*visibility(p,vec3f(0.,1.,0.))*sun_patch(p);
+    } else if k==50u {
+        // Leuchtsegmente der Rennuhr und die Lampen im Zielstadion.
+        c=base*1.26;
     } else if k==19u {
         // Geschirmte LED-Leuchten an der Startschranke.
         let d=length(uv*2.-1.);
@@ -498,7 +604,13 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
     } else if k==8u {
         if length(uv-0.5)>0.47 {discard;}
         c=base;
-    } else if k==36u || (k==14u && scene.sun.w>0.5) {
+        if scene.weather.w<0.7 && dist<15. {
+            let beam=visibility(p,vec3f(0.,1.,0.));
+            c*=mix(vec3f(0.68,0.778,0.929),vec3f(1.21,1.16,1.03),beam);
+        }
+    } else if k==47u || k==48u {
+        c=town_material(i,sun,dist);
+    } else if k==36u || k==14u {
         let q=p.xz+vec2f(0.73,-0.52)*p.y;
         let grain=noise(q*0.08)*0.46+noise(q*0.019)*0.54;
         let longgrain=noise(vec2f(q.x*0.051,p.y*0.16));
@@ -510,6 +622,35 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         let faceShade=vec3f(0.486,0.615,0.76)+brightness*vec3f(0.73,0.61,0.452);
         let woods=(1.-high)*smoothstep(0.48,0.76,grain+noise(q*0.39)*0.22)*smoothstep(116.,250.,dist);
         c=mix(stone,faceShade*(0.952+0.083*grain),cover)*(1.-0.51*woods);
+        if scene.sun.w==0. {
+            // Flanken am Hahnenkamm. UV enthält Grat und Schlagschatten
+            // des Höhenmodells. Felsbänder folgen der Falllinie am Hang.
+            let ridge=uv.x;
+            let shade=uv.y*(1.-scene.daylight.z);
+            let sunlit=sun_patch(p)*(1.-0.93*shade);
+            let brow=vec2f(p.x+0.44*p.z,-p.y+0.26*p.z);
+            let rockMap=textureSample(cliff,linear_s,brow*vec2f(0.0083,0.013)).rgb;
+            let fracture=textureSample(cliff_n,linear_s,(brow+q*0.34)*vec2f(0.024,0.012)).rg-0.5;
+            let veins=clamp(2.9*lumin(rockMap)-0.25,0.,1.);
+            let fissure=veins+0.74*fracture.y+0.66*fracture.x-0.5;
+            let incline=n.y+0.16*(grain-0.5)+0.085*(longgrain-0.5)+0.21*fissure-ridge*0.095;
+            let cap=smoothstep(0.53,0.746,incline);
+            let stoneAlbedo=mix(vec3f(0.135,0.143,0.157),vec3f(0.53,0.47,0.441),veins);
+            let face=normalize(n+vec3f(fracture.x,fracture.y,fracture.x*0.31)*mix(1.18,0.32,cap));
+            let beam=sunlit*max(0.,dot(face,sun));
+            let rock=stoneAlbedo*(vec3f(0.48,0.595,0.72)+vec3f(1.28,1.12,0.96)*beam);
+            let snowTint=vec3f(0.43,0.551,0.71)+vec3f(0.79,0.675,0.501)*beam;
+            let slopeSnow=snowTint*(0.932+0.092*veins+0.087*grain+0.18*ridge);
+            let pattern=noise(p.xz*0.0032)*0.55+noise(p.xz*0.018)*0.24+grain*0.21;
+            let timberline=1.-smoothstep(-128.,190.,p.y+grain*103.+ridge*138.);
+            let canopy=smoothstep(0.39,0.655,pattern+0.06*(1.-n.y))*timberline;
+            let needles=noise(p.xz*0.18+vec2f(p.y*0.05,0.));
+            let forest=canopy*smoothstep(-890.,-791.,p.y)*smoothstep(79.,189.,dist)*smoothstep(0.38,0.75,slope);
+            let tops=smoothstep(0.24,0.85,0.13*longgrain+0.68*needles+0.27*grain);
+            let fir=mix(vec3f(0.054,0.113,0.142),vec3f(0.286,0.36,0.413),tops)*(0.71+0.81*beam);
+            c=mix(mix(rock,slopeSnow,cap),fir,forest*0.98);
+            c=town_ground(c,p,i.col.a,dist);
+        }
         if (scene.sun.w==2. && scene.daylight.z<0.5 || scene.sun.w==3. && scene.daylight.z<0.5) {
             let strata=noise(vec2f(q.x*0.009,p.y*0.092+q.x*0.003));
             let limestone=vec3f(0.265,0.221,0.237)*(0.71+0.52*strata+0.46*grain);
@@ -559,12 +700,29 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             let coverSlope=smoothstep(0.543,0.821,slope+0.084*(longgrain-0.5));
             c=mix(mix(rockFace,sunFace,coverSlope),woodland,firs*0.89);
         }
-        if k==14u { c=mix(snow_lighting(n,visibility(p,n),0.,0.),c,smoothstep(65.,158.,dist)); }
-    } else if k==14u || k==34u {
+        if scene.sun.w>0.5 {
+            let stratum=textureSample(cliff,linear_s,(p.xz+vec2f(0.53,0.87)*p.y)*0.014).r;
+            c*=1.+(stratum-0.41)*(0.71-0.44*n.y);
+            c*=0.69+0.31*sun_patch(p);
+        }
+        if k==14u {c=mix(snow_lighting(n,visibility(p,n)*sun_patch(p),0.,0.),c,smoothstep(45.,125.,dist));}
+    } else if k==34u {
         c=snow_lighting(n,visibility(p,n),0.,0.)*base;
     } else if k==13u {
         let grain=textureSample(wood,linear_s,uv).r;
         c=lit(base*(1.+1.15*(grain-0.5)),n,visibility(p,n));
+    } else if k==52u {
+        // Leicht durchbrochene, gespannte Fassade des Startportals.
+        let weave=sin(uv.x*830.)*cos(uv.y*274.);
+        let ripple=0.018*cos(uv.x*37.+uv.y*4.)+0.009*sin(uv.y*83.);
+        c=base*(0.9+ripple+0.081*weave+0.048*noise(uv*94.));
+    } else if k==53u {
+        // Aufdruck auf festen Platten im Startraum (ohne Stoffrand und Schnee).
+        let column=floor(uv.y/7.);
+        let tile=vec2f((uv.x+column)/4.,uv.y/7.-column);
+        let ink=textureSample(banners,linear_s,tile).a;
+        if ink<0.37 {discard;}
+        c=base*(0.84+0.16*visibility(p,n));
     } else if k==15u || k==17u || k==33u {
         let reflected=env(reflect(-view,n));
         c=mix(base*0.64,reflected,0.235+0.51*rim);
@@ -575,6 +733,9 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         let silk=0.72+0.44*dot(n,sun)+0.13*n.y;
         c=base*silk+0.077*rim;
     } else if k==16u {
+        let tri=cross(dpdx(p),dpdy(p));
+        let facet=tri*sign(dot(tri,n))*inverseSqrt(max(1.e-24,dot(tri,tri)));
+        n=normalize(mix(n,facet,0.31));
         let w=pow(abs(n),vec3f(4.));
         let blend=w/max(w.x+w.y+w.z,0.01);
         let q=p*0.264;
@@ -584,41 +745,75 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         let dy=textureSample(cliff_n,linear_s,q.xz).rg*2.-1.;
         let dz=textureSample(cliff_n,linear_s,q.xy).rg*2.-1.;
         let perturbed=normalize(n+0.68*(vec3f(0.,dx.y,dx.x)*blend.x+vec3f(dy.x,0.,dy.y)*blend.y+vec3f(dz,0.)*blend.z));
-        let sh=visibility(p,n);
+        let sh=visibility(p,n)*sun_patch(p);
         let g=lumin(diffuse);
         let fleck=textureSample(cliff,linear_s,p.xy*0.83).g;
-        let granite=base*(g*1.84+0.03)*(0.77+0.81*fleck)*vec3f(0.91,0.966,1.);
-        let coverage=0.58*n.y+0.42*perturbed.y+0.34*(noise(p.xz*2.2)-0.5)+0.53*(g-0.31)+0.3*(fleck-0.34);
-        let ice=smoothstep(0.197,0.405,coverage);
-        c=mix(lit(granite,perturbed,sh),snow_lighting(normalize(n+vec3f(0.,0.46,0.)),sh,0.,0.),ice);
+        let striation=textureSample(cliff,linear_s,(p.xz+vec2f(0.24,2.1)*p.y)*0.091).g;
+        let band=uv.x+0.054*striation+0.027*fleck;
+        let fracture=abs(fract(band*2.65)-0.5);
+        let seam=(1.-smoothstep(0.001,0.052+fwidth(band),fracture))*(1.-smoothstep(0.017,0.15,fwidth(band)));
+        let granite=base*(g*2.25+0.09)*(0.46+0.98*fleck+0.98*striation)*vec3f(0.966,0.978,1.)*
+          (1.-0.48*seam+0.136*sin(band*12.7));
+        let coverage=0.58*n.y+0.42*perturbed.y+0.34*(noise(p.xz*2.2)-0.5)+0.61*(g-0.31)+0.39*(fleck-0.34)+0.73*(striation-0.29);
+        let ice=smoothstep(0.32,0.559,coverage+0.18*uv.y-0.09*seam);
+        c=mix(lit(granite,perturbed,sh),snow_lighting(normalize(n+vec3f(0.,0.36,0.)),sh,0.,0.)*(0.86+0.39*striation),ice)*(1.-0.60*uv.y);
     } else {
-        let vis=visibility(p,n);
+        let rider=terrain_at(scene.piste.xy,scene.piste.z);
+        let inRace=select(0.,1.-smoothstep(8.,23.,dist),k>=20u && k<=31u && scene.lens.y==0.);
+        let vis=visibility(p,n)*mix(1.,rider.x,inRace)*sun_patch(p);
+        base*=1.-0.31*inRace*(1.-rider.y);
         let gloss=saturate(i.col.a);
         let reflection=reflect(-view,n);
         c=lit(base,n,vis);
         if k==24u {
-            let landscape=env(reflection);
+            let landscape=mix(env(reflection),cloud_color(reflection)*vec3f(0.84,0.96,1.12),smoothstep(0.11,0.35,reflection.y));
+            let iridescence=0.5+0.5*cos(8.*dot(view,n)+vec3f(0.,2.05,4.1));
             let top=select(base*0.86,vec3f(1.,0.375,0.075),gloss>0.8);
             let low=select(base*0.22+vec3f(0.025,0.055,0.18),vec3f(0.048,0.656,1.07),gloss>0.8);
             let coating=mix(top,low,smoothstep(-0.56,0.65,reflection.y));
             c=landscape*coating*1.21+select(base*0.095,vec3f(0.097,0.058,0.046),gloss>0.8);
-            c=mix(c,landscape,0.47*rim);
+            c=mix(c*(0.88+iridescence*0.33),landscape,0.54*rim);
             c+=(pow(spec,165.)+0.098*pow(spec,29.))*vis;
         }else if k==23u || k==25u || (k>=27u && k<=29u) {
             let coating=select(0.14,0.52,k==25u);
             c=mix(c,env(reflection),coating+0.33*rim);
             c+=pow(spec,127.)*1.27*vis;
+            let gleam=pow(saturate(0.89+0.11*reflection.y),11.);
+            c+=vec3f(0.071,0.093,0.119)*gleam*(1.-0.67*rim);
+        }else if k==31u {
+            // Geprägtes Leder und zwei helle, versetzte Steppnähte am Griff.
+            let leather=textureSample(cliff_n,linear_s,uv*11.).xy-0.5;
+            let mm=uv*1000.;
+            let seam=mm.y-0.29*mm.x+0.0017*mm.x*mm.x;
+            let line=abs(abs(seam-14.)-1.6);
+            let resolution=length(fwidth(mm));
+            let dash=1.-smoothstep(0.31,0.48,abs(fract(mm.x*0.244)-0.5));
+            let close=1.-smoothstep(0.65,1.9,resolution);
+            let stitches=(1.-smoothstep(0.12,0.54,line))*dash;
+            let trim=1.-smoothstep(0.14,0.94,abs(seam-14.));
+            let panel=smoothstep(15.,17.,seam)*(1.-smoothstep(25.,26.,seam));
+            let glint=pow(saturate(spec+leather.x*0.27),26.);
+            let pores=0.27*leather.y+0.09*(noise(mm*1.04)-0.5);
+            c*=1.13+pores+0.42*panel-0.73*trim;
+            c+=vec3f(0.081,0.103,0.139)*(rim+0.17+leather.x*0.32);
+            c+=vec3f(0.281,0.321,0.366)*(stitches*close+glint*vis*0.5);
         }else if k==21u || k==26u || k==22u {
-            let grain=hash(floor(uv*390.))-0.5;
-            let weave=0.5*sin(uv.y*1650.+uv.x*348.)*sin(uv.x*1600.-uv.y*323.);
-            let fiber=(grain*0.092+weave*0.056)*(1.-smoothstep(1.2,6.,dist));
-            let sparkle=pow(1.-saturate(dot(view,n)),3.)*(0.6+0.4*vis);
-            let bounce=max(0.,n.y+0.26);
-            let fabric=1.+fiber+0.049*(noise(uv*94.)-0.5);
-            c*=fabric;
-            c+=vec3f(0.14,0.132,0.125)*sparkle+vec3f(0.026,0.035,0.05)*bounce;
-            c+=vec3f(0.11,0.134,0.15)*(0.16+0.84*rim)*(0.77+0.23*vis);
-            c+=vec3f(0.91,0.939,1.)*pow(spec,18.+gloss*34.)*vis*(0.029+gloss*0.11);
+            // Kaschierter Stoff mit Köperbindung, Falten und streifendem
+            // Glanz. Einzelne Fäden nur rendern, solange sie auflösbar sind.
+            let fold=textureSample(snow,linear_s,uv*vec2f(0.7,1.5)).rg*2.-1.;
+            let wrinkle=textureSample(corduroy,linear_s,uv.yx*0.78);
+            let cloth=uv*vec2f(464.,525.);
+            let threads=sin(cloth.x+cloth.y)*sin(2.17*cloth.y-cloth.x);
+            let weave=threads*(1.-smoothstep(0.57,2.77,length(fwidth(cloth))));
+            let lambert=dot(n,sun);
+            let creases=0.09*fold.r+0.081*fold.g+0.20*(wrinkle.b-0.93);
+            let fiber=1.+0.051*weave+creases+0.068*(wrinkle.a-0.5);
+            let hair=pow(1.-saturate(dot(view,n)),3.)*(0.37+0.63*vis);
+            let satin=pow(saturate(spec+0.07*creases),24.+gloss*34.);
+            c*=fiber;
+            c+=vec3f(0.203,0.197,0.18)*hair+vec3f(0.017,0.028,0.044)*max(0.,n.y+0.2);
+            c+=vec3f(0.94,0.96,1.)*satin*vis*(0.053+gloss*0.19);
+            c+=vec3f(0.1,0.094,0.082)*vis*rim*saturate(lambert+0.5);
         }else{
             if k==20u && base.r>base.g*1.1 && base.g>base.b*1.22{
                 let grain=textureSample(wood,linear_s,uv*vec2f(0.89,1.81)).r;
@@ -632,7 +827,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
     if scene.daylight.y>0.5 {
         let alps = k==14u || k==36u;
         let road = k==1u || k==5u || k==6u;
-        let racer = (k>=20u && k<=29u) || k==7u || k==13u || k==15u;
+        let racer = (k>=20u && k<=31u) || k==7u || k==13u || k==15u;
         let mist=vec3f(0.239,0.306,0.479);
         if k==39u {return vec4f(base*(1.09+0.22*abs(dot(n,view))),depth);}
         if k==40u {
@@ -671,6 +866,14 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
                 }
             }
         }
+        // Breite Lichtleiste im Startraum. Kurze Reichweite, damit der
+        // erste Streckenabschnitt unter seinem eigenen Flutlicht bleibt.
+        if scene.lamps[0].w<0. {
+            let delta=scene.lamps[0].xyz-p;
+            let d2=dot(delta,delta);
+            let incidence=max(0.,dot(n,delta)*inverseSqrt(max(0.01,d2)));
+            lux+=(0.91+0.42*incidence)*(1.-smoothstep(4.,38.,d2));
+        }
         let baseNight=select(vec3f(0.228,0.304,0.517),vec3f(0.44,0.528,0.693),road);
         let lightLevel=select(0.88,0.62,road);
         var factor=baseNight+vec3f(0.79,0.82,0.81)*lightLevel*min(1.15,lux);
@@ -680,22 +883,29 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
                 +vec3f(0.81,0.83,0.85)*lightLevel*min(1.2,lux);
         }
         if racer {factor=max(factor,vec3f(0.854,0.886,0.978));}
-        if k==9u || k==4u || k==18u || k==37u {factor=max(factor,vec3f(0.82,0.89,1.04));}
+        if k==9u || k==4u || k==18u || k==37u || k==52u || k==53u {factor=max(factor,vec3f(0.82,0.89,1.04));}
+        if k==50u {factor=vec3f(1.);}
         if k==8u {factor=vec3f(0.91,0.94,1.);}
+        if k==47u && c.r>0.87 && c.r>c.g*1.21 {factor=vec3f(0.94,0.895,0.811);}
         c=c*factor+reflection*vec3f(0.115,0.145,0.155);
         // Die Spur nutzt die im Schneenetz gespeicherte Fahrlinie. Auch am
         // Steilhang verschwindet sie dadurch hinter Kuppen und Schifahrern.
         if k==1u && scene.slalom_guide.y>0. {
             let guide=scene.slalom_guide;
             let ahead=uv.y-guide.x;
-            let lateral=abs(uv.x-i.col.r);
+            let lateral=abs(uv.x-select(i.col.r,i.col.b,scene.piste.w>0.5));
             let finish=select(1.,1.-smoothstep(-0.4,0.,uv.y-guide.y),guide.w==0.);
             let visibility=smoothstep(-0.55,0.65,ahead)*(1.-smoothstep(10.,25.,ahead))*finish;
             let amber=vec3f(1.,0.715,0.025)*(0.81+0.19*saturate(c.g));
             let ink=vec3f(0.045,0.115,0.185);
-            let gate=abs(uv.y-guide.y);
-            let inside=abs(uv.x-guide.z);
-            if guide.w>0. && inside<guide.w {
+            // Bei geschlossenen Toren liegt die Linie längs zwischen beiden Stangen.
+            let vertical=guide.w<0.;
+            let across=abs(uv.x-guide.z);
+            let along=uv.y-guide.y;
+            let gate=select(abs(along),across,vertical);
+            let inside=select(across,abs(along-0.5*guide.w),vertical);
+            let span=select(guide.w,-0.5*guide.w,vertical);
+            if inside<span {
                 let dash=1.-smoothstep(0.28,0.35,abs(fract(inside/0.49+0.5)-0.5));
                 c=mix(c,ink,0.51*dash*(1.-smoothstep(0.123,0.193,gate)));
                 c=mix(c,amber,0.92*dash*(1.-smoothstep(0.066,0.115,gate)));
@@ -715,7 +925,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             let warm=vec3f(0.21,0.103,0.042)*lux;
             c=base*(vec3f(0.225,0.255,0.382)*(0.69+bounce*0.77+stucco*0.18)+warm);
         }
-        let fog=select(1.-(1.-0.25*(1.-exp(-dist*0.0045)))*(1.-smoothstep(175.,283.,dist)),0.74*(1.-exp(-dist*0.00016)),k==42u || k==44u || k==45u);
+        let fog=select(1.-(1.-0.25*(1.-exp(-dist*0.0045)))*(1.-smoothstep(175.,283.,dist)),0.74*(1.-exp(-dist*0.00016)),k==42u || k==44u || k==45u || (k>=47u && k<=49u));
         var lit=mix(c,select(mist,vec3f(0.046,0.059,0.107),scene.daylight.w>0.5),fog);
         if scene.daylight.w>0.5 && dist<285. {
             // Weiche Lichtkegel im Schneestaub entlang des Sichtstrahls.
@@ -730,32 +940,40 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
                 let radial=length(sample.xz-lamp.xz);
                 let cone=exp(-radial*radial/(width*width));
                 beams+=cone*smoothstep(0.,3.,below)*(1.-smoothstep(12.,38.,below))
-                    *min(1.,lamp.w)*(1.-exp(-dist*0.024));
+                    *saturate(lamp.w)*(1.-exp(-dist*0.024));
             }
             lit+=vec3f(0.075,0.103,0.15)*min(1.1,beams);
         }
         return vec4f(lit,depth);
     }
-    let atmo=1.-exp(-dist*0.00305);
-    let valley=smoothstep(102.,264.,dist);
+    let atmo=1.-exp(-dist*0.00155);
+    let valley=smoothstep(186.,298.,dist);
     let glow=pow(max(0.,dot(-view,sun)),9.);
     let air=select(vec3f(0.806,0.877,0.935),vec3f(0.827,0.825,0.883),(scene.sun.w==2. && scene.daylight.z<0.5 || scene.sun.w==3. && scene.daylight.z<0.5))+glow*vec3f(0.15,0.08,0.027);
     if scene.sun.w>0.5 {
         let far=1.-exp(-dist*select(0.000097,0.000042,scene.sun.w>=6.));
         let haze=0.22*(1.-exp(-dist*0.0045))+0.77*far;
         let fade=select(haze,1.-(1.-haze)*(1.-smoothstep(182.,282.,dist)),k!=14u && k!=36u && k!=44u && k!=45u);
-        if scene.sun.w==20. {
-            let valleyMist=1.-exp(-dist*0.00094);
-            c=mix(c,air,0.78*valleyMist);
-        } else {
-            c=mix(c,air,fade);
-        }
+        c=mix(c,air,fade);
         if scene.sun.w==4. {
             let valleyMist=exp(-0.000024*(p.y+799.)*(p.y+799.));
             let hazeBand=0.23*valleyMist*smoothstep(215.,1150.,dist);
             c=mix(c,vec3f(0.862,0.924,0.984),hazeBand);
         }
-    }else{c=mix(c,air,max(atmo,valley));}
+    } else if k==14u || k==36u || k==44u || (k>=47u && k<=49u) {
+        // Ort und Berge bleiben hinter dem kurzen Korridor der Rennpiste sichtbar.
+        let band=exp(-abs(p.y+784.)*0.006);
+        let haze=1.-exp(-dist*(0.00036+band*0.00036));
+        let blueAir=mix(vec3f(0.507,0.639,0.79),air,smoothstep(500.,4080.,dist));
+        c=mix(c,blueAir,haze);
+        c=mix(c,vec3f(0.845,0.865,0.893),band*0.27*smoothstep(500.,1810.,dist));
+    } else if k==2u || k==12u {
+        // Die Kronen gehen in die Waldtextur über.
+        c=mix(c,vec3f(0.35,0.451,0.538),0.79*max(atmo,valley));
+    } else {
+        let veil=mix(vec3f(0.522,0.653,0.818),air,valley);
+        c=mix(c,veil,max(atmo,valley*0.78));
+    }
     c+=glow*vec3f(0.16,0.098,0.053)*(0.34+0.66*smoothstep(0.,44.,dist));
     if scene.daylight.z>0.5 {
         let overcast=saturate(scene.weather.w*0.65+scene.weather.z*0.57);

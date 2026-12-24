@@ -13,10 +13,12 @@ const METAL: V = [0.667, 0.694, 0.73];
 #[derive(Clone, Copy)]
 pub struct Vertex {
     pub pos: V,
+    pub uv: [f32; 2],
     pub normal: V,
     pub color: V,
     pub shine: f32,
     pub material: u8,
+    pub upper_body: bool,
 }
 #[derive(Default)]
 pub struct Model {
@@ -92,10 +94,12 @@ impl Sculpt {
     fn v(&mut self, pos: V, normal: V, color: V, shine: f32) {
         self.m.vertices.push(Vertex {
             pos,
+            uv: [pos[0] + pos[2] * 0.55, pos[1] + pos[2] * 0.67],
             normal,
             color,
             shine,
             material: 0,
+            upper_body: false,
         })
     }
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) {

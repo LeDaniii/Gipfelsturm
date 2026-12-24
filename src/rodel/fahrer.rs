@@ -136,13 +136,28 @@ impl Outfit {
                 let shine = r.byte() as f32 / 255.;
                 let dye = r.byte() != 0;
                 let material = r.byte();
+                // Die Griffgelenke liefern eine lokale Abwicklung für Nähte.
+                // Alle anderen Stoffe behalten die Koordinaten der Ruhepose.
+                let (material, uv) = if matches!(a, 5 | 11) {
+                    let frame = bind[a as usize].frame;
+                    let delta = sub(pos, frame.p);
+                    let x = dot(delta, frame.x) * if a == 5 { -1. } else { 1. };
+                    let y = dot(delta, frame.y);
+                    let z = dot(delta, frame.z);
+                    (11, [x + 0.62 * z, y + 0.25 * z])
+                } else {
+                    (material, [pos[0] + pos[2] * 0.55, pos[1] + pos[2] * 0.67])
+                };
                 Weighted {
                     vertex: Vertex {
                         pos,
+                        uv,
                         normal,
                         color,
                         shine,
                         material,
+                        // Hüfte, Rumpf und Kopf verdecken die eigene Helmsicht.
+                        upper_body: a <= 2,
                     },
                     a,
                     b,

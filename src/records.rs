@@ -49,7 +49,10 @@ impl Run {
         let mut bytes = signature().to_vec();
         // Das obere Bit kennzeichnet die Erweiterung um Rodel und Sturzphase.
         bytes.push(self.name.len() as u8 | 0x80);
-        bytes.push(self.samples.last().unwrap().kit.code());
+        // Bit 7 der Ausrüstung kündigt drei zusätzliche Zähler pro Bild an.
+        // Bestehende Fahrten mit oder ohne Ausrüstung bleiben lesbar.
+        let contacts = self.samples.iter().any(|r| r.contact != Default::default());
+        bytes.push(self.samples.last().unwrap().kit.code() | ((contacts as u8) << 7));
         bytes.extend(self.name.as_bytes());
         for r in self.samples.iter() {
             for v in [
@@ -73,6 +76,9 @@ impl Run {
             bytes.extend((r.next_gate as u32).to_le_bytes());
             bytes.extend(r.missed.to_le_bytes());
             bytes.extend(r.fall.to_le_bytes());
+            if contacts {
+                bytes.extend(r.contact.bytes());
+            }
         }
         bytes.extend(checksum(&bytes).to_le_bytes());
         // Namen gelangen nie direkt in den Pfad. Erst die vollständig
@@ -106,7 +112,12 @@ impl Run {
         let (&len, body) = payload.split_first()?;
         let (kit, size, body) = if len & 0x80 != 0 {
             let (&code, bytes) = body.split_first()?;
-            (crate::kit::Kit::from_code(code)?, SAMPLE_BYTES + 2, bytes)
+            let extra = if code & 0x80 != 0 { 3 } else { 0 };
+            (
+                crate::kit::Kit::from_code(code & 0x7f)?,
+                SAMPLE_BYTES + 2 + extra,
+                bytes,
+            )
         } else {
             (crate::kit::Kit::default(), SAMPLE_BYTES, body)
         };
@@ -123,16 +134,23 @@ impl Run {
                 (f.is_finite() && f.abs() < 10000.).then_some(f)
             };
             let fall = if size > SAMPLE_BYTES {
-                i16::from_le_bytes(bytes[SAMPLE_BYTES..].try_into().ok()?)
+                i16::from_le_bytes(bytes[SAMPLE_BYTES..SAMPLE_BYTES + 2].try_into().ok()?)
             } else {
                 0
             };
             if fall.unsigned_abs() > crate::race::FALL_STEPS as u16 {
                 return None;
             }
-            let r = Rider {
+            let mut r = Rider {
                 kit,
                 fall,
+                landing: Default::default(),
+                rebound: Default::default(),
+                contact: if size == SAMPLE_BYTES + 5 {
+                    crate::race::piste::Contact::read(bytes[SAMPLE_BYTES + 2..].try_into().ok()?)?
+                } else {
+                    Default::default()
+                },
                 s: number()?,
                 x: number()?,
                 speed: number()?,
@@ -154,6 +172,11 @@ impl Run {
             if let Some(prev) = samples.last() {
                 if r.time <= prev.time || r.s < prev.s || r.penalty < prev.penalty {
                     return None;
+                }
+                if crate::race::streif::active_ski() {
+                    r.follow_landing(prev);
+                } else if crate::sport::ski() && crate::course::slalom() {
+                    r.follow_rebound(prev);
                 }
             } else if r.time != 0. || r.s != 0. || r.penalty != 0. {
                 return None;
@@ -202,19 +225,26 @@ pub struct Records {
 
 impl Records {
     pub fn load(weather: crate::weather::Weather) -> Self {
-        std::env::var_os("LOCALAPPDATA")
-            .filter(|p| !p.is_empty())
+        crate::profile::data_dir()
             .map(|p| {
                 Self::from_dir(
-                    PathBuf::from(p)
-                        .join("Gipfelsturm")
-                        .join(if crate::sport::ski() {
-                            "Bestzeiten-Schi"
+                    p.join(if crate::sport::ski() {
+                        "Bestzeiten-Schi"
+                    } else {
+                        "Bestzeiten"
+                    })
+                    .join(crate::course::info().name)
+                    // Alte Zeiten und Geister bleiben bei ihrer ursprünglichen Torsetzung.
+                    .join(
+                        if crate::course::active() == crate::course::Track::Schladming {
+                            "Haarnadeln"
+                        } else if crate::race::streif::active_ski() {
+                            "Linienwahl"
                         } else {
-                            "Bestzeiten"
-                        })
-                        .join(crate::course::info().name)
-                        .join(weather.folder()),
+                            ""
+                        },
+                    )
+                    .join(weather.folder()),
                 )
             })
             .unwrap_or_default()
@@ -297,6 +327,7 @@ impl Records {
             air: blend(a.air, b.air),
             vy: blend(a.vy, b.vy),
             impact: blend(a.impact, b.impact),
+            rebound: b.rebound.interpolate(a.rebound, t),
             shift: if crate::course::slalom() || b.shift >= a.shift {
                 blend(a.shift, b.shift)
             } else {
@@ -384,6 +415,35 @@ mod tests {
             }
             fs::remove_dir(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn ski_ghost_keeps_independent_edge_and_knee_phases() {
+        use crate::race::piste::Contact;
+        let dir = Temp::new();
+        let contact = Contact::read([22, 6, 14]).unwrap();
+        let run = Run {
+            name: "Spur".into(),
+            samples: Rc::from([
+                Rider::new(0.),
+                Rider {
+                    s: 114.,
+                    time: 6.,
+                    contact,
+                    ..Rider::new(0.)
+                },
+                goal(90., 0.),
+            ]),
+        };
+        run.save(&dir.0).unwrap();
+        let path = fs::read_dir(&dir.0)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(Run::read(&path).unwrap().samples[1].contact, contact);
+        assert!(Contact::read([255, 0, 0]).is_none());
     }
 
     #[test]

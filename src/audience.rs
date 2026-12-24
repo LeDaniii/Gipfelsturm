@@ -24,24 +24,85 @@ const fn stand(s: f32, side: f32) -> Group {
     }
 }
 
+// Abstand ab der Ziellinie in Metern und Seite der neuen Auslauftribünen.
+// Die Geometrie baut diese Blöcke separat. Nur der Ton benötigt alle
+// Zuschauer nacheinander, mit denselben Indizes für die bisherigen Gruppen.
+pub(crate) const OUTRUN_STANDS: [(f32, f32); 6] = [
+    (44., -1.),
+    (46., 1.),
+    (61., -1.),
+    (63., 1.),
+    (78., -1.),
+    (80., 1.),
+];
+
+pub(crate) fn with_finish(course: Track, downhill_ski: bool) -> impl Iterator<Item = Group> {
+    let extra: &[_] = if downhill_ski && !course.is_slalom() && course != Track::Streif {
+        &OUTRUN_STANDS
+    } else {
+        &[]
+    };
+    let length = course.info().length;
+    groups(course).iter().copied().chain(
+        extra
+            .iter()
+            .map(move |&(offset, side)| stand(length + offset, side)),
+    )
+}
+
 pub fn groups(course: Track) -> &'static [Group] {
     const STREIF: &[Group] = &[
         fans(36., -1.),
+        fans(118., 1.),
+        fans(144., -1.),
         fans(176., 1.),
+        fans(214., -1.),
+        fans(244., 1.),
         fans(365., -1.),
+        fans(450., 1.),
+        fans(523., -1.),
+        fans(606., 1.),
         fans(736., 1.),
+        fans(775., -1.),
         fans(1080., -1.),
+        fans(1578., -1.),
         fans(1618., 1.),
         fans(1655., -1.),
+        fans(1696., 1.),
         fans(2147., 1.),
+        fans(2460., -1.),
+        fans(2514., 1.),
         fans(2536., -1.),
-        fans(2597., 1.),
+        fans(2565., 1.),
+        fans(2614., -1.),
+        fans(2655., 1.),
+        fans(2696., -1.),
+        fans(2740., 1.),
+        fans(2783., -1.),
+        fans(2814., 1.),
         fans(2846., -1.),
+        fans(2930., 1.),
+        fans(2974., -1.),
+        fans(3007., 1.),
+        fans(3026., -1.),
         fans(3042., 1.),
+        fans(3062., -1.),
+        fans(3084., 1.),
         fans(3108., -1.),
+        fans(3126., 1.),
         fans(3145., 1.),
+        fans(3157., -1.),
         fans(3178., -1.),
         fans(3199., 1.),
+        fans(3210., -1.),
+        stand(3226., 1.),
+        stand(3230., -1.),
+        stand(3243., 1.),
+        stand(3247., -1.),
+        stand(3261., 1.),
+        stand(3265., -1.),
+        stand(3279., 1.),
+        stand(3283., -1.),
     ];
     const WENGEN: &[Group] = &[
         fans(39., 1.),
@@ -187,6 +248,9 @@ pub fn groups(course: Track) -> &'static [Group] {
         stand(600., -1.),
         stand(616., 1.),
         stand(631., -1.),
+        stand(638., 1.),
+        stand(647., -1.),
+        stand(649., 1.),
     ];
     match course {
         Track::Schladming => PLANAI,

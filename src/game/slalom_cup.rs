@@ -178,52 +178,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lan_second_run_sends_the_guests_own_countdown_and_combined_times() {
+    fn second_run_sums_both_clocks_with_penalties_and_awards_shared_wins() {
         Sport::Schi.during(|| {
             Track::Schladming.during(|| {
-                let (mut host, mut guests) = Session::local_grid(2).unwrap();
-                let guest = &mut guests[0];
+                let field = crate::bots::Field { count: 1, level: 1 };
+                let mut session = Session::computer("Mira", field).unwrap();
                 let mut cup = Cup {
                     slalom: true,
+                    computer: Some(field),
                     ..Cup::draw()
                 };
-                for name in ["Mira", "Lukas"] {
-                    cup.register(name, Look::default()).unwrap();
+                for p in &session.players {
+                    cup.register(&p.name, p.look).unwrap();
                 }
                 cup.finish([4300, 4100, 0, 0, 0, 0, 0, 0]);
-                host.cup_lobby(cup, Tune::default()).unwrap();
-                let frame = |host: &mut Session, guest: &mut Session| {
-                    host.update(0.05, Input::default());
-                    guest.update(0.05, Input::default());
-                };
-                for _ in 0..20 {
-                    frame(&mut host, guest);
+                session.prepare_stage(cup, Tune::default()).unwrap();
+                assert!(session.start());
+                for _ in 0..17 {
+                    session.update(0.25, Input::default());
                 }
-                assert_eq!(guest.phase, Phase::Lobby);
-                host.begin_preparation();
-                assert!(host.start());
-                for _ in 0..70 {
-                    frame(&mut host, guest);
-                }
-                assert_eq!(host.phase, Phase::Racing);
-                assert_eq!(guest.phase, Phase::Countdown);
-                assert_eq!(host.start_slots(), guest.start_slots());
-                assert_eq!(guest.local().unwrap().rider.time, 0.);
-                for _ in 0..20 {
-                    frame(&mut host, guest);
-                }
-                assert_eq!(guest.phase, Phase::Racing);
-                for (p, time) in host.players.iter_mut().zip([40., 42.]) {
+                for (p, time) in session.players.iter_mut().zip([40., 42.]) {
                     p.rider.s = Track::Schladming.info().length;
                     p.rider.time = time;
                     p.rider.penalty = 2.;
                 }
-                for _ in 0..8 {
-                    frame(&mut host, guest);
-                }
-                assert_eq!(guest.phase, Phase::Results);
-                assert_eq!(guest.cup, host.cup);
-                let result = guest.cup.as_ref().unwrap();
+                session.update(0.05, Input::default());
+                assert_eq!(session.phase, Phase::Results);
+                let result = session.cup.as_ref().unwrap();
                 assert_eq!(result.race_time(0, 0), Some(8500));
                 assert_eq!(result.race_time(1, 0), Some(8500));
                 assert_eq!(result.points(1, 0), 100);
@@ -247,7 +228,7 @@ mod tests {
                     cup.register(&p.name, p.look).unwrap();
                 }
                 cup.finish([4100, 4200, DNF, 4300, 0, 0, 0, 0]);
-                session.cup_lobby(cup, Tune::default()).unwrap();
+                session.prepare_stage(cup, Tune::default()).unwrap();
                 assert!(course::second_run());
                 assert!(session.start());
                 assert_eq!(

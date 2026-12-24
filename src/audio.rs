@@ -1,15 +1,21 @@
 //! Der Audiothread mischt Musik, Zuschauer und Fahrgeräusche. Das Spiel übergibt Fahrwerte
 //! und Ereignisse, damit der Audiothread nie auf das nächste Bild warten muss.
 
+mod announcer;
 mod crowd;
-mod jump;
+mod foley;
 mod mp3;
 mod music;
-mod nordic;
+mod perspective;
+mod pole;
+mod sample;
+mod ski;
+mod stadium;
+mod volume;
 use crate::race::Rider;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
-pub use music::Scene as MusicScene;
+pub use music::{Scene as MusicScene, Song};
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
@@ -25,24 +31,25 @@ pub enum Cue {
     Gate,
     Miss,
     Finish,
-    RhythmGood,
-    RhythmMiss,
-    Pulse,
-    DoublePole,
 }
 
 #[derive(Default)]
 struct Controls {
     listener: AtomicU64,
+    action: ski::Controls,
     motion: AtomicU32,
+    listening: AtomicU32,
     surface: AtomicU32,
     impact: AtomicU32,
     gate: AtomicU32,
+    poles: pole::Contacts,
     gate_impact: AtomicBool,
     plant: AtomicBool,
     skate: AtomicU32,
     events: AtomicU32,
     music: AtomicU32,
+    koana_loaded: AtomicBool,
+    attenuation: AtomicU32,
     muted: AtomicBool,
 }
 
@@ -50,6 +57,7 @@ pub struct Audio {
     _stream: Option<Stream>,
     controls: Arc<Controls>,
     last_impact: f32,
+    pending_pole: Option<f32>,
 }
 
 impl Audio {
@@ -58,6 +66,7 @@ impl Audio {
             _stream: None,
             controls: Arc::default(),
             last_impact: 0.,
+            pending_pole: None,
         }
     }
 
@@ -78,24 +87,68 @@ impl Audio {
             _stream: open(controls.clone()),
             controls,
             last_impact: 0.,
+            pending_pole: None,
         }
     }
 
-    pub fn scene(&self, selected: u8, scene: MusicScene, rider: &Rider) {
-        self.set_scene(selected, scene, crowd::listener(scene, rider), 0);
+    pub fn has_koana(&self) -> bool {
+        self.controls.koana_loaded.load(Relaxed)
     }
 
-    fn set_scene(&self, selected: u8, scene: MusicScene, listener: u64, timing: u8) {
-        self.controls.listener.store(listener, Relaxed);
-        self.controls.music.store(
-            u32::from_le_bytes([selected, scene as u8, timing, 0]),
+    pub fn scene(&self, selected: Song, scene: MusicScene, countdown: f32, rider: &Rider) {
+        self.controls
+            .listener
+            .store(crowd::listener(scene, rider), Relaxed);
+        self.controls
+            .music
+            .store(music::control(selected, scene, countdown), Relaxed);
+    }
+
+    // Perspektive, Kopfhaltung und Abstand zum Starthaus im selben Bild.
+    pub fn perspective(&self, helmet: bool, scene: MusicScene, rider: &Rider) {
+        let summit = match scene {
+            MusicScene::Countdown => 1.,
+            MusicScene::Race if !rider.out() => 1. - crate::race::blend(2., 36., rider.s),
+            _ => 0.,
+        };
+        // Position der zuletzt durchfahrenen Fahne im Tor. Nur der
+        // Kontaktblock übernimmt dieses Panorama für den ganzen Luftstoß.
+        let side = rider
+            .next_gate
+            .checked_sub(1)
+            .and_then(|i| crate::course::gates().get(i))
+            .map_or(0., |gate| {
+                ((rider.x - gate.x) / gate.half.max(0.5)).clamp(-1., 1.)
+            });
+        self.controls.listening.store(
+            u32::from_le_bytes([
+                u8::from(helmet),
+                (rider.tuck * 255.) as u8,
+                (summit * 255.) as u8,
+                (side * 127.) as i8 as u8,
+            ]),
             Relaxed,
         );
     }
 
+    pub fn set_volumes(&self, master: u8, music: u8, effects: u8) {
+        // Drei Abzüge in einem Wort. Mit dem Standardwert Null bleiben alle
+        // Regler auf 100 Prozent, auch bei Offline-Aufnahmen ohne Optionsmenü.
+        let [m, song, fx] = [master, music, effects].map(|v| 100u8.saturating_sub(v));
+        self.controls
+            .attenuation
+            .store(u32::from_le_bytes([m, song, fx, 0]), Relaxed);
+    }
+
     pub fn play(&self, cue: Cue) {
         if !self.controls.muted.load(Relaxed) {
-            self.controls.events.fetch_or(1 << cue as u32, Relaxed);
+            // Go kann vor dem ersten Fahrzustand im Audiothread ankommen.
+            // Die Art der Startvorrichtung daher mit dem Signal übergeben.
+            let mut event = 1 << cue as u32;
+            if matches!(cue, Cue::Go) && crate::sport::ski() {
+                event |= SKI_START;
+            }
+            self.controls.events.fetch_or(event, Relaxed);
         }
     }
 
@@ -108,6 +161,17 @@ impl Audio {
         // Bei mehreren Kontakten im selben Audioblock bleibt der kräftigste hörbar.
         self.controls.gate.fetch_max((level << 8) | pan, Relaxed);
         self.controls.gate_impact.store(true, Relaxed);
+    }
+
+    pub fn slalom_hit(&self, side: f32, strength: f32, height: f32, speed: f32, time: f32) {
+        if !self.controls.muted.load(Relaxed)
+            && self
+                .controls
+                .poles
+                .push(side, strength, height, speed, time)
+        {
+            self.controls.gate_impact.store(true, Relaxed);
+        }
     }
 
     pub fn plant(&self) {
@@ -135,20 +199,50 @@ impl Audio {
 
     pub fn update(&mut self, riding: bool, rider: &Rider, muted: bool) {
         self.controls.muted.store(muted, Relaxed);
+        let slalom = riding && crate::sport::ski() && crate::course::slalom();
+        let pressure = slalom.then(|| crate::slalom::pressure(rider));
+        let block = if slalom && !muted {
+            crate::slalom::turn(rider).block
+        } else {
+            0.
+        };
+        self.controls.poles.approach(block);
+        self.controls
+            .action
+            .update(riding && !muted, rider, pressure.as_ref());
         let motion = if riding {
             let ice = crate::race::ice(rider.s);
             let fresh = crate::weather::active().weather.at(rider.s).fresh;
+            // Sportart und Last zusammen übertragen. Im Slalom kommt die
+            // Kraft vom selben Außenbein, das im Bild einfedert.
+            let load = if let Some(p) = &pressure {
+                (p.load * 72.).round().clamp(0., 255.) as u8
+            } else if crate::race::streif::active_ski()
+                || crate::course::active() == crate::course::Track::Streif
+            {
+                1 + (72. * rider.streif_load()).round() as u8
+            } else {
+                0
+            };
             self.controls.surface.store(
                 u32::from_le_bytes([
                     (ice * 255.) as u8,
                     (fresh * 255.) as u8,
-                    u8::from(crate::sport::ski()),
-                    0,
+                    if slalom {
+                        2
+                    } else {
+                        u8::from(crate::sport::ski())
+                    },
+                    load,
                 ]),
                 Relaxed,
             );
             let speed = (rider.speed / WIND_RANGE).clamp(0., 1.);
-            let contact = (1. - 16. * rider.air).clamp(0., 1.);
+            let contact = if (slalom || load != 0) && rider.air > 0. {
+                0.
+            } else {
+                (1. - 16. * rider.air).clamp(0., 1.)
+            };
             let scrape = (0.65 * rider.lean.abs() + 0.06 * rider.vx.abs() + rider.brake).min(1.);
             u32::from_le_bytes([
                 (speed * 255.) as u8,
@@ -160,7 +254,24 @@ impl Audio {
             0
         };
         self.controls.motion.store(motion, Relaxed);
-        let gate = self.controls.gate_impact.swap(false, Relaxed);
+        let mut gate = self.controls.gate_impact.swap(false, Relaxed);
+        // Der Handschutz schlägt vor der Torebene an. Erst wenn die Bindung
+        // nachkommt, registriert die Physik eventuell noch einen Stoß am Schi.
+        if !riding || muted || !crate::course::slalom() {
+            self.pending_pole = None;
+        } else if gate {
+            self.pending_pole = crate::course::gates()
+                .iter()
+                .skip(rider.next_gate)
+                .take(2)
+                .flat_map(|g| [crate::slalom::post(g, g.x.signum()).s, g.s])
+                .find(|s| *s >= rider.s && *s <= rider.s + crate::slalom::HAND_LEAD);
+        } else if let Some(s) = self.pending_pole {
+            if rider.s >= s || rider.s + crate::slalom::HAND_LEAD < s {
+                gate = rider.s >= s && rider.s - s < 3.;
+                self.pending_pole = None;
+            }
+        }
         // Das flexible Tor bekommt seinen eigenen Klang. Echte Stürze und
         // stärkere Landungen behalten auch bei gleichzeitigem Torkontakt den Einschlag.
         let gate_only = gate && !rider.out() && rider.impact <= 0.5;
@@ -200,6 +311,10 @@ fn build<T: SizedSample + FromSample<f32>>(
     let mut mixer = Mixer::new(cfg.sample_rate.0 as f32);
     mixer.crowd = crowd::Crowd::new(cfg.sample_rate.0 as f32).ok();
     mixer.music = music::Music::new(cfg.sample_rate.0).ok();
+    controls.koana_loaded.store(
+        mixer.music.as_ref().is_some_and(music::Music::has_koana),
+        Relaxed,
+    );
     let channels = cfg.channels as usize;
     device
         .build_output_stream(
@@ -223,47 +338,37 @@ fn build<T: SizedSample + FromSample<f32>>(
         .ok()
 }
 
-// Einsatz, Frequenz und Dauer der einzelnen Glockentöne in Sekunden und Hz.
-type Note = (f32, f32, f32);
-const SOUNDS: [&[Note]; 10] = [
-    &[(0., 820., 0.046)],
-    &[(0., 523.25, 0.19)],
-    &[(0., 1046.5, 0.47), (0.045, 1568., 0.31)],
-    &[(0., 880., 0.16), (0.057, 1318.5, 0.21)],
-    &[(0., 311.13, 0.21), (0.112, 220., 0.28)],
-    &[
-        (0., 523.25, 0.35),
-        (0.115, 659.25, 0.34),
-        (0.23, 784., 0.42),
-        (0.395, 1046.5, 0.8),
-        (0.41, 1318.5, 0.68),
-        (0.43, 1568., 0.62),
-    ],
-    &[
-        (0., 1870., 0.032),
-        (0.011, 1046.5, 0.43),
-        (0.078, 1568., 0.32),
-    ],
-    &[(0., 392., 0.20), (0.081, 293.66, 0.34)],
-    &[(0., 84., 0.107), (0.104, 67., 0.092)],
-    &[(0., 1310., 0.041), (0.019, 1820., 0.032)],
+// Taster, Uhr, Freigabe, Lichtschranke, Fehler und Zielfotografen.
+// Die Reihenfolge entspricht den Ereignisbits in Cue.
+const CUES: [(&[u8], f32, f32); 6] = [
+    (include_bytes!("../assets/ton/klick.mp3"), 0.098, 1.),
+    (include_bytes!("../assets/ton/uhr.mp3"), 0.087, 1.),
+    (include_bytes!("../assets/ton/start.mp3"), 0.102, 1.23),
+    (include_bytes!("../assets/ton/tor.mp3"), 0.076, 0.93),
+    (include_bytes!("../assets/ton/fehler.mp3"), 0.119, 1.),
+    (include_bytes!("../assets/ton/ziel.mp3"), 0.17, 1.08),
 ];
+const SKI_START: u32 = 1 << CUES.len();
 
 #[derive(Default)]
 struct Noise {
     seed: u32,
     rumble: f32,
+
     wind: f32,
     snow: f32,
     grit: f32,
 }
 
 impl Noise {
-    fn sample(&mut self, bands: [f32; 4]) -> [f32; 3] {
+    fn white(&mut self) -> f32 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 17;
         self.seed ^= self.seed << 5;
-        let white = self.seed as i32 as f32 / i32::MAX as f32;
+        self.seed as i32 as f32 / i32::MAX as f32
+    }
+    fn sample(&mut self, bands: [f32; 4]) -> [f32; 3] {
+        let white = self.white();
         self.rumble += bands[0] * (white - self.rumble);
         self.wind += bands[1] * (white - self.wind);
         self.snow += bands[2] * (white - self.snow);
@@ -278,25 +383,28 @@ struct Mixer {
     dt: f32,
     bands: [f32; 4],
     sides: [Noise; 2],
+    action: ski::Action,
+    field: perspective::Perspective,
+    foley: foley::Foley,
+    flag: sample::Hit,
+    runners: sample::Loop,
     target: [f32; 7],
     motion: [f32; 7],
+    downhill_pressure: bool,
+    slalom: bool,
     muted: bool,
     ski: bool,
-    jumping: bool,
-    gust_phase: f32,
-    timing: f32,
-    audience: f32,
     volume: f32,
-    age: [f32; SOUNDS.len()],
+    levels: volume::Levels,
+    planai: bool,
+    cues: [sample::Hit; CUES.len()],
+    pass_age: f32,
+    flag_side: f32,
     hit: f32,
-    gate_age: f32,
-    gate_strength: f32,
-    gate_pan: f32,
-    plant_age: f32,
+    pole: pole::Pole,
     skate_age: f32,
     skate_power: f32,
     skate_pan: f32,
-    skate_pole: f32,
     phase: f32,
 }
 
@@ -306,6 +414,11 @@ impl Mixer {
             crowd: None,
             music: None,
             dt: rate.recip(),
+            action: ski::Action::new(rate),
+            field: perspective::Perspective::new(rate),
+            foley: foley::Foley::new(rate),
+            flag: sample::Hit::new(include_bytes!("../assets/ton/fahne.mp3"), rate),
+            runners: sample::Loop::new(include_bytes!("../assets/ton/schnee.mp3"), rate, 0.64),
             bands: [105., 540., 1100., 4700.].map(|hz| 1. - (-TAU * hz / rate).exp()),
             sides: [0x642195, 0x7d4be6].map(|seed| Noise {
                 seed,
@@ -313,64 +426,60 @@ impl Mixer {
             }),
             target: [0.; 7],
             motion: [0.; 7],
+            downhill_pressure: false,
+            slalom: false,
             muted: false,
             ski: false,
-            jumping: false,
-            gust_phase: 0.,
-            timing: 0.,
-            audience: 1.,
             volume: 1.,
-            age: [2.; SOUNDS.len()],
+            levels: volume::Levels::new(rate),
+            planai: false,
+            cues: CUES.map(|(data, _, _)| sample::Hit::new(data, rate)),
+            pass_age: 1.,
+            flag_side: 0.,
             hit: 0.,
-            gate_age: 1.,
-            gate_strength: 0.,
-            gate_pan: 0.,
-            plant_age: 1.,
+            pole: pole::Pole::new(rate),
             skate_age: 1.,
             skate_power: 0.,
             skate_pan: 0.,
-            skate_pole: 0.,
             phase: 0.,
         }
     }
 
     fn sync(&mut self, controls: &Controls) {
         self.muted = controls.muted.load(Relaxed);
+        self.levels.sync(controls.attenuation.load(Relaxed));
+        self.action.sync(&controls.action, self.muted);
+        let listening = controls.listening.load(Relaxed);
+        self.field.sync(listening, self.muted);
+        let listener = controls.listener.load(Relaxed);
         if let Some(c) = &mut self.crowd {
-            c.sync(controls.listener.load(Relaxed));
+            c.sync(listener);
         }
-        let music = controls.music.load(Relaxed);
-        self.timing = music.to_le_bytes()[2] as f32 / 255.;
+        let planai = crowd::planai_position(listener);
+        self.planai = planai.is_some();
         if let Some(m) = &mut self.music {
-            m.sync(music);
+            m.sync(controls.music.load(Relaxed), planai);
         }
         let events = controls.events.swap(0, Relaxed);
-        for (i, age) in self.age.iter_mut().enumerate() {
-            if events & (1 << i) != 0 {
-                *age = 0.;
-            }
-        }
-        self.hit = self.hit.max(controls.impact.swap(0, Relaxed) as f32 / 255.);
+        let impact = controls.impact.swap(0, Relaxed) as f32 / 255.;
+        self.hit = self.hit.max(impact);
         let gate = controls.gate.swap(0, Relaxed);
-        if gate != 0 && !self.muted {
-            self.gate_age = 0.;
-            self.gate_strength = (gate >> 8) as f32 / 255.;
-            self.gate_pan = (gate & 255) as f32 / 127.5 - 1.;
-        }
-        if controls.plant.swap(false, Relaxed) && !self.muted {
-            self.plant_age = 0.;
-        }
+        self.pole.sync(
+            &controls.poles,
+            self.muted || events & (1 << Cue::Go as u32) != 0,
+        );
+        let plant = controls.plant.swap(false, Relaxed);
         let skate = controls.skate.swap(0, Relaxed);
         if skate != 0 && !self.muted {
             self.skate_age = 0.;
             self.skate_power = (skate >> 16) as f32 / 255.;
-            self.skate_pole = ((skate >> 8) & 255) as f32 / 255.;
             self.skate_pan = (skate & 255) as f32 / 127.5 - 1.;
         }
         let [speed, contact, scrape, pan] = controls.motion.load(Relaxed).to_le_bytes();
-        let [ice, fresh, ski, braking] = controls.surface.load(Relaxed).to_le_bytes();
+        let [ice, fresh, ski, load] = controls.surface.load(Relaxed).to_le_bytes();
         self.ski = ski != 0;
-        self.jumping = ski == 2;
+        self.slalom = ski == 2;
+        self.downhill_pressure = load != 0 && !self.slalom;
         self.target = [
             speed as f32 / 255.,
             contact as f32 / 255.,
@@ -378,24 +487,51 @@ impl Mixer {
             pan as f32 / 127. - 1.,
             ice as f32 / 255.,
             fresh as f32 / 255.,
-            braking as f32 / 255.,
+            load.saturating_sub(u8::from(self.downhill_pressure)) as f32 / 72.,
         ];
+        self.foley
+            .sync(events, gate, plant, skate, impact, self.target, self.muted);
+        if self.muted || events & (1 << Cue::Go as u32) != 0 {
+            self.flag.stop();
+            self.pass_age = 1.;
+            for cue in &mut self.cues {
+                cue.stop();
+            }
+        } else if events & (1 << Cue::Gate as u32) != 0 && self.downhill_pressure && self.ski {
+            self.flag_side = listening.to_le_bytes()[3] as i8 as f32 / 127.;
+            self.flag.play(0.82 + 0.62 * self.target[0]);
+            self.pass_age = 0.;
+        }
+        if events != 0 && !self.muted {
+            for (i, cue) in self.cues.iter_mut().enumerate() {
+                if events & (1 << i) != 0
+                    && !(i == Cue::Gate as usize && self.downhill_pressure && self.ski)
+                {
+                    cue.play(CUES[i].2);
+                }
+            }
+        }
     }
 
     fn sample(&mut self) -> [f32; 2] {
+        self.levels.advance();
         self.volume = if self.muted {
             (self.volume - 160. * self.dt).max(0.)
         } else {
             (self.volume + 160. * self.dt).min(1.)
         };
         // Auch stumm läuft der Zieljubel aus, sonst setzt er nach M erneut ein.
-        let fans = self.crowd.as_mut().map_or([0.; 2], crowd::Crowd::sample);
+        let (fans, speech, duck) = if let Some(c) = &mut self.crowd {
+            let (speech, duck) = c.speaker.sample();
+            (c.sample(), speech, duck)
+        } else {
+            ([0.; 2], [0.; 2], 0.)
+        };
         if self.volume == 0. {
             self.hit = 0.;
-            self.gate_age = 1.;
-            self.plant_age = 1.;
+            self.pole.stop();
             self.skate_age = 1.;
-            self.age.fill(2.);
+
             self.motion = self.target;
             return [0.; 2];
         }
@@ -405,73 +541,52 @@ impl Mixer {
                 *value = target;
             }
         }
-        let [velocity, contact, scrape, pan, ice, fresh, braking] = self.motion;
-        let speed = (velocity * (WIND_RANGE / 25.)).min(1.);
+        let [velocity, contact, scrape, pan, ice, fresh, load] = self.motion;
+        let speed = if self.downhill_pressure {
+            // Die Schwingung steigt bis zum Zielschuss weiter an.
+            velocity * (1.68 - 0.52 * velocity)
+        } else {
+            (velocity * (WIND_RANGE / 25.)).min(1.)
+        };
         self.phase = (self.phase + self.dt * (56. + 78. * speed)).fract();
         let vibration = (TAU * self.phase).sin();
-        let runner = speed * contact;
+        let pressure = if self.downhill_pressure {
+            1.17 * load.sqrt()
+        } else if self.slalom {
+            // Leises Gleiten zwischen zwei Lastspitzen, kräftiges Schaben
+            // erst wenn der neue Außenschi wirklich gegen das Eis drückt.
+            (0.24 + 0.62 * load).clamp(0.28, 1.58)
+        } else {
+            1.
+        };
+        let runner = speed * contact * pressure;
         let mut signal = vibration * (0.009 * runner * scrape + 0.058 * self.hit);
-        // In der Pause zwischen den Versuchen tritt die Tribüne zurück.
-        // Ein gelungener Versuch lässt den echten Applaus kurz anschwellen.
-        if self.timing > 0. || self.audience != 1. {
-            let t = self.age[Cue::RhythmGood as usize];
-            let cheer = if t < self.age[Cue::RhythmMiss as usize] {
-                crate::race::blend(0.06, 0.21, t) * (1. - crate::race::blend(0.23, 0.85, t))
-            } else {
-                0.
-            };
-            let goal = 1. - self.timing * (0.85 - 0.77 * cheer);
-            self.audience += (goal - self.audience).clamp(-5. * self.dt, 5. * self.dt);
+        for (cue, (_, gain, _)) in self.cues.iter_mut().zip(CUES) {
+            signal += cue.next()[0] * gain;
         }
-        for (i, (age, score)) in self.age.iter_mut().zip(SOUNDS).enumerate() {
-            if *age >= 2. {
-                continue;
-            }
-            let gain = match i {
-                i if i == Cue::RhythmMiss as usize => 0.055,
-                i if i == Cue::Pulse as usize => 0.031,
-                i if i == Cue::DoublePole as usize => 0.023,
-                _ => 0.085,
-            };
-            for &(start, frequency, duration) in score {
-                let t = *age - start;
-                if (0.0..duration).contains(&t) {
-                    let decay = 1. - t / duration;
-                    let envelope = (t * 320.).min(1.) * decay * decay;
-                    let phase = TAU * frequency * t;
-                    signal +=
-                        gain * envelope * (phase.sin() + 0.24 * decay * (2.013 * phase).sin());
-                }
-            }
-            *age += self.dt;
-        }
+        // Windschatten der Torfahne dauert bei hoher Geschwindigkeit kürzer.
+        let t = self.pass_age * (0.48 + 0.74 * speed);
+        let pass = speed * (t * 54.).min(1.) * (1. - 5.2 * t).max(0.).powi(2);
+        self.pass_age = (self.pass_age + self.dt).min(1.);
+        let (action, skid, breath) = self.action.sample(self.dt, velocity, contact, ice, fresh);
+        let (pole, tip) = self.pole.sample(self.dt);
         let mut out = [0.; 2];
         let score = self.music.as_mut().map_or([0.; 2], music::Music::sample);
-        let release = self.age[Cue::Go as usize];
-        let strike = (1. - release / 0.067).max(0.).powi(2)
-            + 0.63 * (1. - (release - 0.23).abs() / 0.052).max(0.).powi(2);
-        let t = self.gate_age;
-        // Kurzer hohler Kunststoff-Klack, ein weicher Rückschlag und Stoff am Tor.
-        let gate_envelope = if t < 0.22 { (t * 1100.).min(1.) } else { 0. };
-        let rebound = if t >= 0.032 {
-            (-95. * (t - 0.032)).exp() * (TAU * 940. * (t - 0.032)).sin()
+        let airflow = self
+            .field
+            .wind(velocity, pan * contact, pass, self.downhill_pressure);
+        let helmet = self.field.helmet;
+        let foley = self.foley.sample();
+        let flag = self.flag.next()[0] * velocity * (0.067 + 0.055 * helmet);
+        let runner_sample = if !self.ski && runner > 0. {
+            self.runners.next(0.57 + 0.54 * velocity)
         } else {
-            0.
+            [0.; 2]
         };
-        let gate_tone = gate_envelope
-            * self.gate_strength
-            * (0.069 * (-58. * t).exp() * (TAU * (1420. * t - 650. * t * t)).sin()
-                + 0.023 * (-140. * t).exp() * (TAU * 2870. * t).sin()
-                + 0.018 * rebound);
-        // Wind hängt allein vom Fahrttempo ab, auch wenn beide Schi in der Luft sind.
-        // Bei 45 km/h ist er schon deutlich, die Höhen nehmen bis zur Abfahrtsspitze zu.
-        self.gust_phase = (self.gust_phase + self.dt * 0.31).fract();
-        let flight = if self.jumping { 1. - contact } else { 0. };
-        let gust = 1.
-            + flight
-                * (0.23 * (TAU * self.gust_phase).sin()
-                    + 0.12 * (TAU * 3. * self.gust_phase).sin());
-        let wind_speed = velocity * (1.60 - 0.52 * velocity) * gust * (1. + 0.18 * flight);
+        let score = score.map(|x| {
+            x * (1. - 0.46 * duck * self.levels.effects_gain())
+                * (1. - helmet * if self.planai { 0.09 } else { 0.29 })
+        });
         let edge = if self.ski {
             (0.037 + 0.174 * scrape.powf(1.35)) * (1. + 0.2 * ice)
         } else {
@@ -482,49 +597,29 @@ impl Mixer {
         let push_envelope = (push_t * 150.).min(1.)
             * (1. - push_t / push_duration).max(0.).powi(2)
             * self.skate_power;
-        // Der Stockpick setzt mit der Kante ein und klingt deutlich kürzer aus.
-        let pick_envelope = if push_t < 0.105 {
-            (push_t * 1400.).min(1.) * (-72. * push_t).exp() * self.skate_power * self.skate_pole
-        } else {
-            0.
-        };
-        let pick_tone = 0.014 * (TAU * 2330. * push_t).sin() + 0.008 * (TAU * 3650. * push_t).sin();
         for (i, side) in self.sides.iter_mut().enumerate() {
             let [bass, wind, grain] = side.sample(self.bands);
+            // Auch in der Abfahrt müssen Laufgeräusch und Kantenrattern
+            // vom selben Außenschi kommen. Die Rodel kippt zur Innenseite.
+            let pan = if self.ski { -pan } else { pan };
             let weight = if i == 0 {
                 1. - 0.42 * pan
             } else {
                 1. + 0.42 * pan
             };
-            let air =
-                wind_speed * (0.16 * bass + 0.13 * wind) + 0.012 * velocity * velocity * grain;
             // Eis betont das helle Kratzen der Kufen und Schikanten. Pulverschnee dämpft die Höhen.
             let rasp = grain * (1. + ice * (0.29 + 0.38 * scrape) - 0.67 * fresh);
             let powder = fresh * (0.76 * wind + 0.45 * bass);
-            // Das seitliche Schieben der Kanten bleibt bis kurz vor dem Halt hörbar.
-            let drag =
-                braking * (runner * 7.).min(1.) * (0.077 * rasp + 0.095 * wind + 0.046 * bass);
-            let snow = (runner * weight * edge * (rasp + powder) + drag) * (1. + 2. * bass);
-            let thump = self.hit * (0.62 * bass + 0.18 * grain);
-            let latch = strike * (0.15 * grain + 0.33 * bass);
-            let gate_pan = if i == 0 {
-                -self.gate_pan
-            } else {
-                self.gate_pan
-            };
-            let gate = (0.5 + 0.43 * gate_pan).sqrt()
-                * (gate_tone
-                    + gate_envelope
-                        * self.gate_strength
-                        * (-27. * t).exp()
-                        * (0.033 * grain + 0.011 * wind));
-            let plant = if self.plant_age < 0.105 {
-                (self.plant_age * 1400.).min(1.)
-                    * (-72. * self.plant_age).exp()
-                    * (0.031 * grain + 0.016 * bass)
-            } else {
-                0.
-            };
+            let mut snow = runner * weight * edge * (rasp + powder) * (1. + 2. * bass);
+            if self.downhill_pressure {
+                // In der Kompression hört man den tieferen Druck auch ohne
+                // Lenkeinschlag. Auf Eis schnarrt die belastete Kante.
+                let chatter = (0.25 + scrape) * ice * (1. - fresh);
+                snow += runner
+                    * weight
+                    * (0.19 * (load - 1.).max(0.) * bass
+                        + 0.045 * chatter * grain * (1. + 0.65 * vibration));
+            }
             let push_pan = if i == 0 {
                 -self.skate_pan
             } else {
@@ -534,36 +629,95 @@ impl Mixer {
                 * push_envelope
                 * (0.19 * rasp + 0.055 * wind + 0.025 * bass)
                 * (1. + 1.4 * bass);
-            let pick = pick_envelope * (0.041 * grain + 0.022 * bass + pick_tone);
-            out[i] = self.volume
-                * (signal
-                    + air
-                    + snow
-                    + thump
-                    + score[i]
-                    + fans[i] * self.audience
-                    + latch
-                    + gate
-                    + plant
-                    + push
-                    + pick)
-                    .clamp(-0.88, 0.88);
+            // Kufen und Kanten erhalten das Detail ihrer Aufnahmen. Das
+            // vorhandene Reibungsmodell liefert den lokalen Untergrund.
+            let surface = if self.ski {
+                self.pole
+                    .surface(i, action[i] + snow * 0.14 * (1. - 0.37 * skid))
+            } else {
+                (0.88 - 0.30 * ice * scrape) * snow + 0.023 * runner_sample[i] * runner * weight
+            };
+            let contact_fx = foley[i]
+                + pole[i] * (1. - 0.13 * helmet)
+                + 0.36 * push
+                + self.hit * (0.16 * bass + 0.046 * grain);
+            // Nur der erste Schlag kommt über die Schutzausrüstung ins Ohr.
+            // Die Spitze trifft dicht hinter dem Fahrer auf, weit vor der Tribüne.
+            let world = fans[i] * (1. - 0.22 * duck) + speech[i];
+            let ear = if i == 0 {
+                -self.flag_side
+            } else {
+                self.flag_side
+            };
+            out[i] = signal
+                + airflow[i]
+                + flag * (1. + 0.66 * ear)
+                + self.field.near(i, surface, contact_fx, breath, world)
+                + tip[i] * (1. - 0.035 * helmet);
         }
-        self.gate_age = (self.gate_age + self.dt).min(1.);
-        self.plant_age = (self.plant_age + self.dt).min(1.);
+        let out = self.levels.stadium_mix(score, out);
         self.skate_age = (self.skate_age + self.dt).min(1.);
         self.hit = if self.hit > 0.0001 {
             self.hit * (1. - 18. * self.dt)
         } else {
             0.
         };
-        out
+        out.map(|sample| self.volume * sample)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slalom_edges_load_and_release_on_both_courses() {
+        use crate::{course, sport::Sport};
+        Sport::Schi.during(|| {
+            for course in course::SLALOMS {
+                course.during(|| {
+                    for second in [false, true] {
+                        course::set_second_run(second);
+                        let gate = course::gates()[18];
+                        let side = gate.x.signum();
+                        let run = |s, lean: f32, air: f32| {
+                            let mut a = Audio::offline();
+                            let r = Rider {
+                                s,
+                                x: crate::slalom::line(s),
+                                time: 12.,
+                                speed: 13.2,
+                                lean,
+                                air,
+                                vx: -side * 2.8,
+                                ..Default::default()
+                            };
+                            a.update(true, &r, false);
+                            let mut m = Mixer::new(48000.);
+                            m.sync(&a.controls);
+                            assert!(m.slalom && !m.downhill_pressure);
+                            let mut power = [0.; 2];
+                            for _ in 0..8700 {
+                                for (p, x) in power.iter_mut().zip(m.sample()) {
+                                    *p += x * x;
+                                }
+                            }
+                            power
+                        };
+                        let under = run(gate.s, 0.75 * side, 0.);
+                        let change = run(gate.s - 3., 0., 0.);
+                        assert!(under[0] + under[1] > 2. * (change[0] + change[1]));
+                        assert!(
+                            (under[0] - under[1]) * side > 0.,
+                            "{course:?} {second} {under:?} {side}"
+                        );
+                        assert_eq!(run(gate.s, 0.75 * side, 1.), run(gate.s, 0., 1.));
+                    }
+                    course::set_second_run(false);
+                });
+            }
+        });
+    }
 
     #[test]
     fn skating_changes_sides_and_the_pole_pick_is_brief() {
@@ -614,6 +768,36 @@ mod tests {
     }
 
     #[test]
+    fn ski_start_switch_follows_the_wand_and_stops_before_the_sled_latch() {
+        use crate::sport::Sport;
+        let audio = Audio::offline();
+        let mut mixer = Mixer::new(48000.);
+        // Die Startuhr ist mittig. Nur das Gelenk liefert ein
+        // seitliches Signal, ausschließlich bei der sichtbaren Auslösung.
+        for sport in [Sport::Schi, Sport::Rodel] {
+            sport.during(|| audio.play(Cue::Go));
+            mixer.sync(&audio.controls);
+            let mut onset = None;
+            let mut end = 0.;
+            for frame in 0..14400 {
+                let [left, right] = mixer.sample();
+                if (left - right).abs() > 0.0001 {
+                    let t = (frame + 1) as f32 * mixer.dt;
+                    onset.get_or_insert(t);
+                    end = t;
+                }
+            }
+            if sport == Sport::Schi {
+                let delay = onset.unwrap() - crate::start::SKI_RELEASE;
+                assert!((0. ..0.001).contains(&delay));
+                assert!(end < crate::start::SKI_RELEASE + 0.055);
+            } else {
+                assert!(onset.unwrap() < 0.001 && end > 0.23);
+            }
+        }
+    }
+
+    #[test]
     fn cues_and_mute() {
         let mut audio = Audio::offline();
         let mut mixer = Mixer::new(44100.);
@@ -660,7 +844,7 @@ mod tests {
             let mut mix = Mixer::new(48000.);
             mix.crowd = Some(crowd::Crowd::new(48000.).unwrap());
             mix.music = Some(music::Music::new(48000).unwrap());
-            for song in [0, 2] {
+            for song in [Song::Off, Song::Mix2] {
                 let mut r = Rider::new(0.);
                 let mut peak = 0f32;
                 let mut power = [0f64; 2];
@@ -678,7 +862,7 @@ mod tests {
                     } else {
                         MusicScene::Race
                     };
-                    a.scene(song, scene, &r);
+                    a.scene(song, scene, -tick as f32 * STEP, &r);
                     a.update(scene == MusicScene::Race, &r, false);
                     if tick == 0 {
                         a.play(Cue::Go);
@@ -704,7 +888,7 @@ mod tests {
                     }
                 }
                 let rms = power.map(|v| (v / frames as f64).sqrt());
-                eprintln!("Musik {song}: {frames} Frames, RMS {rms:?}, Peak {peak}");
+                eprintln!("Musik {song:?}: {frames} Frames, RMS {rms:?}, Peak {peak}");
                 assert!(r.finished() && peak < 0.86);
                 assert!(rms.iter().all(|v| (0.013..0.095).contains(v)));
                 a.update(false, &r, true);
@@ -725,7 +909,7 @@ mod tests {
             s: crate::course::length(),
             ..Default::default()
         };
-        a.scene(0, MusicScene::Finish, &r);
+        a.scene(Song::Off, MusicScene::Finish, 0., &r);
         a.update(false, &r, true);
         for _ in 0..230 {
             mix.sync(&a.controls);
@@ -745,8 +929,8 @@ mod tests {
         let mut a = Audio::offline();
         let mut m = Mixer::new(44100.);
         m.music = Some(music::Music::new(44100).unwrap());
-        for track in [1, 2] {
-            a.scene(track, MusicScene::Race, &Rider::default());
+        for track in [Song::Mix1, Song::Mix2, Song::Herzschlag] {
+            a.scene(track, MusicScene::Race, 0., &Rider::default());
             a.update(false, &Rider::default(), false);
             m.sync(&a.controls);
             let mut energy = 0.;
@@ -755,7 +939,7 @@ mod tests {
                 energy += l * l + r * r;
             }
             let rms = (energy / 176400.).sqrt();
-            eprintln!("Mix {track}, RMS {rms:.4}");
+            eprintln!("Mix {track:?}, RMS {rms:.4}");
             assert!((0.002..0.12).contains(&rms));
             a.update(false, &Rider::default(), true);
             m.sync(&a.controls);
@@ -764,7 +948,7 @@ mod tests {
             }
             assert_eq!(m.sample(), [0.; 2]);
         }
-        a.scene(0, MusicScene::Race, &Rider::default());
+        a.scene(Song::Off, MusicScene::Race, 0., &Rider::default());
         a.update(false, &Rider::default(), false);
         m.sync(&a.controls);
         for _ in 0..15000 {
@@ -797,6 +981,70 @@ mod tests {
         assert_eq!(rest, 0.);
         assert!(slalom > slow * 2. && fast > slalom * 1.35 && peak > fast * 1.15);
         assert!(peak < 0.08);
+    }
+
+    #[test]
+    fn streif_edges_follow_pressure_and_stop_at_takeoff() {
+        let rms = |s, air| {
+            let mut audio = Audio::offline();
+            audio.update(
+                true,
+                &Rider {
+                    s,
+                    speed: 32.,
+                    lean: 0.55,
+                    air,
+                    ..Rider::default()
+                },
+                false,
+            );
+            let mut mix = Mixer::new(48000.);
+            mix.sync(&audio.controls);
+            let power: f32 = (0..16000).map(|_| mix.sample()[1].powi(2)).sum();
+            (power / 16000.).sqrt()
+        };
+        crate::course::Track::Streif.during(|| {
+            let wind = rms(232., 0.01);
+            assert!(wind > 0.01);
+            assert_eq!(wind, rms(550., 1.));
+            assert!(rms(232., 0.) > 1.3 * rms(160., 0.));
+            crate::course::Track::Lauberhorn.during(|| {
+                assert!(wind > rms(232., 1.) * 1.2);
+            });
+        });
+    }
+
+    #[test]
+    fn downhill_ski_edges_use_local_pressure_and_release_immediately() {
+        use crate::{course, sport::Sport};
+        let mut audio = Audio::offline();
+        let mut mix = Mixer::new(48000.);
+        for track in course::ALL {
+            track.during(|| {
+                let mut r = Rider {
+                    speed: 32.,
+                    s: track.info().length * 0.5,
+                    lean: 0.65,
+                    ..Rider::default()
+                };
+                Sport::Schi.during(|| {
+                    for air in [0., 0.01, 1., 0.] {
+                        r.air = air;
+                        audio.update(true, &r, false);
+                        mix.sync(&audio.controls);
+                        assert!(mix.ski && mix.downhill_pressure && !mix.slalom, "{track:?}");
+                        assert_eq!(mix.target[1], if air > 0. { 0. } else { 1. });
+                        assert!((mix.target[6] - r.streif_load()).abs() <= 0.5 / 72. + 1e-6);
+                    }
+                });
+                Sport::Rodel.during(|| {
+                    audio.update(true, &r, false);
+                    mix.sync(&audio.controls);
+                    assert!(!mix.ski);
+                    assert_eq!(mix.downhill_pressure, track == course::Track::Streif);
+                });
+            });
+        }
     }
 
     #[test]
@@ -873,5 +1121,76 @@ mod tests {
         assert!(mixer.hit > 0.7);
         audio.update(true, &rider, false);
         assert_eq!(audio.controls.impact.load(Relaxed), 0);
+    }
+    #[test]
+    fn changing_helmet_mid_run_crossfades_both_ways_on_every_ski_course() {
+        use crate::{course, sport::Sport};
+        Sport::Schi.during(|| {
+            for track in course::ALL.into_iter().chain(course::SLALOMS) {
+                track.during(|| {
+                    let mut a = Audio::offline();
+                    let mut m = Mixer::new(48000.);
+                    let r = Rider {
+                        s: 240.,
+                        speed: 28.,
+                        time: 24.,
+                        lean: 0.54,
+                        tuck: 0.5,
+                        ..Rider::default()
+                    };
+                    a.update(true, &r, false);
+                    a.perspective(true, MusicScene::Race, &r);
+                    m.sync(&a.controls);
+                    for i in 0..8000 {
+                        let frame = m.sample();
+                        assert!(frame.iter().all(|v| v.is_finite() && v.abs() <= 0.88));
+                        if i == 3840 {
+                            assert!((m.field.helmet - 0.5).abs() < 0.002);
+                        }
+                    }
+                    assert_eq!(m.field.helmet, 1.);
+                    a.perspective(false, MusicScene::Race, &r);
+                    m.sync(&a.controls);
+                    for _ in 0..8000 {
+                        m.sample();
+                    }
+                    assert_eq!(m.field.helmet, 0.);
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn start_hut_fades_and_helmet_respects_master_and_effects() {
+        for rate in [44100., 48000., 96000.] {
+            let mut a = Audio::offline();
+            let mut mixer = Mixer::new(rate);
+            let mut r = Rider::default();
+            a.perspective(true, MusicScene::Countdown, &r);
+            mixer.sync(&a.controls);
+            let rms = |m: &mut Mixer| {
+                (0..(rate as usize / 4))
+                    .map(|_| m.sample()[0].powi(2))
+                    .sum::<f32>()
+            };
+            assert!(rms(&mut mixer) > 0.01);
+            a.perspective(false, MusicScene::Pause, &r);
+            mixer.sync(&a.controls);
+            rms(&mut mixer);
+            assert_eq!(rms(&mut mixer), 0.);
+            r.s = 72.;
+            r.speed = 27.;
+            r.tuck = 0.8;
+            a.perspective(true, MusicScene::Race, &r);
+            a.update(true, &r, false);
+            mixer.sync(&a.controls);
+            assert!(rms(&mut mixer) > 0.1);
+            for (master, effects) in [(0, 100), (100, 0)] {
+                a.set_volumes(master, 100, effects);
+                mixer.sync(&a.controls);
+                rms(&mut mixer);
+                assert_eq!(rms(&mut mixer), 0.);
+            }
+        }
     }
 }

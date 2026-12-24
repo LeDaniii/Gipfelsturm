@@ -1,170 +1,135 @@
-"""Startanlage der Streif. In Blender ausführen, +Y zeigt ins Tal."""
-import bpy
-import sys
+"""Einzelstart. Mit blender --background --factory-startup --python starthaus.py bauen.
+
+Die einzelne Startspur öffnet sich zum Tal (+Y). Die Schilder, die Uhr
+und die bewegliche Zeitnahme setzt das Spiel ein. Maße in Metern, Nullpunkt
+zwischen den Bindungen. Die Schneedecke der Piste folgt dem Hang im Spiel.
+"""
 import random
+import sys
 from collections import defaultdict
+from math import sin
 from pathlib import Path
-from math import sin, cos, tau
+
+import bpy
 from mathutils import Vector
 
-ART=Path(__file__).resolve().parent
-sys.path.insert(0,str(ART))
-sys.dont_write_bytecode=True
+ART = Path(__file__).resolve().parent
+sys.path.insert(0, str(ART))
+sys.dont_write_bytecode = True
 import huette as h
-from huette import box, beam, pole, group, rgb, varied, slab, WOOD, METAL, PAINT, LIGHT, GLASS
+from huette import box, beam, pole, group, rgb, varied, slab, METAL, LIGHT
 from export import write
 
-h.name='Starthaus'
-h.rng=random.Random(38491)
+h.name = 'Einzelstart'
+h.rng = rng = random.Random(19053)
 h.scene_setup()
-h.model.name='Starthaus'
-h.parts=defaultdict(h.Part)
+h.model.name = 'Einzelstart'
+h.parts = defaultdict(h.Part)
 h.reset()
-dark,timber,honey,iron,zinc,glass,lamp,red,navy,white=map(rgb,
-    (0x553321,0xa96a3d,0xda9b59,0x263344,0x87909b,0x235074,0xffcb76,0xe7391d,0x0c2b47,0xf2eee3))
-rng=h.rng
-group('01  |  Stützen und Kopfstreben')
-for sign in [-1,1]:
-    for y in [-4.26,-1.62,1.63]:
-        for dx in [5.63,8.05]:
-            x=sign*dx
-            box((x,y,1.26),(.30,.31,5.4),timber)
-            box((x,y,-y*.46+.16),(.324,.338,.49),iron,METAL)
-            box((x,y,3.045),(.38,.39,.18),dark)
-            if dx==5.63:
-                beam((x,y,2.1),(x-sign*.86,y,3.27),.215,.185,honey)
-                for z in [2.12,2.32,2.87]:
-                    pole((x,y+.14,z),(x,y+.18,z),.044,iron,METAL)
-    for dx in [5.64,8.04]:
-        box((sign*dx,-1.53,3.41),(.31,7.24,.37),timber)
-    for y in [-3.91,.54]:
-        beam((5.63*sign,y,2.18),(5.63*sign,y+.97,3.26),.17,.17,timber)
 
-group('02  |  Zeitnahme und Glasfronten')
-for sign in [-1,1]:
-    x=6.85*sign
-    box((x,-1.48,-.56),(2.38,6.42,2.13),dark)
-    for j in range(10):
-        box((x,1.79,-1.24+j*.16),(2.16,.145,.154),varied(timber))
-    for j in range(5):
-        box((x,1.79,2.50+j*.16),(2.16,.145,.154),varied(timber))
-    for dx in [-1.108,1.108]:
-        for j in range(15):
-            yy=-4.41+j*.413
-            box((x+dx,yy,1.21),(.13,.402,4.87),varied(timber))
-    for dx in [-.67,0,.67]:
-        box((x+dx,1.715,1.395),(.65,.093,1.96),glass,GLASS)
-        box((x+dx,1.793,2.17),(.61,.04,.05),honey)
-        box((x+dx,1.792,2.27),(.51,.035,.034),lamp,LIGHT)
-    for dx in [-1,-.333,.333,1]:
-        box((x+dx,1.81,1.395),(.083,.138,2.07),dark)
-        box((x+dx,1.885,1.395),(.031,.01,2.00),honey)
-    for z in [.38,2.39]:
-        box((x,1.82,z),(2.19,.25,.135),honey)
-    slab(x,1.94,.449,2.21,.34,.116)
-    box((sign*5.57,.96,.535),(.26,2.12,2.25),navy,METAL)
-    for j in range(3):
-        box((sign*5.428,.96,.52+.175*j),(.038,2.13,.09),red if j!=1 else white,METAL)
-    for j in range(5):
-        box((sign*5.69,-2.61+j*.49,2.06),(.15,.475,2.65),varied(honey))
-    # Außen am Portal gepolsterte Pfosten.
-    for dx in [5.60,8.06]:
-        box((sign*dx,1.756,.18),(.43,.45,2.43),navy,METAL)
-        for z,c in [(-.59,red),(-.39,white),(1.24,red)]:
-            box((sign*dx,1.756,z),(.442,.462,.137),c,METAL)
-        slab(sign*dx,1.78,1.396,.456,.49,.09)
-group('03  |  Rückwand und Licht')
-for j in range(15):
-    box((0,-4.48,1.54+j*.148),(11.07,.23,.144),varied(timber))
-for j in range(-4,5):
-    x=1.3*j
-    box((x,-4.282,2.77),(.118,.18,2.08),dark)
-for x in [-4.9,-2.6,0,2.6,4.9]:
-    box((x,-1.39,3.197),(.133,5.21,.076),iron,METAL)
-    box((x,-1.39,3.149),(.086,5.11,.031),lamp,LIGHT)
-    box((x,-4.315,3.438),(.85,.08,.063),lamp,LIGHT)
+# Blick von der Piste. Die horizontale Bildkoordinate u läuft entgegen X.
+snow, pearl, stone, grey, alloy, charcoal, black, lamp, cloth, edge, wood = map(
+    rgb, (0xfcfcff, 0xeff1f4, 0xced3db, 0x959eaa, 0x696e77, 0x24262e,
+          0x10141b, 0xfff8ea, 0xb41120, 0x761321, 0x96674b))
 
-group('04  |  Giebel und Dachstuhl')
-for y in [-4.43,-2.79,-.56,1.72]:
-    box((0,y,3.348),(16.64,.266,.342),timber)
-    for sign in [-1,1]:
-        beam((0,y,5.55),(sign*8.81,y,3.65),.23,.246,honey)
-        beam((0,y,3.49),(sign*3.48,y,4.77),.183,.15,timber)
-    box((0,y,4.43),(.232,.28,2.22),timber)
-for j in range(12):
-    width=min(16.29,(5.62-(3.56+j*.168))*9.26)
-    box((0,1.88,3.56+j*.168),(width,.165,.161),varied(timber))
-for sign in [-1,1]:
-    beam((0,2.039,5.567),(sign*8.69,2.039,3.66),.192,.21,dark)
-    for j in range(13):
-        x=sign*(.39+j*.661)
-        z=5.579-abs(x)*.215
-        box((x,-1.37,z),(.169,8.37,.211),varied(timber))
-        box((x,2.839,z),(.151,.049,.202),honey)
-    beam((0,-1.38,5.748),(sign*8.89,-1.38,3.836),.165,8.41,dark)
-    beam((0,2.843,5.757),(sign*8.89,2.843,3.845),.273,.19,honey)
-    beam((0,2.942,5.798),(sign*8.89,2.942,3.886),.051,.051,dark)
-    # Symmetrische Lüftungsschlitze am First.
-    for j in range(4):
-        x=sign*(.19+j*.236)
-        box((x,1.98,5.126),(.135,.021,.34-j*.067),dark)
 
-group('05  |  Schneedecke und Traufe')
-for sign in [-1,1]:
-    verts=[]
-    faces=[]
-    nx,ny=24,21
-    for i in range(nx+1):
-        for j in range(ny+1):
-            x=8.99*i/nx
-            y=-5.66+8.70*j/ny
-            z=6.207-x*.215+.039*sin(x*3+y*2)+.034*cos(y*1.3)+rng.uniform(-.021,.021)
-            if i==0: z=6.25
-            verts.append((sign*x,y,z))
-            if i and j:
-                k=len(verts)-1
-                face=[k-ny-2,k-1,k,k-ny-1]
-                faces.append(face if sign==1 else face[::-1])
-    for edge in [[i*(ny+1)+ny for i in range(nx+1)],list(range(nx*(ny+1),(nx+1)*(ny+1)))[::-1]]:
-        last=None
-        for k in edge:
-            x,y,z=verts[k]
-            ix=len(verts)
-            verts.extend([(x*1.006,y+.044,z-.104),(x*1.002,y-.035,z-.331+rng.uniform(-.05,.05)),(x*.982,y-.235,z-.429)])
-            if last is not None:
-                for q in [[last,k,ix,ix-3],[ix-3,ix,ix+1,ix-2],[ix-2,ix+1,ix+2,ix-1]]:
-                    faces.append(q if sign==1 else q[::-1])
-            last=k
-    h.part.shape(verts,faces,h.SNOW,h.snow,h.X,True)
-    pole((sign*8.827,-5.62,3.618),(sign*8.827,2.85,3.618),.121,iron,METAL)
-    for i in range(17):
-        x=sign*rng.uniform(3.2,8.86)
-        z=5.706-abs(x)*.215
-        r=rng.uniform(.016,.05)
-        verts=[(x+r*cos(a*tau/6),2.884+r*sin(a*tau/6),z) for a in range(6)]
-        verts.append((x,2.894,z-rng.uniform(.13,.542)))
-        h.part.shape(verts,[(j,6,(j+1)%6) for j in range(6)],GLASS,rgb(0x9ecaee),h.Z,True)
-group('06  |  Rennportal')
-box((0,2.12,3.341),(16.65,.302,1.32),iron,METAL)
-for z in [2.681,4.001]:
-    box((0,2.163,z),(16.72,.34,.054),zinc,METAL)
-box((0,2.14,2.627),(11.34,.138,.045),lamp,LIGHT)
-for sign in [-1,1]:
-    x=sign*6.86
-    box((x,1.99,-.01),(2.02,.105,.652),red,PAINT)
-    # Rot-weiß-rote Blenden am Portal.
-    for i in range(3):
-        box((sign*(2.87+i*.207),2.31,3.34),(.187,.05,1.257),white if i==1 else red,METAL)
-    for dx in [5.24,7.92]:
-        for z in [2.71,3.979]:
-            pole((dx*sign,2.318,z),(dx*sign,2.38,z),.027,zinc,METAL)
+def strip(u0, u1, z, v0, v1, top, y, depth, color, kind=0):
+    """Trapezförmiges Segment der durchgehenden, schrägen Laibung."""
+    cross = [(u0, z), (v0, top), (v1, top), (u1, z)]
+    vertices = [(-u, d, k) for d in (y-depth, y) for u, k in cross]
+    faces = [(3, 2, 1, 0), (4, 5, 6, 7)]
+    faces += [(i, (i+1) % 4, (i+1) % 4+4, i+4) for i in range(4)]
+    h.part.shape(vertices, [tuple(reversed(f)) for f in faces], kind, color)
 
+
+def room():
+    group('01  |  Einzelstart und rückwärtiger Zugang')
+    # Die Wände enden seitlich außerhalb des freien Starthangs. Unter
+    # den Bindungen und den Stöcken läuft der Schnee ohne Schwelle durch.
+    for side in (-1, 1):
+        box((side*3.99, -3.2, 1.38), (.31, 5.94, 3.64), pearl, 0)
+        box((side*3.81, -3.2, .18), (.108, 5.94, .388), stone, 0)
+        box((side*2.554, -5.57, 1.50), (3.17, .35, 3.38), pearl, 0)
+        box((side*2.49, -5.37, .15), (3.06, .084, .39), stone, 0)
+        box((side*.951, -5.49, 1.07), (.078, .395, 2.162), alloy, METAL)
+        box((side*.957, -6.86, 1.07), (.084, 2.36, 2.2), charcoal, 0)
+        box((side*3.82, -2.9, 2.71), (.1, 5.23, .052), lamp, LIGHT)
+        for j in range(7):
+            box((side*3.83, -.54-.79*j, 1.546), (.035, .018, 2.39), stone, METAL)
+    box((0, -5.56, 2.65), (2.18, .38, 1.07), pearl, 0)
+    box((0, -5.52, 2.126), (1.977, .46, .085), alloy, METAL)
+    box((0, -7.484, .934), (2.101, .26, 2.571), black, 0)
+    box((0, -6.398, 2.119), (1.948, 1.853, .16), charcoal, METAL)
+    box((0, -6.055, 2.029), (1.287, .056, .021), lamp, LIGHT)
+    for j in range(25):
+        box((-.876+j*.073, -7.31, 1.035), (.053, .067, 2.11),
+            varied(wood, .30, .49))
+    group('02  |  Decke und Lichtbänder')
+    box((0, -3.34, 3.29), (8.47, 6.18, .30), pearl, 0)
+    for j in range(6):
+        box((0, -.79-j*.965, 3.108), (7.717, .957, .075), varied(pearl,.91,1.), 0)
+    for x in (-2.28, 2.28):
+        box((x, -2.71, 3.051), (.18, 5.17, .067), alloy, METAL)
+        box((x, -2.71, 3.012), (.133, 5.11, .018), lamp, LIGHT)
+    box((0, .057, 3.04), (6.11, .133, .038), lamp, LIGHT)
+
+
+def portal():
+    group('03  |  Rote Rennbespannung')
+    # Freistehende Blende. Die hintere Verstrebung bleibt an den
+    # Seiten sichtbar. Die Startöffnung ist zum Tal leicht ausgeweitet.
+    for side in (-1, 1):
+        for x in (4.11, 5.844, 7.588):
+            for y in (-.26, -.55):
+                pole((side*x, y, -.68), (side*x, y, 4.77), .035, alloy, METAL)
+            for i in range(8):
+                beam((side*x, -.51, i*.588), (side*x, -.26, (i+1)*.588), .029, .028, alloy, METAL)
+            beam((side*x, -.54, 4.13), (side*x, -3.1, -.15), .058, .06, alloy, METAL)
+        box((side*5.859, -.102, 2.069), (3.66, .072, 5.526), cloth, 0)
+        box((side*7.673, -.137, 2.068), (.056, .15, 5.55), edge, METAL)
+    box((0, -.10, 3.917), (8.08, .08, 1.833), cloth, 0)
+    box((0, -.154, 4.818), (15.42, .20, .068), edge, METAL)
+    box((0, -3.45, 3.55), (8.53, 6.19, .23), charcoal, METAL)
+    slab(0, -3.45, 3.666, 8.53, 5.956, .154)
+    for i in range(14):
+        slab(-7.15+i*1.1, -.136, 4.853, 1.11, .253, .04+.04*sin(.8*i)**2)
+    group('04  |  Weiße, gerundete Portalverkleidung')
+    # Eine weiche Ecke links oben und rechts unten wie beim Rennaufbau.
+    def bounds(z):
+        lift = max(0., z-2.27)/.74
+        foot = max(0., .80-z)/.8
+        return (-3.82+.42*z+.45*lift**3, 2.54+.42*z-.49*foot**3)
+    steps = [-.67,0.] + [i*.08 for i in range(1,11)] + [2.27+i*.074 for i in range(11)]
+    for z,b in zip(steps,steps[1:]):
+        l,r = bounds(max(0,z))
+        ll,rr = bounds(b)
+        strip(-4.085,l,z,-4.085,ll,b,-.057,.068,cloth)
+        strip(r,4.085,z,rr,4.085,b,-.057,.068,cloth)
+        # Breitere rechte Wange nimmt die Veranstaltungsmarke auf.
+        strip(l-.412,l,z,ll-.412,ll,b,.32,.412,snow)
+        strip(r,r+1.50,z,rr,rr+1.50,b,.32,.412,snow)
+        strip(l-.014,l+.035,z,ll-.014,ll+.035,b,.281,.444,pearl)
+        strip(r-.035,r+.014,z,rr-.035,rr+.014,b,.281,.444,pearl)
+    l,r = bounds(3.01)
+    strip(l-.412,r+1.50,3.01,l-.29,r+1.61,3.315,.32,.45,snow)
+    # Obere Ausrundung außen bis zum waagerechten Sturz.
+    for i in range(10):
+        z,b=2.27+i*.074,2.27+(i+1)*.074
+        a,c=bounds(z)[0],bounds(b)[0]
+        strip(-4.085+.42*z,a-.407,z,-4.085+.42*b,c-.407,b,.318,.398,snow)
+    strip(-4.085+.42*3.01,l-.405,3.01,-2.36,l-.281,3.315,.318,.398,snow)
+    for i in range(13):
+        slab(2.03-.582*i,.097,3.318,.601,.445,.024+.067*sin(1.7*i)**4)
+
+
+room()
+portal()
 h.make_objects()
-cam=h.scene.camera
-cam.location=(3.,20.,2.34)
-cam.rotation_euler=(Vector((0,.4,2.18))-cam.location).to_track_quat('-Z','Y').to_euler()
-cam.data.lens=33
-bpy.data.objects['Schneefeld'].rotation_euler.x=-.428
-h.scene.render.filepath='//Starthaus.png'
-bpy.ops.wm.save_as_mainfile(filepath=str(ART/'Starthaus.blend'),compress=True)
-write(h.model,h.DATA/'starthaus.bin')
+cam = h.scene.camera
+cam.location = (1.44, 13.41, 1.03)
+cam.rotation_euler = (Vector((.12, .4, 1.88))-cam.location).to_track_quat('-Z', 'Y').to_euler()
+cam.data.lens = 35
+h.scene.render.threads = 1
+h.scene.render.filepath = '//Starthaus.png'
+bpy.ops.wm.save_as_mainfile(filepath=str(ART/'Starthaus.blend'), compress=True)
+write(h.model, h.DATA/'starthaus.bin')

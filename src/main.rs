@@ -7,7 +7,6 @@ mod adelboden;
 mod audience;
 mod audio;
 mod beaver;
-mod biathlon;
 mod bots;
 mod campiglio;
 mod cortina;
@@ -20,20 +19,20 @@ mod game;
 mod ganslern;
 mod geometry;
 mod gpu;
-mod hochfilzen;
-mod jump;
 mod kandahar;
 mod kit;
+mod kitzbuehel;
 mod kvitfjell;
-mod lan;
 mod levi;
 mod look;
 mod nationale;
+mod profile;
 mod race;
 mod records;
 mod rodel;
 mod saslong;
 mod schladming;
+mod session;
 #[cfg(test)]
 mod ski_gate_tests;
 mod slalom;
@@ -70,6 +69,7 @@ struct Play {
     game: Game,
     keys: HashSet<KeyCode>,
     press_buffer: f32,
+    ease_buffer: f32,
     last: Instant,
     smoke: bool,
     frames: usize,
@@ -120,20 +120,10 @@ impl ApplicationHandler for App {
         ))
         .expect("Grafikstart");
         let mut game = Game::new(!self.smoke);
-        if !self.smoke {
-            if let Some(hill) = jump::active() {
-                game.key(KeyCode::Digit5, None);
-                if hill == jump::Hill::Kulm {
-                    game.key(KeyCode::ArrowRight, None);
-                }
-            }
-        }
-        if !self.smoke
-            && std::env::args().any(|arg| matches!(arg.as_str(), "--biathlon" | "--hochfilzen"))
-        {
-            game.key(KeyCode::Digit4, None);
-        }
         game.reduced = gpu.reduced();
+        if !self.smoke && std::env::args().any(|arg| arg == "--helmkamera") {
+            game.select_helmet();
+        }
         if !self.smoke && std::env::args().any(|arg| arg == "--outfit") {
             game.key(KeyCode::KeyF, None);
         }
@@ -160,6 +150,7 @@ impl ApplicationHandler for App {
             game,
             keys: HashSet::new(),
             press_buffer: 0.,
+            ease_buffer: 0.,
             last: Instant::now(),
             smoke: self.smoke,
             frames: 0,
@@ -176,18 +167,22 @@ impl ApplicationHandler for App {
             WindowEvent::Focused(false) if !p.smoke => {
                 p.keys.clear();
                 p.press_buffer = 0.;
+                p.ease_buffer = 0.;
                 p.game.focus_lost();
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
                         p.keys.insert(k);
-                        // Kurze Tastendrücke auch zwischen zwei UDP-Paketen mitnehmen.
+                        // Kurze Tastendrücke auch zwischen zwei Simulationsschritten mitnehmen.
                         if !course::slalom()
                             && !event.repeat
                             && matches!(k, KeyCode::ShiftLeft | KeyCode::ShiftRight)
                         {
                             p.press_buffer = 0.07;
+                        }
+                        if !event.repeat && k == KeyCode::KeyE {
+                            p.ease_buffer = 0.07;
                         }
                         if !event.repeat || k == KeyCode::Backspace {
                             if k == KeyCode::F11 {
@@ -239,9 +234,13 @@ impl ApplicationHandler for App {
                         - (down(KeyA) || down(ArrowLeft)) as u8 as f32,
                     tuck: down(KeyW) || down(ArrowUp),
                     brake: down(KeyS) || down(ArrowDown),
+                    // Ein Impuls pro Tastendruck. Auch über eine Landung
+                    // hinweg darf gehaltenes E die Knie nicht erneut anziehen.
+                    ease: p.ease_buffer > 0.,
                     press: p.press_buffer > 0. || down(ShiftLeft) || down(ShiftRight),
                 };
                 p.press_buffer = (p.press_buffer - dt).max(0.);
+                p.ease_buffer = (p.ease_buffer - dt).max(0.);
                 if p.smoke {
                     match p.frames {
                         0 => p.game.key(KeyT, None),
@@ -465,7 +464,7 @@ fn captures(low: bool) {
     full.preview_start(&mut c, |v, c, name| {
         gpu.capture(&format!("captures/{name}.png"), &v.scene, &v.mesh, c, v.s);
     });
-    game.preview_lan(&mut c, |v, c, name| {
+    game.preview_ai(&mut c, |v, c, name| {
         gpu.capture(&format!("captures/{name}.png"), &v.scene, &v.mesh, c, v.s);
     });
 }
@@ -627,9 +626,9 @@ fn downhill_pictures(low: bool) {
         );
     });
     let mut race = Game::new(false);
-    race.preview_lan(&mut c, |v, c, name| {
+    race.preview_ai(&mut c, |v, c, name| {
         gpu.capture(
-            &format!("captures/LAN{prefix}{name}.png"),
+            &format!("captures/KI{prefix}{name}.png"),
             &v.scene,
             &v.mesh,
             c,
@@ -724,9 +723,9 @@ fn weather_pictures(low: bool) {
                 race.key(KeyCode::ArrowRight, None);
             }
             race.key(KeyCode::Enter, None);
-            let mut lobby = Canvas::new(1440, 810);
-            race.preview_lan(&mut lobby, |v, c, tag| {
-                if matches!(tag, "Lobby" | "Ziel" | "Starthaus") {
+            let mut prepare_grid = Canvas::new(1440, 810);
+            race.preview_ai(&mut prepare_grid, |v, c, tag| {
+                if matches!(tag, "Vorbereitung" | "Ziel" | "Starthaus") {
                     gpu.capture(
                         &format!("captures/Wetter{i}{tag}.png"),
                         &v.scene,
@@ -749,29 +748,11 @@ fn weather_pictures(low: bool) {
 }
 fn main() {
     let has = |s: &str| std::env::args().any(|a| a == s);
+    if has("--lichtmodell") {
+        geometry::daylight::export().expect("Lichtmodell");
+        return;
+    }
     let low = has("--sparmodus");
-    if has("--sprung-bilder") {
-        jump::pictures(low);
-        return;
-    }
-    if has("--bergisel") || has("--springen") || has("--kulm") {
-        jump::activate(Some(if has("--kulm") {
-            jump::Hill::Kulm
-        } else {
-            jump::Hill::Bergisel
-        }));
-    }
-    if has("--biathlon-bilder") {
-        biathlon::pictures(low);
-        return;
-    }
-    if has("--biathlon") || has("--hochfilzen") {
-        if has("--benchmark") {
-            biathlon::benchmark(low);
-            return;
-        }
-        biathlon::activate(true);
-    }
     if let Some(track) = course::SLALOMS.into_iter().find(|&t| {
         (t == course::Track::Schladming && (has("--slalom") || has("--schladming-bilder")))
             || has(&format!(
@@ -942,7 +923,7 @@ fn main() {
         g.draw(&mut c);
         shot(&g.view, &c, "Ziel");
         Game::new(false).preview_start(&mut c, &mut shot);
-        Game::new(false).preview_lan(&mut c, &mut shot);
+        Game::new(false).preview_ai(&mut c, &mut shot);
         return;
     }
     if has("--wengen") {
@@ -1079,8 +1060,7 @@ fn main() {
     if !app.smoke {
         std::panic::set_hook(Box::new(|err| {
             let detail = err.to_string();
-            if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-                let path = std::path::PathBuf::from(dir).join("Gipfelsturm");
+            if let Some(path) = profile::data_dir() {
                 let _ = std::fs::create_dir_all(&path);
                 let _ = std::fs::write(path.join("Fehler.txt"), &detail);
             }

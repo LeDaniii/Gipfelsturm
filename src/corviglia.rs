@@ -61,6 +61,9 @@ pub fn valley(m: &mut Mesh) {
         let w = (data.next().unwrap() as f32).sqrt().clamp(5., 34.);
         let h = (w * 0.68 + ((i * 71) % 8) as f32).clamp(5., 24.);
         let at = vec3(x, y + h, z);
+        if crate::geometry::downhill::in_runout(at, w * 0.8) {
+            continue;
+        }
         let tint = [0xa08c7e, 0xc0ad99, 0xe3d5bc, 0xcdd4da, 0xb6b8bf][i % 5];
         m.block(
             at - Vec3::Y * (0.5 * h + 4.),

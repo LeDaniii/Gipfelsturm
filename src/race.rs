@@ -1,13 +1,17 @@
 //! Die Simulation läuft für jede Fahrt mit derselben Schrittweite.
 //! s und x sind Längs- und Querkoordinate der Piste, alle Maße in SI.
 
+pub(crate) mod piste;
+pub(crate) mod streif;
+pub(crate) mod surface;
+
 pub const STEP: f32 = 1.0 / 120.0;
 pub use crate::course::{
     corviglia, gates, kandahar, length, lips, nationale, saslong, splits, stelvio, wengen,
 };
 use crate::sport::ski;
 pub use crate::streif::frame;
-const GRAVITY: f32 = 9.81;
+pub(crate) const GRAVITY: f32 = 9.81;
 const PENALTY: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug)]
@@ -350,6 +354,11 @@ pub const KANDAHAR_GATES: &[Gate] = &[
     gate(3299., 0.0, 6.00),
 ];
 pub fn section(s: f32) -> &'static str {
+    if crate::course::active() == crate::course::Track::Schladming {
+        if let Some(name) = crate::slalom::combination(s) {
+            return name;
+        }
+    }
     let sections = crate::course::info().sections;
     sections[sections.partition_point(|p| p.0 <= s).saturating_sub(1)].1
 }
@@ -415,7 +424,14 @@ pub fn base_ice(s: f32) -> f32 {
     if wengen() {
         return (0.72 * zone(s, 1730., 1880., 28.)).max(zone(s, 4060., 4230., 44.));
     }
-    zone(s, 494., 614., 32.).max(0.82 * zone(s, 2635., 2765., 38.))
+    // Neben den langen Eisplatten auf Steilhang und Traverse gibt es kurze
+    // blank gefahrene Stellen. Belag, Seitenführung und Klang teilen die Werte.
+    zone(s, 494., 614., 32.)
+        .max(0.64 * zone(s, 744., 762., 9.))
+        .max(0.47 * zone(s, 1341., 1362., 11.))
+        .max(0.58 * zone(s, 2078., 2095., 10.))
+        .max(0.82 * zone(s, 2635., 2765., 38.))
+        .max(0.52 * zone(s, 2916., 2936., 12.))
 }
 pub fn half_width(s: f32) -> f32 {
     if let Some(t) = crate::tour::active() {
@@ -476,12 +492,15 @@ pub fn half_width(s: f32) -> f32 {
             + 2.2 * blend(4350., 4450., s);
     }
     11.6 + 1.6 * zone(s, -50., 85., 60.)
+        - 1.9 * zone(s, 135., 235., 44.)
         - 1.6 * zone(s, 336., 647., 53.)
         - 4.3 * zone(s, 725., 839., 48.)
         - 1.6 * zone(s, 1720., 2020., 60.)
         - 2.0 * zone(s, 2290., 2610., 52.)
         - 2.2 * zone(s, 2660., 2750., 44.)
+        - 0.90 * zone(s, 2694., 2748., 48.)
         + 2.6 * blend(2830., 3070., s)
+        - 3.85 * zone(s, 2990., 3055., 72.)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -490,6 +509,7 @@ pub struct Input {
     pub tuck: bool,
     pub brake: bool,
     pub press: bool,
+    pub ease: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -510,12 +530,15 @@ pub struct Rider {
     pub time: f32,
     pub penalty: f32,
     pub impact: f32,
-    // Abfahrt: Zeit seit dem Drücken der Kante. Slalom: Stärke des Anschiebens.
+    pub(crate) landing: streif::Landing,
+    pub(crate) rebound: crate::slalom::Rebound,
+    pub(crate) contact: piste::Contact,
+    // Abfahrt: Phase des Kantendrückens in Sekunden. Slalom: Stärke des Anschiebens.
     pub shift: f32,
     pub next_gate: usize,
     pub missed: u32,
     // Nur die laufende Simulation braucht die Durchtritte am aktuellen Tor.
-    // Im LAN wertet der Host, beim Geist stehen die Torfehler bereits fest.
+    // Beim Geist stehen die Torfehler bereits fest.
     pub(crate) tips_inside: [Option<bool>; 2],
 }
 
@@ -529,13 +552,21 @@ pub struct SkiGateContact {
     pub height: f32,
 }
 
-// Doppelstockschub und zwei kurze Nachschübe aus der Startbox.
-// Die gleichen Zeitfenster treiben Arme, Geräusch und Beschleunigung an.
+// Einsatz, Dauer und Spitzenbeschleunigung der drei Schübe. Beim ersten
+// liegt die Kraft schon vor dem höchsten Punkt an. Der Fahrer trägt den
+// Schwung dann über die Kante bis zum Aufsetzen beider Ski.
 pub const SKI_PUSHES: [(f32, f32, f32); 3] =
-    [(0., 0.43, 6.6), (0.80, 0.22, 3.8), (1.46, 0.16, 2.7)];
+    [(0., 0.18, 36.), (0.80, 0.22, 3.8), (1.46, 0.16, 2.7)];
+pub const SKI_TOUCHDOWN: f32 = 0.43;
 fn launch_force(r: &Rider) -> f32 {
-    if r.time >= 1.62 || !ski() {
+    if r.time >= 1.62 {
         return 0.;
+    }
+    if !ski() {
+        // Auf der ebenen Startfläche gibt der Abzug an beiden Griffen
+        // der Rodel den ersten Schwung.
+        let t = (r.time / 0.46).clamp(0., 1.);
+        return 15.0 * (std::f32::consts::PI * t).sin().max(0.) * (1. - r.brake);
     }
     SKI_PUSHES
         .iter()
@@ -570,7 +601,7 @@ pub(crate) struct SkiStance {
 
 impl SkiStance {
     pub fn new(r: &Rider) -> Self {
-        let jump = (r.air * 1.65).clamp(0., 1.);
+        let jump = (r.air * 1.65).clamp(0., 1.).min(r.flight_weight());
         let brake = r.brake.clamp(0., 1.);
         let tuck = if crate::course::slalom() {
             0.
@@ -588,6 +619,9 @@ impl SkiStance {
         }
     }
 }
+
+// Halbe Schibreite und Stangenfuß, für Kontakt und Torwertung in Metern.
+const SKI_POLE_CONTACT: f32 = 0.076;
 
 /// Gemeinsamer Kontakt für Fahrphysik und bewegliche Torstangen.
 /// side bezeichnet die linke (-1) oder rechte (+1) Stange.
@@ -616,7 +650,12 @@ pub fn ski_gate_contact(r: &Rider, gate: &Gate, side: f32) -> SkiGateContact {
         0.57 * lean
     };
     let height = if slalom {
-        r.air + 1.27 - 0.53 * turn.lean.powi(2) - 0.25 * r.tuck * (1. - turn.lean.abs())
+        let p = crate::slalom::pressure(r);
+        r.air + 1.27
+            - 0.53 * turn.lean.powi(2)
+            - 0.25 * r.tuck * (1. - turn.lean.abs())
+            - 0.10 * p.compression.max(0.)
+            - 0.025 * p.setback
     } else {
         r.air + 1.12 - 0.32 * tuck - 0.16 * lean.abs()
     };
@@ -626,15 +665,15 @@ pub fn ski_gate_contact(r: &Rider, gate: &Gate, side: f32) -> SkiGateContact {
         .clamp(0., 1.)
         .max(glove)
         * (1. - blend(2.12, 2.28, height));
-    // Die halbe Schibreite und der Stangenfuß ergeben zusammen rund 7,6 cm.
-    let distance = if r.tips_inside == [Some(true); 2] {
+    let distance = if r.tips_inside == [Some(true); 2] && !crate::slalom::closed(gate) {
         // Nach der gültigen Einfahrt drückt die Stange von außen gegen den Schi.
         // Auch beim Querstellen kann sie nicht mehr zwischen die Schi gelangen.
         (side * (pole - x) - half_width).max(0.)
     } else {
         ((pole - x).abs() - half_width).abs()
     };
-    let lower = (1. - blend(0.055, 0.076, distance)) * (1. - blend(2.08, 2.24, r.air + 0.22));
+    let lower =
+        (1. - blend(0.055, SKI_POLE_CONTACT, distance)) * (1. - blend(2.08, 2.24, r.air + 0.22));
     SkiGateContact {
         strength: upper.max(lower),
         lower,
@@ -644,12 +683,62 @@ pub fn ski_gate_contact(r: &Rider, gate: &Gate, side: f32) -> SkiGateContact {
 }
 
 impl Rider {
+    /// Last relativ zur ruhigen Geradeausfahrt auf demselben Gefälle.
+    /// Die Änderung des Neigungswinkels pro Meter liefert die Krümmung
+    /// des Längsprofils. Darauf wirkt v², auch abseits markierter Sprünge.
+    pub fn streif_load(&self) -> f32 {
+        if self.air > 0. {
+            return 0.;
+        }
+        if crate::course::active() != crate::course::Track::Streif && !streif::active_ski() {
+            return 1.;
+        }
+        // Im Haus nur die Auflagefläche messen. Erst beim Ausfahren
+        // das längere Mittelungsfenster der Abfahrt einblenden.
+        let radius = if self.s < 4. && ski() {
+            let edge = crate::start::SKI_EDGE;
+            edge + (2. - edge) * blend(0., 4., self.s)
+        } else {
+            1. + blend(1.5, 4., self.s)
+        };
+        let before = frame(self.s - radius).grade.atan();
+        let after = frame(self.s + radius).grade.atan();
+        let normal = 1. + self.speed.powi(2) * (after - before) / (2. * radius * GRAVITY);
+        (normal.max(0.) + 1.7 * self.impact).min(3.5)
+    }
+
     pub fn racing_yaw(&self) -> f32 {
         let yaw = -(self.vx / self.speed.max(5.)).atan().clamp(-0.88, 0.88);
-        if ski() {
-            yaw - 0.12 * self.lean - self.brake * (0.62 + 1.55 * self.lean).clamp(-0.88, 0.88)
+        if streif::active_ski() {
+            let slip = self.ski_feedback().skid;
+            // Beim reinen Bremsschwung nach rechts querstellen. Beim gemeinsamen
+            // Druck auf S und A/D übernimmt von Anfang an die gewählte Seite.
+            let brake = self.brake * (1. - blend(0., 0.46, self.lean.abs() / self.brake.max(0.01)));
+            yaw - 0.102 * self.lean - 0.695 * slip - 0.57 * brake
+        } else if ski() {
+            let drift =
+                yaw - 0.12 * self.lean - self.brake * (0.62 + 1.55 * self.lean).clamp(-0.88, 0.88);
+            if crate::course::slalom() {
+                // In kurzen Radien lässt leichtes Anbremsen die Spitzen auf
+                // der gewählten Seite. Erst beim Querstellen drehen sie aus.
+                let carve = yaw - (0.10 + 0.40 * self.brake) * self.lean;
+                carve + (drift - carve) * blend(0.38, 0.90, self.brake * self.lean.abs())
+            } else {
+                drift
+            }
         } else {
             yaw
+        }
+    }
+
+    // Die Schi vor dem Kontakt parallel zur Landefläche stellen.
+    // Der Übergang beginnt bei hoher Sinkgeschwindigkeit früher.
+    // Die ballistische Flugbahn und der Kontaktzeitpunkt bleiben gleich.
+    fn flight_weight(&self) -> f32 {
+        if self.vy < 0. && streif::active_ski() {
+            blend(0., (-0.155 * self.vy).max(0.35), self.air)
+        } else {
+            1.
         }
     }
 
@@ -657,7 +746,7 @@ impl Rider {
         use glam::{Mat3, Quat, Vec3};
         let f = frame(self.s);
         let pos = f.at(self.x) + Vec3::Y * (0.003 + self.air);
-        let pitch = (f.grade + self.vy / self.speed.max(5.)).atan();
+        let pitch = (f.grade + self.flight_weight() * self.vy / self.speed.max(5.)).atan();
         let roll = (f.bank * pitch.cos()).atan();
         let rot = Mat3::from_quat(
             Quat::from_rotation_y(-f.angle)
@@ -721,6 +810,7 @@ impl Rider {
         self.air = 0.;
         self.speed = (self.speed * 0.68).clamp(7., 23.);
         self.impact = 1.;
+        self.landing = Default::default();
         self.shift = 0.;
     }
     fn slide_out(&mut self) {
@@ -774,6 +864,45 @@ impl Rider {
         self.time + self.penalty
     }
 
+    // Der Hinweis im HUD und die Physik benutzen denselben Vorlauf.
+    pub(crate) fn press_window(&self, lip: f32) -> f32 {
+        if ski()
+            && crate::course::active() == crate::course::Track::Streif
+            && lip == lips()[1]
+            && self.s >= 1560.
+        {
+            1.20
+        } else {
+            0.53
+        }
+    }
+
+    fn advance_press(&mut self, pressed: bool) {
+        let mut next = (self.shift + STEP).min(1.05);
+        if ski()
+            && crate::course::active() == crate::course::Track::Streif
+            && (1560. ..=1610.).contains(&self.s)
+        {
+            let lip = lips()[1];
+            let remaining = lip - self.s;
+            if remaining <= self.speed * self.press_window(lip) {
+                // Ein früher Tipp bleibt im gebeugten Zustand vorgemerkt.
+                // Ein bereits abgelaufener Tastendruck wird nie neu ausgelöst.
+                if self.shift <= 0.12 && remaining > self.speed * 0.10 {
+                    next = next.min(0.12);
+                } else if self.shift < 0.12 {
+                    // Kurz vor der Kante schneller in die Knie gehen.
+                    next = (next + STEP).min(0.12);
+                }
+                // Nach einem zu frühen Tipp kann sofort neu gedrückt werden.
+                if !pressed && next >= 0.61 {
+                    next = 0.;
+                }
+            }
+        }
+        self.shift = if next >= 1.05 && !pressed { 0. } else { next };
+    }
+
     // Eine kurze Bewegung pro Tastendruck mit Zeit zum erneuten Aufrichten.
     pub fn flex(&self) -> f32 {
         if crate::course::slalom() {
@@ -806,7 +935,14 @@ impl Rider {
         };
         let steering_input = input.steer.clamp(-1., 1.) * blend(0.7, 2.85, s);
         self.lean += (steering_input - self.lean) * edging * STEP;
-        self.brake += (input.brake as u8 as f32 - self.brake) * 10. * STEP;
+        // Beim Lösen der Bremse richtet sich ein quer rutschender Schi
+        // auf griffigem Schnee früher aus als auf Eis.
+        let recover = if streif::active_ski() && !input.brake && self.brake > 0.01 {
+            10. - (2.1 + 2.3 * ice(s)) * blend(0.12, 0.65, self.lean.abs())
+        } else {
+            10.
+        };
+        self.brake += (input.brake as u8 as f32 - self.brake) * recover * STEP;
         let mut push = 0.;
         let mut tuck = (input.tuck && !input.brake) as u8 as f32;
         if slalom {
@@ -828,10 +964,7 @@ impl Rider {
                 tuck *= 1. - stride.weight;
             }
         } else if self.shift > 0. || input.press {
-            self.shift = (self.shift + STEP).min(1.05);
-            if self.shift >= 1.05 && !input.press {
-                self.shift = 0.;
-            }
+            self.advance_press(input.press);
         }
         self.tuck += (tuck - self.tuck) * 5. * STEP;
         let f = frame(s);
@@ -862,10 +995,17 @@ impl Rider {
             0.
         };
         // Im Stehen größere Stirnfläche, in der Abfahrtshocke eng anliegende Arme.
+        // Auf dem flachen Planai-Rücken laufen die Schi länger frei.
+        // Der geringere Widerstand bleibt an die präparierte Spur gebunden.
+        let glide_flat = if crate::course::active() == crate::course::Track::Schladming && ski() {
+            zone(s, 136., 211., 26.) * (1. - blend(2.4, 5.6, x.abs())) * (1. - 0.65 * self.brake)
+        } else {
+            0.
+        };
         let drag = if slalom {
             // Kurze Radien bauen auch in der Falllinie Tempo ab. In der
             // Angriffshaltung wird der Bogen länger und der Luftwiderstand kleiner.
-            (0.0168 - 0.0065 * self.tuck) * v * v
+            (0.0168 - 0.0065 * self.tuck) * (1. - 0.51 * glide_flat) * v * v
         } else if ski() {
             (0.00364 - (0.00244 + glide * 0.78) * self.tuck) * v * v
         } else {
@@ -892,15 +1032,33 @@ impl Rider {
                     - 0.000285 * tune.glide() * (1. + 0.48 * surface.fresh));
         // Auf der Kante läuft der Schi im Bogen. Erst oberhalb der
         // Haftgrenze rutscht der Belag quer und baut rasch Tempo ab.
+        let terrain = self.snow_forces(input.ease, previous.lean);
+        let snow = self.ski_feedback();
+        let drift_angle = snow.skid.abs();
+        // Beim Andriften bleibt die volle Schrägstellung erhalten. Nur
+        // der Bremsanteil längs der Fahrbahn sinkt. S allein bremst voll.
+        // Nach dem Loslassen klingt die bisherige Stellung der Schi aus.
+        let longitudinal_brake = if streif::active_ski() && self.brake > 0. {
+            let turn = if input.brake {
+                steering_input.abs()
+            } else {
+                self.lean.abs() / self.brake.max(0.01)
+            };
+            self.brake * (1. - 0.86 * blend(0.12, 0.65, turn))
+        } else {
+            self.brake
+        };
         let skid = if slalom {
-            0.0044 * v * v * self.lean.powi(2)
-                + 0.092 * self.vx.abs()
-                + 0.065 * (self.vx.abs() - 3.8).max(0.).powi(2)
+            (1. - 0.33 * glide_flat)
+                * (0.0044 * v * v * self.lean.powi(2)
+                    + 0.092 * self.vx.abs()
+                    + 0.065 * (self.vx.abs() - 3.8).max(0.).powi(2))
         } else if ski() {
             let drift = slide(s, v, self.tuck, self.brake);
             0.00055 * v * v * self.lean.powi(2)
                 + 0.036 * self.vx.abs()
                 + 0.044 * (self.vx.abs() - 3.).max(0.).powi(2)
+                + drift_angle.powi(2) * (0.57 + 0.0013 * v * v)
                 + drift * (0.62 + 0.0017 * v * v) * self.lean.abs()
         } else if self.next_gate == 0 {
             0.
@@ -916,13 +1074,14 @@ impl Rider {
                 - drag
                 - skid
                 - rolling
+                - terrain.drag
                 - if crate::course::panorama() {
                     0.
                 } else {
                     0.95 * zone(s, 2180., 2335., 30.)
                 }
                 - if ski() {
-                    (11. + 0.10 * v) * self.brake * braking(s)
+                    (11. + 0.10 * v) * longitudinal_brake * braking(s)
                 } else {
                     12.8 * self.brake * braking(s)
                 }
@@ -943,11 +1102,14 @@ impl Rider {
 
         // Querkräfte im mitdrehenden Bezugssystem der Piste. Die niedrige Haltung
         // nimmt den Kufen Seitenführung. Auf dem Eis klingt ein Drift langsamer ab.
+        if !grounded || !slalom || !ski() {
+            self.rebound = Default::default();
+        }
         let side = if grounded {
             let grip = steering(s, self.tuck, self.brake) * (v / 7.).min(1.);
             let slip = slide(s, v, self.tuck, self.brake);
             let damping = (if slalom {
-                5.9 - 0.7 * ice(s) - 0.42 * self.tuck + 0.65 * self.brake
+                crate::slalom::damping(s, self.tuck, self.brake)
             } else if ski() {
                 3.18 - 1.08 * ice(s) - 0.58 * self.tuck + 0.72 * self.brake
             } else {
@@ -959,10 +1121,34 @@ impl Rider {
                     + 0.18 * loose
                     + 0.13 * tune.edge() * surface.frost)
                 + powder;
-            self.lean * grip * (1. - 0.42 * slip)
-                - self.vx * damping
-                - GRAVITY * f.bank
-                - 11. * powder * x.signum()
+            // Im Drift folgt der Schwerpunkt träger als die Schaufeln.
+            // Der zuerst entlastete Außenschi kann nur wenig führen.
+            let outside = if self.lean > 0. {
+                snow.left
+            } else {
+                snow.right
+            };
+            let loss = 0.31 * drift_angle
+                + 0.16 * snow.impact * blend(0.03, 0.05, outside)
+                + 0.18 * snow.compression;
+            let mut ski_force =
+                self.lean * grip * (1. - 0.42 * slip) * (1. - loss) * (1. - terrain.loss)
+                    - self.vx
+                        * damping
+                        * (1. - 0.50 * drift_angle + 0.32 * snow.compression)
+                        * (1. - terrain.damping)
+                    + terrain.side;
+            if slalom && ski() {
+                // In der Mulde biegt der belastete Außenschi stärker durch.
+                // Beim Umkanten löst sich der Griff kurz. Die Lenkung bleibt direkt.
+                let p = crate::slalom::pressure(self);
+                self.release_skis(&previous, p.load);
+                // Bei entlasteter Schaufel driften die Schi weiter über die
+                // alte Linie. Der Fahrer kann jederzeit die Kante wechseln.
+                let back = self.rebound.amount * (1. - 0.78 * self.rebound.reach);
+                ski_force *= 1. + (0.10 * p.compression - 0.27 * back) * (1. - self.brake);
+            }
+            ski_force - GRAVITY * f.bank - 11. * powder * x.signum()
         } else {
             0.
         };
@@ -976,6 +1162,7 @@ impl Rider {
         // Die Kompression am Steilhang erhöht den Anpressdruck auf die Kufen.
         let absorb = if grounded {
             30. * self.flex() * (1. + 0.36 * tune.stability())
+                + 6. * snow.compression
                 + if crate::course::panorama() {
                     0.
                 } else {
@@ -993,7 +1180,21 @@ impl Rider {
             let hard =
                 !grounded && v > 17. && landing > 3.1 && lateral > 3.7 && landing * lateral > 24.;
             self.impact = self.impact.max((landing * 0.12).min(1.));
-            if landing > 0. && !hard {
+            if !grounded
+                && (crate::course::active() == crate::course::Track::Streif || streif::active_ski())
+            {
+                self.impact = self.impact.max(0.44 * blend(1.3, 6.5, -self.vy));
+            }
+            self.air = 0.;
+            self.vy = 0.;
+            if streif::active_ski() {
+                self.follow_landing(&previous);
+                if !grounded {
+                    self.absorb_touchdown(landing);
+                }
+            } else if hard {
+                self.tumble(self.vx + self.lean);
+            } else if landing > 0. {
                 let loss = landing * (0.14 + 0.26 * self.lean.abs() + 0.11 * self.tuck)
                     + if saslong()
                         || stelvio()
@@ -1008,11 +1209,8 @@ impl Rider {
                     };
                 self.speed = (self.speed - loss).max(self.speed.min(5.));
             }
-            self.air = 0.;
-            self.vy = 0.;
-            if hard {
-                self.tumble(self.vx + self.lean);
-            }
+        } else {
+            self.landing = Default::default();
         }
         let edge = (half_width(self.s) - 0.45).min(crate::start::clearance(self.s));
         if self.x.abs() > edge {
@@ -1069,7 +1267,34 @@ impl Rider {
             tuck: lerp(previous.tuck, self.tuck),
             brake: lerp(previous.brake, self.brake),
             shift: lerp(previous.shift, self.shift),
+            rebound: self.rebound.interpolate(previous.rebound, t),
             ..*self
+        }
+    }
+
+    // In einer Haarnadel kreuzen beide Schaufeln die Verbindungslinie
+    // der Stangen seitlich. Die erste Durchfahrt pro Schi zählt.
+    fn check_closed_tips(&mut self, previous: &Rider, gate: &Gate) {
+        let side = gate.x.signum();
+        let top = crate::slalom::post(gate, side);
+        let a = frame(top.s).at(top.x + side * top.half);
+        let b = frame(gate.s).at(gate.x - side * gate.half);
+        let along = (b - a).with_y(0.).normalize();
+        let across = along.cross(glam::Vec3::Y) * side;
+        let before = previous.ski_tips();
+        let after = self.ski_tips();
+        for (i, inside) in self.tips_inside.iter_mut().enumerate() {
+            if inside.is_some() {
+                continue;
+            }
+            let (start, end) = (before[i] - a, after[i] - a);
+            let (x, y) = (start.dot(across), end.dot(across));
+            if x <= 0. && y > 0. {
+                let s = start.lerp(end, -x / (y - x)).dot(along);
+                if s >= -SKI_POLE_CONTACT && s <= (b - a).dot(along) + SKI_POLE_CONTACT {
+                    *inside = Some(true);
+                }
+            }
         }
     }
 
@@ -1079,6 +1304,31 @@ impl Rider {
             return;
         }
         while let Some(gate) = gates().get(self.next_gate) {
+            if crate::slalom::closed(gate) {
+                let side = gate.x.signum();
+                let top = crate::slalom::post(gate, side);
+                if self.s < top.s - 2. {
+                    break;
+                }
+                self.check_closed_tips(previous, gate);
+                // Jedes Gelenk reagiert genau bei der eigenen Durchfahrt.
+                for (pole, sign) in [(top, side), (*gate, -side)] {
+                    if previous.s < pole.s && self.s >= pole.s {
+                        let cross = self.at_fraction(previous, (pole.s - previous.s) / distance);
+                        self.touch_pole(&cross, &pole, sign);
+                    }
+                }
+                if self.s < gate.s {
+                    break;
+                }
+                if self.tips_inside != [Some(true); 2] {
+                    self.missed += 1;
+                    self.penalty += PENALTY;
+                }
+                self.next_gate += 1;
+                self.tips_inside = [None; 2];
+                continue;
+            }
             // Auch die längsten Abfahrtsschi erreichen das Tor erst im Nahbereich.
             if self.s < gate.s - 3. {
                 break;
@@ -1087,15 +1337,23 @@ impl Rider {
             if self.s < gate.s {
                 break;
             }
+            let mut passed = self.tips_inside == [Some(true); 2];
             if previous.s < gate.s {
                 let t = (gate.s - previous.s) / distance;
                 let crossing = self.at_fraction(previous, t);
+                // Beim Andriften auf der Abfahrt schwenken die Spitzen weit aus.
+                // Auch beide Bindungsspuren im Tor zählen. Ein Streifer am
+                // Stangenfuß ist erlaubt, der Kontakt bleibt aber spürbar.
+                if !passed && streif::active_ski() {
+                    let outer = (crossing.x - gate.x).abs() + SkiStance::new(&crossing).half_width;
+                    passed = outer <= gate.half + SKI_POLE_CONTACT;
+                }
                 self.touch_poles(&crossing, gate);
             }
-            let [Some(left), Some(right)] = self.tips_inside else {
-                break;
-            };
-            if !left || !right {
+            if !passed {
+                if self.tips_inside.contains(&None) {
+                    break;
+                }
                 self.missed += 1;
                 self.penalty += PENALTY;
             }
@@ -1111,25 +1369,28 @@ impl Rider {
                 ..*gate
             };
             for side in [-1., 1.] {
-                let contact = ski_gate_contact(crossing, &pole_gate, side);
-                // Der Oberkörper löst nur die Stangenanimation und den Ton aus.
-                if contact.lower <= 0. {
-                    continue;
-                }
-                let severity = contact.lower.powi(2);
-                let pace = (crossing.speed / 30.).clamp(0.2, 1.5);
-                let loss = pace * (0.06 * contact.lower + 1.65 * severity);
-                self.speed = (self.speed - loss).max(self.speed.min(5.));
-                let away = if crossing.tips_inside == [Some(true); 2] {
-                    -side
-                } else {
-                    (crossing.x - (pole_gate.x + side * pole_gate.half)).signum()
-                };
-                self.vx += away * severity * pace * 0.78;
-                self.lean *= 1. - 0.16 * severity;
-                self.impact = self.impact.max(0.06 * contact.lower + 0.42 * severity);
+                self.touch_pole(crossing, &pole_gate, side);
             }
         }
+    }
+    fn touch_pole(&mut self, crossing: &Rider, pole_gate: &Gate, side: f32) {
+        let contact = ski_gate_contact(crossing, pole_gate, side);
+        // Der Oberkörper löst nur die Stangenanimation und den Ton aus.
+        if contact.lower <= 0. {
+            return;
+        }
+        let severity = contact.lower.powi(2);
+        let pace = (crossing.speed / 30.).clamp(0.2, 1.5);
+        let loss = pace * (0.06 * contact.lower + 1.65 * severity);
+        self.speed = (self.speed - loss).max(self.speed.min(5.));
+        let away = if crossing.tips_inside == [Some(true); 2] && !crate::slalom::closed(pole_gate) {
+            -side
+        } else {
+            (crossing.x - (pole_gate.x + side * pole_gate.half)).signum()
+        };
+        self.vx += away * severity * pace * 0.78;
+        self.lean *= 1. - 0.16 * severity;
+        self.impact = self.impact.max(0.06 * contact.lower + 0.42 * severity);
     }
 }
 
@@ -1237,6 +1498,7 @@ pub fn autopilot(r: &Rider) -> Input {
         },
         tuck: !corner && v < cap - 0.6,
         brake: v > cap,
+        ease: r.time_to_ease(),
         press: lips().iter().any(|&at| at > r.s && at - r.s < 0.29 * v),
     }
 }
@@ -1244,6 +1506,118 @@ pub fn autopilot(r: &Rider) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{course::Track, sport::Sport};
+
+    #[test]
+    fn seidlalm_early_tap_stays_loaded_through_the_lip_while_steering_or_drifting() {
+        Track::Streif.during(|| {
+            Sport::Schi.during(|| {
+                let lip = lips()[1];
+                for brake in [false, true] {
+                    let mut r = Rider {
+                        s: lip - 30.,
+                        speed: 25.,
+                        time: 60.,
+                        next_gate: gates().partition_point(|g| g.s < lip - 30.),
+                        ..Rider::default()
+                    };
+                    assert_eq!(r.press_window(lip), 1.20);
+                    for i in 0..240 {
+                        r.step(Input {
+                            press: i == 0,
+                            steer: if i < 24 { 0.5 } else { 0. },
+                            brake: brake && i < 24,
+                            ..Input::default()
+                        });
+                        if i == 23 {
+                            assert!(r.lean > 0.3);
+                            assert_eq!(r.brake > 0.6, brake);
+                        }
+                        if r.s >= lip {
+                            break;
+                        }
+                    }
+                    assert!(r.s >= lip && !r.out());
+                    assert_eq!(r.flex(), 1.);
+                    // Auch nach der Lippe liegt bis zur eigentlichen Wölbung
+                    // noch Druck an, eine in der Luft begonnene Bewegung
+                    // ändert die Flugbahn weiterhin nicht.
+                    for _ in 0..24 {
+                        r.step(Input::default());
+                    }
+                    assert_eq!(r.flex(), 1.);
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn seidlalm_quick_press_and_recovery_only_apply_to_this_ski_jump() {
+        for (course, sport, index, local) in [
+            (Track::Streif, Sport::Schi, 0, false),
+            (Track::Streif, Sport::Schi, 1, true),
+            (Track::Streif, Sport::Schi, 2, false),
+            (Track::Streif, Sport::Schi, 3, false),
+            (Track::Streif, Sport::Rodel, 1, false),
+            (Track::Corviglia, Sport::Schi, 1, false),
+            (Track::Kandahar, Sport::Schi, 1, false),
+        ] {
+            course.during(|| {
+                sport.during(|| {
+                    let lip = lips()[index];
+                    let mut r = Rider {
+                        s: lip - 2.,
+                        speed: 25.,
+                        ..Rider::default()
+                    };
+                    assert_eq!(r.press_window(lip), if local { 1.20 } else { 0.53 });
+                    // Dauerhaftes Halten von weiter oben wird nicht reaktiviert.
+                    r.shift = 1.05;
+                    r.advance_press(true);
+                    assert_eq!(r.flex(), 0.);
+                    r.shift = 0.7;
+                    r.advance_press(false);
+                    assert_eq!(r.shift == 0., local);
+                    r.shift = 0.;
+                    for i in 0..8 {
+                        r.advance_press(i == 0);
+                    }
+                    assert_eq!(r.flex() == 1., local);
+                })
+            });
+        }
+    }
+
+    #[test]
+    fn streif_pressure_follows_the_profile_and_vanishes_in_flight() {
+        crate::course::Track::Streif.during(|| {
+            let mut r = Rider {
+                s: 232.,
+                speed: 33.,
+                ..Rider::default()
+            };
+            let fast = r.streif_load();
+            assert!(fast > 1.8);
+            r.speed *= 0.5;
+            assert!((r.streif_load() - 1. - (fast - 1.) * 0.25).abs() < 0.001);
+            r.s = 160.;
+            r.speed = 30.;
+            assert!(r.streif_load() < 0.2);
+            r.s = 1330.;
+            assert!(r.streif_load() < 0.9);
+            r.s = 1340.;
+            assert!(r.streif_load() > 1.1);
+            r.air = 0.12;
+            assert_eq!(r.streif_load(), 0.);
+            assert!(base_ice(1350.) > 0.4 && base_ice(1380.) == 0.);
+            crate::course::Track::Lauberhorn.during(|| {
+                r.air = 0.;
+                assert_eq!(r.streif_load(), 1.);
+                assert_eq!(base_ice(1350.), 0.);
+            });
+        });
+    }
+
     fn run(x: f32, control: impl Fn(&Rider) -> Input) -> Rider {
         let mut r = Rider::new(x);
         let mut maxv: f32 = 0.;
@@ -1544,6 +1918,8 @@ mod tests {
     fn geometry() {
         for g in gates() {
             assert!(g.x.abs() + g.half < half_width(g.s) - 0.45);
+            let outer = g.x.abs() + g.half + gate_offsets().last().unwrap();
+            assert!(outer + 0.25 < half_width(g.s), "Außenstange bei {} m", g.s);
         }
         assert!(gates().windows(2).all(|a| a[0].s < a[1].s));
     }
@@ -1935,4 +2311,46 @@ mod stelvio_checks {
             }
         });
     }
+}
+
+#[test]
+fn planai_both_tips_must_cross_each_closed_gate_between_its_posts() {
+    crate::course::Track::Schladming.during(|| {
+        crate::sport::Sport::Schi.during(|| {
+            for (i, g) in gates()
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| crate::slalom::closed(g))
+            {
+                let side = g.x.signum();
+                let start = Rider {
+                    s: g.s - 4.1,
+                    x: -side * 0.7,
+                    next_gate: i,
+                    speed: 13.,
+                    time: 24.,
+                    ..Rider::default()
+                };
+                for (end, errors) in [(0.7, 0), (-0.7, 1), (0., 1)] {
+                    let mut skier = Rider {
+                        s: g.s - 2.7,
+                        x: end * side,
+                        ..start
+                    };
+                    skier.check_ski_gate(&start);
+                    let mut after = Rider {
+                        s: g.s + 0.01,
+                        ..skier
+                    };
+                    after.check_ski_gate(&skier);
+                    assert_eq!(
+                        (after.next_gate, after.missed),
+                        (i + 1, errors),
+                        "gate {} endpoint {end}",
+                        i + 1
+                    );
+                }
+            }
+        })
+    });
 }

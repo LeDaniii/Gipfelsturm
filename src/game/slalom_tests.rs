@@ -48,15 +48,19 @@ fn slalom_cup_plays_fourteen_runs_from_the_keyboard() {
                     assert_eq!(game.active_course(), t);
                     enter(&mut game);
                     assert_eq!(course::second_run(), run == 1);
+                    let mut saw_runout = false;
                     for _ in 0..3600 {
                         let input = game.active_setup().during(|| autopilot(&game.r));
                         game.update(0.05, input);
-                        if game.phase == Phase::Results {
+                        saw_runout |= game.view.runout.is_some();
+                        if game.phase == Phase::Results && game.view.runout.is_none() {
                             break;
                         }
                     }
                     assert_eq!(game.phase, Phase::Results);
-                    let cup = game.net.as_ref().unwrap().cup.as_ref().unwrap();
+                    assert_eq!(saw_runout, t == Track::Schladming);
+                    assert!(game.view.runout.is_none());
+                    let cup = game.session.as_ref().unwrap().cup.as_ref().unwrap();
                     assert_eq!(cup.done, i * 2 + run + 1);
                     assert!(cup.slalom);
                     assert!(game.r.finished(), "{t:?} {run} {:?}", game.r);
@@ -131,11 +135,22 @@ fn schladming_time_trial_from_home() {
             }
             assert!(game.r.finished());
             assert!(game.r.missed <= 3, "{} Tore verpasst", game.r.missed);
+            let finish = game.r;
+            let mut canvas = Canvas::new(1440, 810);
+            for _ in 0..3 {
+                game.update(0.125, Input::default());
+                game.draw(&mut canvas);
+                assert!(game.view.s > length() && game.view.scene.eye.is_finite());
+                assert!(game.buttons.is_empty());
+                assert_eq!(game.r, finish);
+            }
+            game.key(Key::Enter, None);
+            assert!(game.page == Page::Results && game.view.runout.is_none());
             let best = game
                 .records
                 .best(&game.name)
                 .expect("finished run records a best time");
-            assert!(best > 0.);
+            assert_eq!(best, finish.result());
             game.key(Key::Escape, None);
             game.act(Act::Sport(Sport::Schi));
             assert_eq!(game.track, Track::Streif);
@@ -148,55 +163,6 @@ fn schladming_time_trial_from_home() {
                 .ghost(25.)
                 .expect("Slalomgeist nach Streckenwechsel");
             assert!((200.0..355.0).contains(&ghost.s));
-        })
-    })
-}
-
-#[test]
-fn schladming_ski_host_delivers_course_to_guest_and_guest_can_leave() {
-    Sport::Rodel.during(|| {
-        Track::Streif.during(|| {
-            let setup = Setup::default();
-            let (mut host, mut peers) = Session::local_grid(2).unwrap();
-            host.configure(Track::Schladming, setup);
-            host.sport = Sport::Schi;
-
-            let mut guest = Game::new(false);
-            guest.net = peers.pop();
-            guest.go(Page::Waiting);
-            for _ in 0..25 {
-                host.update(0.05, Input::default());
-                guest.update(0.05, Input::default());
-            }
-            assert_eq!(guest.active_sport(), Sport::Schi);
-            assert_eq!(guest.net.as_ref().unwrap().course, Track::Schladming);
-            assert_eq!(guest.net.as_ref().unwrap().course.info().gates.len(), 65);
-            assert!(host.start());
-            for _ in 0..100 {
-                host.update(0.05, Input::default());
-                guest.update(0.05, Input::default());
-            }
-            assert!(guest.r.s > 0.);
-            for _ in 0..1800 {
-                host.update(0.05, Input::default());
-                guest.update(0.05, Input::default());
-                if guest.page == Page::Results {
-                    break;
-                }
-            }
-            assert_eq!(host.phase, Phase::Results);
-            assert!(guest.page == Page::Results);
-            for session in [&host, guest.net.as_ref().unwrap()] {
-                assert_eq!(session.players.len(), 2);
-                for player in &session.players {
-                    assert!(player.rider.finished());
-                    assert_eq!(player.rider.next_gate, 65);
-                    assert!(player.rider.missed > 0);
-                }
-            }
-            guest.act(Act::Leave);
-            assert_eq!(guest.active_sport(), Sport::Rodel);
-            assert_eq!(guest.track, Track::Streif);
         })
     })
 }
@@ -254,7 +220,7 @@ fn slalom_race_with_seven_computer_skiers() {
                 }
             }
             assert_eq!(game.phase, Phase::Results);
-            let racers = &game.net.as_ref().unwrap().players;
+            let racers = &game.session.as_ref().unwrap().players;
             assert_eq!(racers.len(), 8);
             for racer in racers {
                 assert!(racer.rider.finished() && racer.rider.next_gate == 65);
@@ -286,6 +252,12 @@ fn slalom_help_toggles_during_countdown_and_run_without_affecting_riding() {
             let unchanged = game.r;
             game.draw(&mut canvas);
             assert_eq!(game.view.scene.slalom_guide.y, gates()[0].s);
+            game.key(Key::KeyC, None);
+            game.key(Key::KeyC, None);
+            assert!(game.helmet());
+            game.draw(&mut canvas);
+            assert_eq!(game.view.scene.slalom_guide.y, gates()[0].s);
+            assert!(game.view.mesh.v.iter().any(|v| v.kind == 46.));
             game.key(Key::KeyH, None);
             assert!(!game.slalom_help);
             game.draw(&mut canvas);

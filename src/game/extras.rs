@@ -68,7 +68,7 @@ pub(super) struct Extras {
 
 impl Game {
     pub(super) fn cpu(&self) -> bool {
-        self.net.as_ref().is_some_and(|n| n.computer.is_some())
+        self.session.is_some()
     }
 
     pub(super) fn extra(&mut self, action: Extra) {
@@ -80,7 +80,7 @@ impl Game {
                 self.extras.kit = setup.tune.kit;
                 self.extras.row = 0;
                 self.extras.angle = if ski() { -1.97 } else { -2.18 };
-                if let Some(n) = &mut self.net {
+                if let Some(n) = &mut self.session {
                     n.prepare(n.selected_tune(), true);
                 }
                 self.go(Page::Workshop);
@@ -114,25 +114,15 @@ impl Game {
                     Ok(n) => {
                         let mut n = n.with_look(self.look);
                         n.configure(self.track, self.setup);
-                        self.addresses = field.label();
-                        self.net = Some(n);
-                        self.phase = Phase::Lobby;
+                        self.session = Some(n);
+                        self.phase = Phase::Ready;
                         self.go(Page::Waiting);
                     }
                     Err(e) => self.error = e,
                 }
             }
-            Championship if self.page == Page::Bots && self.track.is_slalom() => {
-                self.act(Act::Cup(CupAction::Slalom));
-            }
-            Championship if self.page == Page::Bots => {
-                match self
-                    .season
-                    .open(&self.name, self.interactive, Some(self.extras.field))
-                {
-                    Ok(()) => self.go(Page::Cup),
-                    Err(e) => self.error = e,
-                }
+            Championship if matches!(self.page, Page::Home | Page::Bots) => {
+                self.act(Act::Cup(CupAction::Open))
             }
             _ => {}
         }
@@ -152,7 +142,7 @@ impl Game {
                     .save_kit(&self.name, track, self.extras.kit)
                     .is_err();
             }
-            if let Some(n) = &mut self.net {
+            if let Some(n) = &mut self.session {
                 let mut tune = n.selected_tune();
                 if save {
                     tune.kit = self.extras.kit;
@@ -280,9 +270,6 @@ impl Game {
             if ai { 82. } else { 69. },
             WHITE,
         );
-        if !ai {
-            self.cup_timer(c, c.w - 287., 45., 225.);
-        }
         for row in 0..2 {
             let yy = y + if row == 0 {
                 196.
@@ -550,7 +537,7 @@ impl Game {
         self.extra(Extra::Count(7));
         self.key(Key::Enter, None);
         self.draw(c);
-        shot(&self.view, c, "Lobby");
+        shot(&self.view, c, "Vorbereitung");
         self.key(Key::Enter, None);
         for i in 0..110 {
             self.update(
@@ -573,7 +560,7 @@ impl Game {
         shot(&self.view, c, "Cup");
         self.key(Key::Enter, None);
         self.draw(c);
-        shot(&self.view, c, "CupLobby");
+        shot(&self.view, c, "CupVorbereitung");
         self.key(Key::Enter, None);
         assert_eq!(self.phase, Phase::Countdown);
         self.act(Act::Leave);
@@ -603,7 +590,7 @@ mod tests {
     use crate::cup::{Cup, RUNS};
 
     #[test]
-    fn lan_cup_from_before_equipment_update_still_loads() {
+    fn legacy_cup_from_before_equipment_update_still_loads() {
         let mut cup = Cup::draw();
         cup.register("Mira", Look::default()).unwrap();
         let mut old = vec![0, 1];
@@ -714,14 +701,14 @@ mod tests {
                         g.update(0.05, Input::default());
                     }
                     g.key(Key::Space, None);
-                    let d = g.net.as_ref().unwrap().players[1].rider.s;
+                    let d = g.session.as_ref().unwrap().players[1].rider.s;
                     assert!(d > 0.);
                     g.update(0.1, Input::default());
-                    assert_eq!(g.net.as_ref().unwrap().players[1].rider.s, d);
+                    assert_eq!(g.session.as_ref().unwrap().players[1].rider.s, d);
                     g.key(Key::KeyR, None);
                     assert_eq!(g.phase, Phase::Countdown);
                     assert!(g
-                        .net
+                        .session
                         .as_ref()
                         .unwrap()
                         .players
@@ -739,7 +726,7 @@ mod tests {
                     }
                 }
                 assert_eq!(g.phase, Phase::Results);
-                let cup = g.net.as_ref().unwrap().cup.as_ref().unwrap();
+                let cup = g.session.as_ref().unwrap().cup.as_ref().unwrap();
                 assert_eq!(cup.done, run + 1);
                 assert_eq!(cup.field.len(), 4);
                 assert!(cup.field.iter().all(|f| f.times[run] > 0));
@@ -796,7 +783,7 @@ mod tests {
             for _ in 0..80 {
                 g.update(0.05, Input::default());
             }
-            let r = &mut g.net.as_mut().unwrap().players[0].rider;
+            let r = &mut g.session.as_mut().unwrap().players[0].rider;
             r.s = 281.;
             r.speed = 32.;
             r.vx = 10.;
@@ -809,7 +796,7 @@ mod tests {
                 g.update(0.05, Input::default());
             }
             assert_eq!(g.phase, Phase::Results);
-            let cup = g.net.as_ref().unwrap().cup.as_ref().unwrap();
+            let cup = g.session.as_ref().unwrap().cup.as_ref().unwrap();
             assert_eq!(cup.field[0].times[0], crate::cup::DNF);
             assert_eq!(cup.place(0, 0), None);
             assert!(cup.field[1..].iter().any(|e| e.best(0).is_some()));
@@ -880,56 +867,6 @@ mod tests {
             straight.step(Input::default());
             assert_eq!(straight.fall, 0);
             assert_eq!(skew.fall, -FALL_STEPS);
-        })
-    }
-
-    #[test]
-    fn lan_guest_and_host_share_the_fitted_kit_and_crash() {
-        Track::Streif.during(|| {
-            let (mut h, mut guests) = Session::local_grid(2).unwrap();
-            let g = &mut guests[0];
-            let tick = |h: &mut Session, g: &mut Session| {
-                g.update(0.05, Input::default());
-                h.update(0.05, Input::default());
-            };
-            for _ in 0..20 {
-                tick(&mut h, g);
-            }
-            let kit = Kit { sled: 2, rail: 2 };
-            g.prepare(Tune::default().equip(kit), false);
-            for _ in 0..15 {
-                tick(&mut h, g);
-            }
-            assert_eq!(h.players[1].tune.kit, kit);
-            assert!(h.start());
-            for _ in 0..85 {
-                tick(&mut h, g);
-            }
-            let r = &mut h.players[1].rider;
-            r.s = 281.;
-            r.speed = 32.;
-            r.vx = 9.;
-            r.x = half_width(r.s) - 0.451;
-            for _ in 0..6 {
-                tick(&mut h, g);
-            }
-            assert!(h.players[1].rider.fall > 0);
-            assert!(g.local().unwrap().rider.fall > 0);
-            assert_eq!(g.local().unwrap().rider.kit, kit);
-            for _ in 0..55 {
-                tick(&mut h, g);
-            }
-            assert_eq!(h.phase, Phase::Racing);
-            assert!(h.players[1].rider.out() && h.players[1].rider.done());
-            assert!(g.local().unwrap().rider.done());
-            assert!(h.players[0].rider.standing(&h.players[1].rider).is_lt());
-            h.players[0].rider.s = length();
-            for _ in 0..5 {
-                tick(&mut h, g);
-            }
-            assert_eq!(g.phase, Phase::Results);
-            assert!(g.players[0].rider.finished());
-            assert!(g.local().unwrap().rider.out());
         })
     }
 }

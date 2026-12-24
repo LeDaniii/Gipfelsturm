@@ -1,3 +1,6 @@
+mod runout;
+pub use runout::Runout;
+mod streif_camera;
 use crate::{geometry::*, gpu::Scene, race::*, rodel};
 use crate::{
     rodel::schi::{self, Part},
@@ -16,6 +19,7 @@ pub enum Camera {
     Wreck,
     Start(f32),
     Race { near: bool },
+    Helmet(u8),
     Podium(u8),
     Awards([(u8, usize); 3]),
 }
@@ -26,106 +30,65 @@ struct Trace {
     time: f32,
     lean: f32,
     load: f32,
+    brake: f32,
+    drift: f32,
+    spray: [spray::Contact; 2],
+    landing: f32,
     down: [bool; 2],
     spacing: f32,
+    advance: [f32; 2],
+    yaw: f32,
 }
 impl Trace {
     fn point(self, side: f32) -> Vec3 {
-        track(self.s, self.x + side * self.spacing) + Vec3::Y * 0.013
+        let lateral = side * self.spacing;
+        let lead = self.advance[(side > 0.) as usize];
+        let (sin, cos) = self.yaw.sin_cos();
+        let s = self.s + lateral * sin + lead * cos;
+        let x = self.x + lateral * cos - lead * sin;
+        let lift = if !crate::course::slalom() {
+            crate::race::streif::relief(s, x)
+        } else {
+            0.
+        };
+        track(s, x) + Vec3::Y * (0.013 + lift)
     }
 }
-// In festen Abständen entlang der gefahrenen Spur Schnee auswerfen. So bleibt
-// die Wolke nach dem Umkanten an der alten Kante und löst sich dort auf.
-fn edge_spray(mesh: &mut Mesh, trail: &VecDeque<Trace>, now: f32, fresh: f32, detailed: bool) {
-    let slalom = crate::course::slalom();
-    let step = if detailed { 0.095 } else { 0.22 };
-    for (a, b) in trail.iter().rev().skip(1).zip(trail.iter().rev()) {
-        if now - b.time > 0.34 || b.s <= a.s {
-            break;
-        }
-        let start = (a.s / step).ceil() as u32;
-        let end = (b.s / step).ceil() as u32;
-        for index in start..end {
-            let s = index as f32 * step;
-            let t = ((s - a.s) / (b.s - a.s)).clamp(0., 1.);
-            let age = now - (a.time + (b.time - a.time) * t);
-            if !(0. ..0.34).contains(&age) {
-                continue;
-            }
-            let lean = a.lean + (b.lean - a.lean) * t;
-            let load = a.load + (b.load - a.load) * t;
-            let side = if index.is_multiple_of(2) { -1. } else { 1. };
-            let ski = usize::from(side > 0.);
-            if !a.down[ski] || !b.down[ski] {
-                continue;
-            }
-            let carve = if slalom {
-                blend(0.18, 0.78, lean.abs())
-            } else {
-                0.
-            };
-            let force = (load
-                * (1. - 0.58 * lean * side)
-                * (1. + 0.34 * fresh)
-                * (1. - carve * 0.46 * (1. + lean.signum() * side)))
-                .min(1.38);
-            if force < 0.035 {
-                continue;
-            }
-            let mut seed = index.wrapping_mul(2654435761);
-            let mut rand = || {
-                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                (seed >> 8) as f32 / 16777216.
-            };
-            let x = a.x + (b.x - a.x) * t + side * (a.spacing + (b.spacing - a.spacing) * t);
-            let f = frame(s - 0.42 + 0.21 * carve);
-            let origin = f.at(x);
-            // Bei belasteter Slalomkante folgt der Fächer der Kurvenaußenseite.
-            let across = f.right() * ((side - lean * 0.52) * (1. - carve) - lean.signum() * carve);
-            let back = -f.forward() * carve * age * (1.2 + 0.8 * force);
-            let fade = (1. - age / 0.34).powi(2);
-            let drift = (1.3 + rand() * 2.9) * force * (1. + 0.7 * carve);
-            let lift = (1.22 + rand() * 1.25) * force * (1. - 0.42 * carve);
-            let cloud = origin
-                + across * (drift * age)
-                + back
-                + Vec3::Y * (0.045 + age * (lift - 3.6 * age)).max(0.04);
-            let size = 0.048 + age * (1.55 + force * 0.83);
-            mesh.mist(
-                cloud,
-                vec2(size * (1.35 + 0.35 * carve), size * (1. - 0.46 * carve)),
-                vec3(1.14, 1.16, 1.18),
-                0.52 * fade * force * (1. + 0.24 * carve),
-                17. * rand(),
-            );
-            // Grobe Eiskristalle fliegen weiter als der feine Staub.
-            for _ in 0..if detailed { 4 } else { 2 } {
-                let h = 0.025
-                    + age * ((0.75 + 2.55 * rand()) * force * (1. - 0.32 * carve) - 4.905 * age);
-                if h <= 0. {
-                    continue;
-                }
-                let p = origin
-                    + across * (age * force * (1.2 + rand() * 4.6) * (1. + 0.45 * carve))
-                    + back
-                    + Vec3::Y * h
-                    + f.forward() * age * (rand() - 0.35) * 1.8;
-                let radius = (0.003 + rand() * 0.011) * (1. - age / 0.34) * (1. + 0.35 * carve);
-                let (dx, dy) = (f.right() * radius, Vec3::Y * radius);
-                mesh.quad(
-                    [p - dx + dy, p + dx + dy, p + dx - dy, p - dx - dy],
-                    Vec3::Y,
-                    Vec3::splat(0.83 + 0.32 * rand()),
-                    0.,
-                    FLAKE,
-                    uvs(0., 0., 1., 1.),
-                );
-            }
-        }
+mod skitracks;
+mod spray;
+pub(crate) fn sun_direction(
+    weather: crate::weather::Weather,
+    surface: crate::weather::Surface,
+) -> Vec3 {
+    if surface.night {
+        vec3(0.55, 0.87, 0.25)
+    } else if weather != crate::weather::Weather::Original {
+        vec3(-0.68, 0.56 + 0.29 * surface.sun, 0.49)
+    } else if let Some(t) = crate::tour::active() {
+        t.sun
+    } else if nationale() {
+        vec3(-0.74, 0.44, 0.48)
+    } else if corviglia() {
+        vec3(0.62, 0.41, -0.67)
+    } else if kandahar() {
+        vec3(0.72, 0.61, 0.31)
+    } else if stelvio() {
+        vec3(0.55, 0.87, 0.25)
+    } else if saslong() {
+        vec3(-0.75, 0.46, 0.59)
+    } else if wengen() {
+        vec3(-0.52, 0.62, 0.59)
+    } else {
+        vec3(-0.725, 0.411, -0.55)
     }
+    .normalize()
 }
+
 pub struct View {
-    pub(crate) scratch: rodel::Model,
+    pub runout: Option<Runout>,
+    motion: streif_camera::Motion,
+    helmet_id: Option<u8>,
+    scratch: rodel::Model,
     pub kits: [crate::kit::Kit; 8],
     pub looks: [crate::look::Look; 8],
     preview_angle: Option<f32>,
@@ -144,6 +107,9 @@ pub struct View {
 impl View {
     pub fn new() -> Self {
         Self {
+            runout: None,
+            motion: Default::default(),
+            helmet_id: None,
             mesh: Mesh::default(),
             scratch: rodel::Model::default(),
             kits: Default::default(),
@@ -184,6 +150,7 @@ impl View {
         {
             self.reset_gates();
         }
+        let slalom = crate::course::slalom();
         let dt = self.gate_time.map_or(0., |prev| (t - prev).clamp(0., 0.15));
         self.gate_time = Some(t);
         for reaction in &mut self.gate_reactions {
@@ -204,25 +171,29 @@ impl View {
                 let Some(previous) = previous else {
                     continue;
                 };
+                // Im Slalom erreicht der vorgestreckte Handschutz die Stange zuerst.
+                let lead = if crate::course::slalom() {
+                    crate::slalom::HAND_LEAD
+                } else {
+                    0.42
+                };
                 for (idx, gate) in gates().iter().enumerate() {
-                    // Im Slalom erreicht der vorgestreckte Handschutz die Stange zuerst.
-                    let hit_s = gate.s
-                        - if crate::course::slalom() {
-                            crate::slalom::HAND_LEAD
-                        } else {
-                            0.42
-                        };
-                    if previous.s > hit_s || rider.s <= hit_s {
+                    if previous.s > gate.s - lead {
                         continue;
                     }
-                    let u =
-                        ((hit_s - previous.s) / (rider.s - previous.s).max(0.0001)).clamp(0., 1.);
-                    let contact_rider = rider.at_fraction(&previous, u);
                     for (side_index, side) in [-1., 1.].into_iter().enumerate() {
+                        // Bei einer Vertikale trifft jede Stange zu einer eigenen Zeit.
+                        let base = crate::slalom::post(gate, side);
+                        let hit_s = base.s - lead;
+                        if previous.s > hit_s || rider.s <= hit_s {
+                            continue;
+                        }
+                        let u = (hit_s - previous.s) / (rider.s - previous.s);
+                        let contact_rider = rider.at_fraction(&previous, u);
                         for (pole, &offset) in gate_offsets().iter().enumerate() {
                             let post = Gate {
-                                half: gate.half + offset,
-                                ..*gate
+                                half: base.half + offset,
+                                ..base
                             };
                             let hit = ski_gate_contact(&contact_rider, &post, side);
                             if hit.strength <= 0. {
@@ -232,14 +203,22 @@ impl View {
                             let across =
                                 rider.vx / rider.speed.max(5.) - hit.lateral.signum() * 0.19;
                             let direction = vec2(1., across).normalize();
-                            let leverage = (0.79 + 0.29 * hit.height).clamp(0.8, 1.3);
-                            let force =
-                                hit.strength * leverage * (7.5 + rider.speed.clamp(0., 48.) * 0.16);
-                            bend.velocity +=
-                                direction * force * if crate::course::slalom() { 2.45 } else { 1. };
-                            bend.angle += direction * (0.055 * hit.strength);
-                            // Der Stoff zieht die zweite Stange leicht mit.
-                            if !crate::course::slalom() {
+                            if slalom {
+                                let (angle, velocity) = crate::slalom::pole::impulse(
+                                    hit.height,
+                                    hit.strength,
+                                    contact_rider.speed,
+                                );
+                                bend.angle += direction * angle;
+                                bend.velocity += direction * velocity;
+                            } else {
+                                let leverage = (0.79 + 0.29 * hit.height).clamp(0.8, 1.3);
+                                let force = hit.strength
+                                    * leverage
+                                    * (7.5 + rider.speed.clamp(0., 48.) * 0.16);
+                                bend.velocity += direction * force;
+                                bend.angle += direction * (0.055 * hit.strength);
+                                // Der Stoff zieht die zweite Stange leicht mit.
                                 self.gate_bends[idx][side_index][1 - pole].velocity +=
                                     direction * force * 0.11;
                             }
@@ -253,27 +232,31 @@ impl View {
         } else {
             self.gate_previous.fill(None);
         }
-        let steps = (dt / (1. / 120.)).ceil().max(1.) as usize;
+        let steps = (dt / crate::slalom::pole::STEP).ceil().max(1.) as usize;
         let step = dt / steps as f32;
         for _ in 0..steps {
             for gate in &mut self.gate_bends {
                 for pair in gate {
                     let difference = pair[1].angle - pair[0].angle;
                     for (pole, bend) in pair.iter_mut().enumerate() {
-                        let tension = difference
-                            * if crate::course::slalom() {
-                                0.
-                            } else if pole == 0 {
-                                5.
-                            } else {
-                                -5.
-                            };
-                        bend.velocity +=
-                            (-bend.angle * 112. - bend.velocity * 5.7 + tension) * step;
-                        bend.angle += bend.velocity * step;
-                        if bend.angle.length() > 1.4 {
-                            bend.angle = bend.angle.normalize() * 1.4;
-                            bend.velocity *= 0.65;
+                        if slalom {
+                            // Im Slalom gibt es pro Seite nur eine freie Stange.
+                            if pole != 0
+                                || (bend.angle == glam::Vec2::ZERO
+                                    && bend.velocity == glam::Vec2::ZERO)
+                            {
+                                continue;
+                            }
+                            crate::slalom::pole::advance(&mut bend.angle, &mut bend.velocity, step);
+                        } else {
+                            let tension = difference * if pole == 0 { 5. } else { -5. };
+                            bend.velocity +=
+                                (-bend.angle * 112. - bend.velocity * 5.7 + tension) * step;
+                            bend.angle += bend.velocity * step;
+                            if bend.angle.length() > 1.4 {
+                                bend.angle = bend.angle.normalize() * 1.4;
+                                bend.velocity *= 0.65;
+                            }
                         }
                         if bend.angle.length_squared() + bend.velocity.length_squared() < 0.000001 {
                             *bend = GateBend::default();
@@ -298,6 +281,13 @@ impl View {
         }
     }
 
+    pub(crate) fn helmet_available(
+        track: crate::course::Track,
+        sport: crate::sport::Sport,
+    ) -> bool {
+        sport == crate::sport::Sport::Schi || track == crate::course::Track::Streif
+    }
+
     pub fn camera(&mut self, r: &Rider, t: f32, aspect: f32, camera: Camera) {
         self.preview_angle = if let Camera::Outfit { angle, .. } | Camera::Workshop(angle) = camera
         {
@@ -310,10 +300,27 @@ impl View {
             Camera::Rider | Camera::Sled | Camera::Workshop(_) | Camera::Outfit { .. }
         );
         let near = matches!(camera, Camera::Race { near: true });
-        // Die Planai erreicht schon bei rund 50 km/h das Renntempo der kurzen Schwünge.
-        // Erst nach dem Starthaus vorziehen, damit die Ampel im Bild bleibt.
+        let racing = matches!(camera, Camera::Race { .. } | Camera::Helmet(_));
         let slalom = crate::course::slalom();
-        let pace = if matches!(camera, Camera::Race { .. }) {
+        let can_helmet = racing
+            && !r.out()
+            && Self::helmet_available(crate::course::active(), crate::sport::active());
+        self.helmet_id = match camera {
+            Camera::Helmet(id) if can_helmet => Some(id),
+            _ => None,
+        };
+        let helmet = self.helmet_id.is_some();
+        // Im Slalom bleibt die Außenkamera auf den kurzen Torabstand
+        // abgestimmt. Den Helmfilter beim Umschalten weiterlaufen lassen.
+        let follow = can_helmet && !slalom;
+        if can_helmet {
+            self.motion.update(r);
+        } else {
+            self.motion = Default::default();
+        }
+        // Die Planai erreicht schon bei rund 50 km/h das Renntempo der kurzen Schwünge.
+        // Erst nach dem Starthaus vorziehen, damit die Startuhr im Bild bleibt.
+        let pace = if racing {
             let speed_band = if slalom {
                 blend(3., 15.5, r.speed)
             } else {
@@ -364,7 +371,9 @@ impl View {
                 r.x
             },
         );
-        let (eye, look, up, fov) = if let Camera::Flyover(seconds) = camera {
+        let (eye, look, up, fov) = if helmet {
+            self.motion.helmet(r, base)
+        } else if let Camera::Flyover(seconds) = camera {
             let dir = Quat::from_rotation_y(frame(s).angle);
             let point = track(crate::course::info().preview, 0.);
             let center = base + dir * (point - base);
@@ -419,17 +428,14 @@ impl View {
             (eye, gaze, Vec3::Y, 47.)
         } else if let Camera::Start(progress) = camera {
             let width = (1.7778 / aspect).max(1.);
+            // Leichte Fahrt von der Talseite an die einzelne Startlinie.
             let eye = base
                 + vec3(
-                    1.85 - progress * 1.52,
-                    if crate::course::slalom() {
-                        0.56 - progress * 0.3
-                    } else {
-                        2.25 - progress * 0.63
-                    },
-                    -(16.55 - progress * 1.52) * width,
+                    1.35 - progress * 0.53,
+                    0.59 + progress * 0.07,
+                    -(9.54 - progress * 0.58) * width,
                 );
-            (eye, base + Vec3::Y * 2.08, Vec3::Y, 40.)
+            (eye, base + Vec3::Y * (1.97 - 0.07 * progress), Vec3::Y, 37.)
         } else if matches!(camera, Camera::Awards(_)) {
             let x = -2.32 * (aspect / 1.7778).max(1.);
             // Platz für die Einblendung über dem Weltcupsieger lassen.
@@ -550,7 +556,14 @@ impl View {
                 };
             // Bei größerem Bildwinkel näher an die Ski rücken. Der Fahrer behält
             // seine Größe, während der Schnee schneller durchs Blickfeld läuft.
-            let push = pace * if slalom { 1. } else { 0.66 };
+            let push = pace
+                * if slalom {
+                    1.
+                } else if follow {
+                    0.28
+                } else {
+                    0.66
+                };
             let cam_back = cam_back * (1. - push * if near { 0.155 } else { 0.228 });
             let height = height * (1. - push * if near { 0.104 } else { 0.195 });
             let ahead = 8. + r.speed * 0.23;
@@ -567,23 +580,36 @@ impl View {
             let turn =
                 (dir.angle - f.angle) * 0.77 + if slalom { -r.x * 0.024 } else { r.lean * 0.052 };
             let pitch = grade.atan();
+            // An der Kante kurz die Blickachse halten. Der Fahrer bleibt im Bild.
+            let weight = if follow { blend(10., 32., s) } else { 0. };
+            let pitch = pitch + weight * 0.59 * (self.motion.pitch - pitch).clamp(-0.26, 0.26);
             let back = vec3(0., -pitch.sin(), pitch.cos());
             let vertical = vec3(0., pitch.cos(), pitch.sin());
-            let bounce =
-                r.impact * 0.056 * (t * 54.).sin() + 0.0036 * r.speed.min(1.) * (s * 1.7).sin();
-            let eye =
-                base + back * cam_back + vertical * (height + bounce) + Vec3::Y * r.air * 0.89;
-            // Bei vollem Lenkeinschlag in den äußeren Boxen darf der Blickpunkt
+            let bounce = if follow && ski() {
+                0.
+            } else {
+                let vibration =
+                    r.impact * 0.056 * (t * 54.).sin() + 0.0036 * r.speed.min(1.) * (s * 1.7).sin();
+                vibration * (1. - weight) - self.motion.compression * weight * 0.95
+            };
+            let eye = base
+                + back * cam_back
+                + vertical * (height + bounce)
+                + Vec3::Y * r.air * (0.89 + 0.09 * weight);
+            // Bei vollem Lenkeinschlag im Starthaus darf der Blickpunkt
             // nicht hinter die Bande oder durch die Zeitnahmekabine wandern.
             let room = crate::start::clearance(s - cam_back);
             let bias = r.x.clamp(-room, room) - r.x;
             let eye = eye + Vec3::X * bias;
-            // Am Start schwenkt die Außenkamera leicht zur Mitte des Fahrerfelds.
-            let weight = ((96. - s) / 53.).clamp(0., 1.);
+            // Am Start schwenkt die Außenkamera leicht zur Mitte der Piste.
+            let start_blend = ((96. - s) / 53.).clamp(0., 1.);
             let pan = if near || slalom {
                 0.
             } else {
-                (-r.x * 0.085).clamp(-0.19, 0.19) * weight * weight * (3. - 2. * weight)
+                (-r.x * 0.085).clamp(-0.19, 0.19)
+                    * start_blend
+                    * start_blend
+                    * (3. - 2. * start_blend)
             };
             let toward = -back
                 - vertical
@@ -597,7 +623,7 @@ impl View {
                         0.132
                     } else {
                         0.165
-                    } + r.air * 0.021
+                    } + r.air * (0.021 - 0.017 * weight)
                         - push * if ski() { 0.045 } else { 0.022 })
                 + Vec3::X * (turn + pan - bias / cam_back);
             // Beim Stillstand beide Körper im Bild behalten.
@@ -610,8 +636,18 @@ impl View {
                 + push * if near { 9. } else { 12. })
             .min(77.);
             let (eye, toward, fov) = crate::start::chase(s, near, base, eye, toward, fov);
-            let up = vec3(-r.lean * if slalom { 0.012 } else { 0.048 }, 1., 0.);
+            let up = if follow {
+                vec3(0.30 * self.motion.roll * weight, 1., 0.)
+            } else {
+                vec3(-r.lean * if slalom { 0.012 } else { 0.048 }, 1., 0.)
+            };
             (eye, eye + toward, up, fov)
+        };
+        let original = (eye, look, up, fov);
+        let (eye, look, up, fov) = if let Some(run) = self.runout.filter(|_| racing && !r.out()) {
+            run.camera(base, helmet, near, original)
+        } else {
+            original
         };
         // Auch am Steilhang bleibt die Vorschaukamera über dem Schnee.
         let (eye, look) = if crate::tour::active().is_some()
@@ -641,13 +677,13 @@ impl View {
         let proj = Mat4::perspective_rh(
             fov.to_radians(),
             aspect,
-            0.20,
+            if helmet { 0.14 } else { 0.20 },
             if nationale() || crate::tour::active().is_some() {
                 61000.
-            } else if crate::course::panorama() {
-                16500.
+            } else if crate::course::active() == crate::course::Track::Streif {
+                22000.
             } else {
-                700.
+                16500.
             },
         );
         // In der Werkstatt das Modell ohne Weitwinkelverzerrung neben dem Menü zeigen.
@@ -660,11 +696,20 @@ impl View {
         };
         let sky_view = Mat4::look_at_rh(Vec3::ZERO, look - eye, up);
         // Zurückgelegter Weg während der virtuellen Belichtung, unabhängig von den FPS.
-        let shutter = if pace > 0. && !r.done() && !r.out() {
+        let shutter = if pace > 0. && (!r.done() || self.runout.is_some()) && !r.out() {
             let f = frame(s);
             let down = (f.forward() + Vec3::Y * f.grade).normalize();
             let velocity = down * r.speed + f.right() * r.vx + Vec3::Y * r.vy;
-            (velocity * if slalom { 0.028 } else { 0.015 }).extend(pace)
+            let exposure = if helmet {
+                0.0068
+            } else if slalom {
+                0.028
+            } else if follow {
+                0.009
+            } else {
+                0.015
+            };
+            (velocity * exposure).extend(if helmet { pace * 0.66 } else { pace })
         } else {
             Vec4::ZERO
         };
@@ -675,28 +720,7 @@ impl View {
             }
             _ => weather.at(s),
         };
-        let sun = if surface.night {
-            vec3(0.55, 0.87, 0.25)
-        } else if weather != crate::weather::Weather::Original {
-            vec3(-0.68, 0.56 + 0.29 * surface.sun, 0.49)
-        } else if let Some(t) = crate::tour::active() {
-            t.sun
-        } else if nationale() {
-            vec3(-0.74, 0.44, 0.48)
-        } else if corviglia() {
-            vec3(0.62, 0.41, -0.67)
-        } else if kandahar() {
-            vec3(0.72, 0.61, 0.31)
-        } else if stelvio() {
-            vec3(0.55, 0.87, 0.25)
-        } else if saslong() {
-            vec3(-0.75, 0.46, 0.59)
-        } else if wengen() {
-            vec3(-0.52, 0.62, 0.59)
-        } else {
-            vec3(-0.725, 0.411, -0.55)
-        }
-        .normalize();
+        let sun = sun_direction(weather, surface);
         let light = |point: Vec3, radius: f32, span: f32, pixels: f32| {
             let mat = Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.1, span * 2.)
                 * Mat4::look_at_rh(point + sun * span, point, Vec3::Y);
@@ -731,14 +755,36 @@ impl View {
             sleds: [Vec4::splat(1e4); 8],
             weather: Vec4::new(surface.frost, surface.fresh, surface.fog, surface.snow),
             slalom_guide: Vec4::ZERO,
+            piste: Vec4::new(
+                r.x,
+                s,
+                half_width(s),
+                if crate::course::slalom() {
+                    crate::course::second_run() as u8 as f32
+                } else {
+                    -length()
+                },
+            ),
+            jumps: if slalom {
+                Vec4::new(length(), 0., 0., 0.)
+            } else {
+                Vec4::from_array(crate::course::jump_marks())
+            },
             daylight: Vec4::new(
                 surface.sun,
                 surface.night as u8 as f32,
                 (weather != crate::weather::Weather::Original) as u8 as f32,
-                crate::course::slalom() as u8 as f32,
+                if !ski() { -1. } else { slalom as u8 as f32 },
             ),
             lamps: if surface.night {
-                crate::stelvio::lighting(s, eye, &mut self.mesh)
+                let mut lamps = crate::stelvio::lighting(s, eye, &mut self.mesh);
+                // Zu Beginn liegt der erste Mastplatz oberhalb der Piste.
+                // -1 steht für die kurze Lichtleiste statt eines Flutlichtmasts.
+                if s < 32. && lamps[0] == Vec4::ZERO {
+                    let gate = frame(0.);
+                    lamps[0] = (gate.p + Vec3::Y * 2.76 + gate.forward() * 0.16).extend(-1.);
+                }
+                lamps
             } else {
                 [Vec4::ZERO; 12]
             },
@@ -822,11 +868,7 @@ impl View {
             188
         };
         for j in 0..particles {
-            let t = if heavy && matches!(camera, Camera::Race { .. }) {
-                r.time
-            } else {
-                t
-            };
+            let t = if heavy && racing { r.time } else { t };
             let hash = |k: i32| {
                 ((j * 31 + k * 6703) as f32 * 3.897)
                     .sin()
@@ -889,21 +931,25 @@ impl View {
             );
         }
     }
-    pub(crate) fn place_model(
+    fn place_model(
         &mut self,
         model: rodel::Model,
         pos: Vec3,
         rot: glam::Mat3,
         ghost: bool,
+        helmet: bool,
     ) {
         let off = self.mesh.v.len() as u32;
         self.mesh.v.extend(model.vertices.iter().map(|v| Vertex {
             p: pos + rot * Vec3::from(v.pos),
             n: rot * Vec3::from(v.normal),
             col: [v.color[0], v.color[1], v.color[2], v.shine],
-            uv: vec2(v.pos[0] + v.pos[2] * 0.55, v.pos[1] + v.pos[2] * 0.67),
+            uv: v.uv.into(),
             kind: if ghost {
                 GHOST
+            } else if helmet && v.upper_body {
+                // In der Schattenkarte bleibt der Fahrer vollständig erhalten.
+                46.
             } else {
                 20. + v.material as f32
             },
@@ -1029,7 +1075,7 @@ impl View {
                     true,
                 )
             };
-            self.place_model(model, pos, rot, false);
+            self.place_model(model, pos, rot, false, false);
             self.scene.sleds[id as usize] = pos.extend(0.);
         }
     }
@@ -1200,7 +1246,7 @@ impl View {
                     );
                 }
             }
-            self.place_model(model, pos, glam::Mat3::from_quat(slope * rot), ghost);
+            self.place_model(model, pos, glam::Mat3::from_quat(slope * rot), ghost, false);
         }
     }
     pub fn model(&mut self, r: &Rider, id: u8, t: f32, detailed: bool, person: bool, ghost: bool) {
@@ -1208,8 +1254,10 @@ impl View {
         let yaw = if self.scene.lens.y == 1. && (person || self.preview_angle.is_some()) {
             self.preview_angle
                 .unwrap_or(2.158 + 0.171 * (t * 0.28).sin())
-        } else if s > length() {
+        } else if self.scene.lens.y == 2. {
             2.26 + 0.12 * (t * 0.39).sin()
+        } else if let Some(run) = self.runout {
+            run.yaw
         } else if person {
             r.racing_yaw()
         } else {
@@ -1253,7 +1301,7 @@ impl View {
                     (0., 0.)
                 },
             );
-            self.place_model(model, pos, rot, ghost);
+            self.place_model(model, pos, rot, ghost, self.helmet_id == Some(id));
         } else {
             let model = rodel::build(
                 std::mem::take(&mut self.scratch),
@@ -1272,13 +1320,13 @@ impl View {
                 detailed,
                 person,
             );
-            self.place_model(model, pos, rot, ghost);
+            self.place_model(model, pos, rot, ghost, self.helmet_id == Some(id));
         }
         if ghost {
             return;
         }
         self.scene.sleds[id as usize] = pos.extend(r.air);
-        if !person || s > length() || self.scene.lens.y == 1. {
+        if !person || self.scene.lens.y != 0. {
             return;
         }
         let (spacing, down) = if ski() {
@@ -1286,47 +1334,129 @@ impl View {
         } else {
             (0.191, [r.air < 0.03; 2])
         };
+        let ski_track = ski()
+            && (!crate::course::slalom()
+                || crate::course::active() == crate::course::Track::Schladming);
+        // Die Rippen unter den Schi sind Teil der Piste, keine Flughöhe.
+        let down = if ski_track && (r.air > 0. || r.out()) {
+            [false; 2]
+        } else {
+            down
+        };
+        let advance = if ski() && crate::course::slalom() {
+            r.rebound.ski_lead()
+        } else {
+            0.
+        };
+        let s = s + advance * yaw.cos();
+        let x = r.x - advance * yaw.sin();
         let trail = &mut self.trails[id as usize];
         if let Some(prev) = trail.back() {
             if prev.s > s + 0.35 || s - prev.s > 4. || prev.time > r.time {
                 trail.clear();
             }
         }
-        if trail.back().is_none_or(|prev| s - prev.s > 0.17) {
+        if trail.back().is_none_or(|prev| {
+            s - prev.s > 0.17
+                || self.runout.is_some() && (r.x - prev.x).abs() > 0.17
+                || ski_track && prev.down != down
+        }) {
+            let response = if ski() {
+                [-1., 1.].map(|side| r.ski_response(side))
+            } else {
+                Default::default()
+            };
+            let feel = r.ski_feedback();
+            let down = if ski_track {
+                down
+            } else {
+                [
+                    down[0] && r.air + feel.left < 0.03,
+                    down[1] && r.air + feel.right < 0.03,
+                ]
+            };
+            let landing = trail.back().map_or(0., |prev| {
+                if prev.down == [false; 2] && down.iter().any(|&v| v) {
+                    (0.32 + 1.04 * r.impact).min(1.)
+                } else {
+                    prev.landing * (-17. * (r.time - prev.time)).exp()
+                }
+            });
+            // Lastwechsel am Außenschi werfen Schnee auf, beim
+            // Durchziehen der Beine bricht die Fahne zwischen den Toren ab.
+            let pressure = if ski() && crate::course::slalom() {
+                let p = crate::slalom::pressure(r);
+                (0.10 + 0.53 * p.load + 0.33 * p.compression).clamp(0., 1.62)
+            } else {
+                r.streif_load().sqrt().min(1.48)
+            };
             trail.push_back(Trace {
                 s,
-                x: r.x,
+                x,
                 time: r.time,
                 lean: r.lean,
-                load: (0.13 + 0.67 * r.lean.abs() + 0.048 * r.vx.abs() + r.brake + 0.45 * r.impact)
-                    .min(1.22)
-                    * blend(2., 11., r.speed),
+                load: ((0.09
+                    + 0.76 * r.lean.abs()
+                    + 0.056 * r.vx.abs()
+                    + r.brake
+                    + 0.46 * feel.skid.abs()
+                    + 0.14 * feel.effort)
+                    * pressure
+                    + 0.31 * feel.impact
+                    + 0.92 * landing)
+                    .min(1.5)
+                    * blend(1.1, 10., r.speed.hypot(r.vx)),
+                brake: r.brake,
+                drift: feel.skid,
+                spray: response.map(|ski| spray::Contact {
+                    bank: ski.bank,
+                    polish: ski.polish,
+                    burst: (ski.catch + 9. * ski.lift * ski.load).min(1.),
+                }),
+                landing,
                 down,
                 spacing,
+                advance: response.map(|ski| ski.advance),
+                yaw: if ski() { yaw } else { 0. },
             });
             if trail.len() > 110 {
                 trail.pop_front();
             }
         }
-        for (a, b) in trail.iter().zip(trail.iter().skip(1)) {
-            let w = frame(a.s).right() * if ski() { 0.042 } else { 0.021 };
-            for (i, side) in [-1., 1.].into_iter().enumerate() {
-                if !a.down[i] || !b.down[i] {
-                    continue;
+        if ski_track {
+            skitracks::draw(&mut self.mesh, trail);
+        } else {
+            for (a, b) in trail.iter().zip(trail.iter().skip(1)) {
+                // Gleiche Endbreiten benachbarter Segmente vermeiden offene Nähte.
+                let width = |sample: &Trace| {
+                    let f = frame(sample.s);
+                    let half = if ski() {
+                        0.038
+                            + 0.038 * sample.brake
+                            + 0.016 * sample.landing
+                            + 0.058 * sample.drift.abs()
+                    } else {
+                        0.021
+                    };
+                    (f.right() + Vec3::Y * f.bank) * half
+                };
+                let (w, v) = (width(a), width(b));
+                for (i, side) in [-1., 1.].into_iter().enumerate() {
+                    if !a.down[i] || !b.down[i] {
+                        continue;
+                    }
+                    let (p, q) = (a.point(side), b.point(side));
+                    self.mesh
+                        .face([p - w, p + w, q + v, q - v], Vec3::ONE, TRAIL);
                 }
-                let (p, q) = (a.point(side), b.point(side));
-                self.mesh
-                    .face([p - w, p + w, q + w, q - w], Vec3::ONE, TRAIL);
             }
         }
         if ski() && !r.out() {
-            edge_spray(
-                &mut self.mesh,
-                trail,
-                r.time,
-                crate::weather::active().weather.at(s).fresh,
-                detailed,
-            );
+            // Eigener Auswurf liegt hinter den Augen. Im Feld bleiben die
+            // Schneefahnen vorausfahrender Fahrer auch im Helm sichtbar.
+            if self.helmet_id != Some(id) {
+                spray::edges(&mut self.mesh, &self.scene, trail, r.time, id, detailed);
+            }
             return;
         }
         if r.speed < 3. || r.air > 0.04 {

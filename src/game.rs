@@ -1,13 +1,13 @@
 use crate::{
-    audio::{Audio, Cue},
+    audio::{Audio, Cue, Song},
     geometry::*,
-    lan::{self, Discovery, Phase, Session},
     look::Look,
     race::*,
     records::Records,
+    session::{Phase, Session},
     sport::{self, ski, Sport},
     ui::*,
-    view::{Camera, View},
+    view::{Camera, Runout, View},
 };
 use glam::{vec2, Vec2, Vec3};
 use winit::keyboard::KeyCode as Key;
@@ -22,6 +22,8 @@ use worldcup::{CupAction, Season};
 mod garage;
 use crate::weather::{Setup, Tune, Weather};
 use garage::{Garage, Tool};
+mod options;
+use options::{Options, Setting};
 mod screens;
 use crate::course::{self, Track};
 mod wardrobe;
@@ -38,18 +40,14 @@ enum Page {
     Outfit,
     Help,
     Name,
-    Search,
     Waiting,
     Run,
     Results,
     Scores,
     Pause,
-    QuitRace,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Act {
-    Biathlon,
-    Jump,
     Slalom,
     Sport(Sport),
     Extra(Extra),
@@ -61,21 +59,19 @@ enum Act {
     ConfirmTrack,
     Solo,
     Help,
-    Host,
-    Search,
-    Connect,
-    Room(usize),
     Edit,
     Save,
     Start,
     Back,
     Resume,
     Leave,
-    Lobby,
+    Ready,
     Scores,
     Quit,
     Sound,
     Music,
+    Options,
+    Setting(Setting),
     Showcase,
     Outfit,
     Choose(usize, u8),
@@ -98,11 +94,7 @@ fn stamp(secs: f32) -> String {
     format!("{:02}:{:02},{:02}", n / 6000, n / 100 % 60, n % 100)
 }
 fn config() -> Option<std::path::PathBuf> {
-    Some(
-        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-            .join("Gipfelsturm")
-            .join("Fahrer.txt"),
-    )
+    Some(crate::profile::data_dir()?.join("Fahrer.txt"))
 }
 fn clean(s: &str) -> String {
     s.trim()
@@ -111,7 +103,7 @@ fn clean(s: &str) -> String {
         .take(16)
         .collect()
 }
-// Sprungweite entlang der Piste. Im LAN liefern die empfangenen Fahrzustände die Messpunkte.
+// Sprungweite entlang der Piste.
 #[derive(Default)]
 struct Flight {
     takeoff: Option<f32>,
@@ -162,9 +154,23 @@ enum Warning {
     SlowerSplit,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RaceView {
+    Chase,
+    Near,
+    Helmet,
+}
+impl RaceView {
+    fn next(self, helmet_available: bool) -> Self {
+        match (self, helmet_available) {
+            (Self::Chase, _) | (Self::Helmet, false) => Self::Near,
+            (Self::Near, true) => Self::Helmet,
+            (Self::Helmet, true) | (Self::Near, false) => Self::Chase,
+        }
+    }
+}
+
 pub struct Game {
-    pub(crate) biathlon: Option<Box<crate::biathlon::Biathlon>>,
-    pub(crate) jumping: Option<Box<crate::jump::Jump>>,
     sport: Sport,
     alternate_season: Season,
     extras: Extras,
@@ -184,10 +190,7 @@ pub struct Game {
     look: Look,
     outfits: Wardrobe,
     edit: String,
-    addr: String,
-    addresses: String,
-    net: Option<Session>,
-    discovery: Option<Discovery>,
+    session: Option<Session>,
     r: Rider,
     phase: Phase,
     countdown: f32,
@@ -200,10 +203,12 @@ pub struct Game {
     warning: Option<Warning>,
     personal: bool,
     audio: Option<Audio>,
+    options: Options,
     muted: bool,
-    music: u8,
+    // Ohne manuelle Auswahl folgt die Musik der angezeigten Strecke.
+    music: Option<Song>,
     music_notice: f32,
-    near: bool,
+    race_view: RaceView,
     sled_only: bool,
     ghost: bool,
     slalom_help: bool,
@@ -232,9 +237,7 @@ impl Game {
         let track = course::active();
         let mut garage = Garage::new(interactive);
         let setup = garage.load(&name, track, Weather::Original);
-        Self {
-            biathlon: None,
-            jumping: None,
+        let mut game = Self {
             sport: sport::active(),
             alternate_season: Season::default(),
             setup,
@@ -258,12 +261,9 @@ impl Game {
             done: false,
             name,
             edit: String::new(),
-            addr: String::new(),
-            addresses: String::new(),
-            net: None,
-            discovery: None,
+            session: None,
             r: Rider::default(),
-            phase: Phase::Lobby,
+            phase: Phase::Ready,
             countdown: 0.,
             grid: Default::default(),
             time: 0.,
@@ -274,10 +274,11 @@ impl Game {
             warning: None,
             personal: false,
             audio: interactive.then(Audio::new),
+            options: Options::default(),
             muted: false,
-            music: 2,
+            music: None,
             music_notice: 0.,
-            near: false,
+            race_view: RaceView::Chase,
             sled_only: false,
             ghost: true,
             slalom_help: true,
@@ -292,13 +293,43 @@ impl Game {
             cursor: Vec2::splat(-10.),
             view: View::new(),
             reduced: false,
+        };
+        game.load_options();
+        game
+    }
+    fn selected_music(&self) -> Song {
+        self.music.unwrap_or_else(|| {
+            Song::for_course(
+                self.active_course(),
+                self.audio.as_ref().is_some_and(Audio::has_koana),
+            )
+        })
+    }
+    fn helmet_available(&self) -> bool {
+        View::helmet_available(self.active_course(), self.active_sport())
+    }
+    pub fn select_helmet(&mut self) {
+        if self.helmet_available() {
+            self.race_view = RaceView::Helmet;
+        }
+    }
+    fn helmet(&self) -> bool {
+        self.race_view == RaceView::Helmet && self.helmet_available() && !self.r.out()
+    }
+    fn race_camera(&self, id: u8) -> Camera {
+        if self.helmet() {
+            Camera::Helmet(id)
+        } else {
+            Camera::Race {
+                near: self.race_view == RaceView::Near,
+            }
         }
     }
     fn active_sport(&self) -> Sport {
-        self.net.as_ref().map_or(self.sport, |n| n.sport)
+        self.session.as_ref().map_or(self.sport, |n| n.sport)
     }
     fn choose_sport(&mut self, sport: Sport) {
-        if self.page != Page::Home || self.net.is_some() {
+        if self.page != Page::Home || self.session.is_some() {
             return;
         }
         let changed = self.sport != sport;
@@ -321,20 +352,23 @@ impl Game {
         self.go(Page::Home);
     }
     fn go(&mut self, page: Page) {
+        if self.options.open {
+            self.toggle_options();
+        }
         self.active_sport().activate();
         self.selected = 0;
         self.buttons.clear();
         self.error.clear();
         self.page = page;
+        if !matches!(page, Page::Run | Page::Results | Page::Pause) {
+            self.view.runout = None;
+        }
         if page == Page::Home {
             course::set_second_run(false);
         }
         self.outfits.drag = None;
         self.extras.drag = None;
         self.garage.drag = None;
-        if page != Page::Search {
-            self.discovery = None;
-        }
     }
     fn sound(&self, cue: Cue) {
         if !self.muted {
@@ -345,12 +379,8 @@ impl Game {
     }
     pub fn mouse(&mut self, p: Vec2) {
         self.cursor = p;
-        if let Some(j) = &mut self.jumping {
-            j.cursor = p;
-            return;
-        }
-        if let Some(b) = &mut self.biathlon {
-            b.mouse(p);
+        if let Some(i) = self.options.drag {
+            self.slide_volume(i);
             return;
         }
         if let Some(x) = &mut self.extras.drag {
@@ -372,29 +402,16 @@ impl Game {
         }
     }
     pub fn clickable(&self) -> bool {
-        if let Some(j) = &self.jumping {
-            return j.click(self.cursor).is_some();
-        }
-        if let Some(b) = &self.biathlon {
-            return b.clickable(self.cursor);
-        }
         self.buttons.iter().any(|b| b.hit(self.cursor))
     }
     pub fn click(&mut self) {
-        if let Some(j) = &self.jumping {
-            if let Some(key) = j.click(self.cursor) {
-                self.key(key, None);
-            }
-            return;
-        }
-        if let Some(b) = &mut self.biathlon {
-            if let Some(key) = b.click(self.cursor) {
-                self.key(key, None);
-            }
-            return;
-        }
         if let Some(b) = self.buttons.iter().find(|b| b.hit(self.cursor)) {
-            self.act(b.act);
+            if let Act::Setting(Setting::Volume(i)) = b.act {
+                self.options.drag = Some(i);
+                self.slide_volume(i);
+            } else {
+                self.act(b.act);
+            }
         } else if self.page == Page::Workshop && self.cursor.x > 670. {
             self.extras.drag = Some(self.cursor.x);
         } else if self.page == Page::Outfit && self.cursor.x > 640. {
@@ -402,6 +419,7 @@ impl Game {
         }
     }
     pub fn release(&mut self) {
+        self.finish_volume();
         self.outfits.drag = None;
         self.extras.drag = None;
         self.garage.drag = None;
@@ -409,45 +427,29 @@ impl Game {
     pub fn key(&mut self, key: Key, txt: Option<&str>) {
         self.active_sport().activate();
         use Key::*;
-        if let Some(j) = &mut self.jumping {
-            match key {
-                KeyM => self.act(Act::Sound),
-                KeyB => self.act(Act::Music),
-                _ => {
-                    if j.key(key, txt) {
-                        self.jumping = None;
-                        crate::jump::activate(None);
-                        self.go(Page::Home);
-                    }
-                }
-            }
+        if self.options.open {
+            self.options_key(key);
             return;
         }
-        if let Some(b) = &mut self.biathlon {
-            match key {
-                KeyM => self.act(Act::Sound),
-                KeyB => self.act(Act::Music),
-                _ => {
-                    if b.key(key, txt) {
-                        self.biathlon = None;
-                        crate::biathlon::activate(false);
-                        self.go(Page::Home);
-                    }
-                }
+        if self.view.runout.is_some() && matches!(key, Enter | NumpadEnter) {
+            if self.page == Page::Results {
+                self.view.runout = None;
+                return;
             }
-            return;
+            if self.page == Page::Run && !self.cpu() {
+                if let Some(run) = &mut self.view.runout {
+                    run.skip(&self.r);
+                }
+                return;
+            }
         }
         if key == Escape {
             let act = match self.page {
                 Page::Home => Act::Quit,
                 Page::Cup if self.season.confirm => Act::Cup(CupAction::Cancel),
-                Page::Pause | Page::QuitRace => Act::Resume,
+                Page::Pause => Act::Resume,
                 Page::Run => {
-                    self.go(if self.net.is_none() || self.cpu() {
-                        Page::Pause
-                    } else {
-                        Page::QuitRace
-                    });
+                    self.go(Page::Pause);
                     return;
                 }
                 _ => Act::Back,
@@ -471,7 +473,14 @@ impl Game {
             && self.r.finished()
             && matches!(key, Enter | NumpadEnter)
         {
-            self.net.as_mut().unwrap().finish_bots();
+            self.view.runout = None;
+            let session = self.session.as_mut().unwrap();
+            session.finish_bots();
+            if session.phase == Phase::Results {
+                self.phase = Phase::Results;
+                self.cup_finish();
+                self.go(Page::Results);
+            }
             return;
         }
         if self.page == Page::Garage && self.garage_key(key) {
@@ -483,9 +492,8 @@ impl Game {
         if self.page == Page::Outfit && self.outfit_key(key) {
             return;
         }
-        if matches!(self.page, Page::Name | Page::Search) {
-            let name = self.page == Page::Name;
-            let target = if name { &mut self.edit } else { &mut self.addr };
+        if self.page == Page::Name {
+            let target = &mut self.edit;
             if key == Backspace {
                 target.pop();
                 return;
@@ -496,25 +504,16 @@ impl Game {
             }
             if !matches!(key, Enter | NumpadEnter | ArrowDown | ArrowUp | Tab) {
                 for ch in txt.unwrap_or("").chars() {
-                    if name
-                        && target.chars().count() < 16
+                    if target.chars().count() < 16
                         && ((' '..='~').contains(&ch) || ('À'..='ÿ').contains(&ch))
                     {
                         target.push(ch);
-                    } else if !name
-                        && target.len() < 21
-                        && (ch.is_ascii_digit() || ".:,".contains(ch))
-                    {
-                        target.push(if ch == ',' { '.' } else { ch });
-                        self.selected = 0;
                     }
                 }
                 return;
             }
         }
         match key {
-            Digit4 | KeyI if self.page == Page::Home => self.act(Act::Biathlon),
-            Digit5 if self.page == Page::Home => self.act(Act::Jump),
             KeyL if self.page == Page::Home => self.act(Act::Slalom),
             KeyH if self.active_course().is_slalom()
                 && matches!(
@@ -527,11 +526,12 @@ impl Game {
             KeyS if self.page == Page::Home => {
                 self.act(Act::Sport(if ski() { Sport::Rodel } else { Sport::Schi }))
             }
+            KeyO if matches!(self.page, Page::Home | Page::Pause) => self.act(Act::Options),
             KeyM => self.act(Act::Sound),
             KeyB => self.act(Act::Music),
             KeyC if self.page == Page::Home => self.act(Act::Showcase),
-            KeyC => self.near = !self.near,
-            KeyW if self.page == Page::Home => self.act(Act::Cup(CupAction::Open)),
+            KeyC => self.race_view = self.race_view.next(self.helmet_available()),
+            KeyW if self.page == Page::Home => self.act(Act::Extra(Extra::Championship)),
             KeyG if (matches!(self.page, Page::Results | Page::Waiting) && self.cup_session())
                 || (self.page == Page::Cup && !self.season.confirm && self.season.saved) =>
             {
@@ -545,13 +545,12 @@ impl Game {
             F1 if self.page == Page::Home => self.act(Act::Help),
             F1 if self.page == Page::Help => self.act(Act::Back),
             KeyR if matches!(self.page, Page::Run | Page::Pause | Page::Results)
-                && (self.net.is_none() || (self.cpu() && self.page != Page::Results)) =>
+                && (self.session.is_none()
+                    || self.page != Page::Results && !self.r.done() && !self.r.out()) =>
             {
                 self.act(Act::Solo)
             }
-            Space if self.page == Page::Run && (self.net.is_none() || self.cpu()) => {
-                self.go(Page::Pause)
-            }
+            Space if self.page == Page::Run => self.go(Page::Pause),
             ArrowUp | ArrowDown | Tab if !self.buttons.is_empty() => {
                 let n = self.buttons.len();
                 self.selected = (self.selected + if key == ArrowUp { n - 1 } else { 1 }) % n;
@@ -573,100 +572,45 @@ impl Game {
     }
     pub fn focus_lost(&mut self) {
         self.release();
-        if let Some(j) = &mut self.jumping {
-            j.focus_lost();
-            return;
-        }
-        if let Some(b) = &mut self.biathlon {
-            b.focus_lost();
-            return;
-        }
-        if self.page == Page::Run && (self.net.is_none() || self.cpu()) {
+        if self.page == Page::Run {
             self.go(Page::Pause);
         }
     }
     fn new_run(&mut self) {
+        self.view.runout = None;
         self.go(Page::Run);
         self.r = Rider::new(0.);
         self.r.kit = self.active_setup().tune.kit;
         self.phase = Phase::Countdown;
-        self.countdown = self.net.as_ref().map_or(3., |n| n.local_clock(n.me).1);
+        self.countdown = self.session.as_ref().map_or(3., |n| n.local_clock(n.me).1);
         self.view.reset_gates();
-        if let Some(net) = &self.net {
-            self.grid.set(
-                net.players.iter().map(|p| (p.id, p.look.marker(p.id))),
-                net.start_slots(),
-            );
-        } else {
-            self.grid.set([(0, self.look.marker(0))], None);
-        }
+        self.grid
+            .set(self.session.as_ref().and_then(Session::start_slots));
         self.splits = [0.; 2];
         self.flight = Flight::default();
         self.ttl = 0.;
         self.acc = 0.;
         self.personal = false;
-        if self.net.is_none() {
+        if self.session.is_none() {
             self.records.begin(&self.name);
             self.records.record(&self.r);
         }
         if self
             .grid
-            .delay(self.net.as_ref().map_or(0, |n| n.me))
+            .delay(self.session.as_ref().map_or(0, |n| n.me))
             .is_some()
             && self.countdown <= 3.
         {
             self.sound(Cue::Tick);
         }
     }
-    fn connect(&mut self, host: bool) {
-        let s = if host {
-            Session::host(&self.name)
-        } else {
-            Session::join(&self.name, &self.addr)
-        };
-        match s {
-            Ok(net) => {
-                let mut net = net.with_look(self.look);
-                net.configure(self.track, self.setup);
-                self.addresses = if host {
-                    net.addresses().join("   /   ")
-                } else {
-                    self.addr.clone()
-                };
-                self.phase = net.phase;
-                self.net = Some(net);
-                self.go(Page::Waiting);
-            }
-            Err(e) => self.error = e,
-        }
-    }
     fn act(&mut self, a: Act) {
         self.active_sport().activate();
         self.sound(Cue::Click);
         match a {
-            Act::Jump => {
-                if self.page == Page::Home && self.net.is_none() {
-                    self.buttons.clear();
-                    self.jumping = Some(Box::new(crate::jump::Jump::new(
-                        &self.name,
-                        self.look,
-                        self.interactive,
-                    )));
-                }
-            }
-            Act::Biathlon => {
-                if self.page == Page::Home && self.net.is_none() {
-                    self.buttons.clear();
-                    self.biathlon = Some(Box::new(crate::biathlon::Biathlon::new(
-                        &self.name,
-                        self.look,
-                        self.interactive,
-                    )));
-                }
-            }
             Act::Sport(sport) => self.choose_sport(sport),
             Act::Slalom
-                if self.page == Page::Home && self.net.is_none() && !self.track.is_slalom() =>
+                if self.page == Page::Home && self.session.is_none() && !self.track.is_slalom() =>
             {
                 self.choose_sport(Sport::Schi);
                 self.draft_course = Track::Schladming;
@@ -717,9 +661,16 @@ impl Game {
                     self.error = "Outfit nur für diese Sitzung gespeichert.".into();
                 }
             }
+            Act::Options => self.toggle_options(),
+            Act::Setting(setting) => self.change_setting(setting, true),
             Act::Sound => self.muted = !self.muted,
             Act::Music => {
-                self.music = (self.music + 2) % 3;
+                self.music = match self.selected_music() {
+                    Song::Herzschlag | Song::Koana => Some(Song::Mix2),
+                    Song::Mix2 => Some(Song::Mix1),
+                    Song::Mix1 => Some(Song::Off),
+                    Song::Off => None,
+                };
                 self.music_notice = 1.6;
             }
             Act::Edit => {
@@ -751,30 +702,15 @@ impl Game {
                     }
                 }
             }
-            Act::Host => self.connect(true),
-            Act::Search => {
-                self.go(Page::Search);
-                match Discovery::new() {
-                    Ok(d) => self.discovery = Some(d),
-                    Err(e) => self.error = e,
-                }
-            }
-            Act::Room(i) => {
-                if let Some(r) = self.discovery.as_ref().and_then(|d| d.rooms.get(i)) {
-                    self.addr = r.address.clone();
-                    self.connect(false);
-                }
-            }
-            Act::Connect => self.connect(false),
             Act::Start => {
-                if let Some(n) = &mut self.net {
+                if let Some(n) = &mut self.session {
                     if n.start() {
                         self.new_run();
                     }
                 }
             }
             Act::Solo if self.cpu() => {
-                if self.net.as_mut().unwrap().restart_computer() {
+                if self.session.as_mut().unwrap().restart_computer() {
                     self.new_run();
                 }
             }
@@ -782,31 +718,21 @@ impl Game {
             Act::Scores => self.go(Page::Scores),
             Act::Resume => self.go(Page::Run),
             Act::Back | Act::Leave => {
-                if let Some(mut net) = self.net.take() {
-                    net.leave();
-                }
-                self.phase = Phase::Lobby;
+                self.session = None;
+                self.phase = Phase::Ready;
                 self.track.activate();
                 self.go(Page::Home);
             }
-            Act::Lobby => {
-                if let Some(n) = &mut self.net {
-                    n.lobby();
+            Act::Ready => {
+                if let Some(n) = &mut self.session {
+                    n.prepare_grid();
                 }
-                self.phase = Phase::Lobby;
+                self.phase = Phase::Ready;
                 self.go(Page::Waiting);
             }
         }
     }
     pub fn update(&mut self, dt: f32, input: Input) {
-        if let Some(j) = &mut self.jumping {
-            j.update(dt, input, self.audio.as_mut(), self.muted, self.music);
-            return;
-        }
-        if let Some(b) = &mut self.biathlon {
-            b.update(dt, input, self.audio.as_mut(), self.muted, self.music);
-            return;
-        }
         self.active_sport().activate();
         self.active_course().activate();
         if matches!(self.page, Page::Courses | Page::Garage) {
@@ -815,69 +741,27 @@ impl Game {
         self.time += dt;
         self.outfits.angle += (self.outfits.goal - self.outfits.angle) * (1. - (-17. * dt).exp());
         self.music_notice = (self.music_notice - dt).max(0.);
-        if let Some(d) = &mut self.discovery {
-            d.update(dt);
-        }
         let prev = self.r;
         let old_phase = self.phase;
         let old_count = self.countdown.ceil();
         if self.page == Page::Pause && self.cpu() {
             // Auch die KI wartet, solange ein lokales Rennen pausiert ist.
-        } else if self.net.is_some() {
-            let net = self.net.as_mut().unwrap();
-            let last = (net.sport, net.course, net.weather);
-            net.update(
-                dt,
-                if self.page == Page::QuitRace {
-                    Input::default()
-                } else {
-                    input
-                },
-            );
-            net.sport.activate();
+        } else if let Some(session) = &mut self.session {
+            session.update(dt, input);
+            session.sport.activate();
             if self.page != Page::Courses {
-                net.course.activate();
+                session.course.activate();
             }
-            let (phase, count) = net.local_clock(net.me);
-            if !net.is_host()
-                && phase == Phase::Lobby
-                && (last != (net.sport, net.course, net.weather) || old_phase != Phase::Lobby)
-            {
-                let setup = self.garage.load(&self.name, net.course, net.weather);
-                if self.page == Page::Workshop {
-                    self.extras.kit = setup.tune.kit;
-                    self.garage.reset(setup);
-                }
-                if self.page == Page::Garage {
-                    self.garage.reset(setup);
-                    self.course_clock = 0.;
-                    self.error.clear();
-                }
-                net.prepare(
-                    setup.tune,
-                    matches!(self.page, Page::Garage | Page::Workshop),
-                );
-            }
-            let r = net.local().map(|p| p.rider).unwrap_or_default();
-            if phase == Phase::Disconnected {
-                let msg = net
-                    .error
-                    .take()
-                    .unwrap_or_else(|| "Verbindung getrennt.".into());
-                self.net = None;
-                self.track.activate();
-                self.go(Page::Home);
-                self.error = msg;
-            } else if phase != old_phase {
+            let (phase, count) = session.local_clock(session.me);
+            let r = session.local().map(|p| p.rider).unwrap_or_default();
+            if phase != old_phase {
                 match phase {
-                    Phase::Lobby => {
+                    Phase::Ready => {
                         self.season.table = false;
                         self.go(Page::Waiting);
                     }
                     Phase::Countdown => self.new_run(),
-                    Phase::Racing if !matches!(self.page, Page::Run | Page::QuitRace) => {
-                        self.go(Page::Run)
-                    }
+                    Phase::Racing if self.page != Page::Run => self.go(Page::Run),
                     Phase::Results => {
                         self.cup_finish();
                         self.go(Page::Results);
@@ -961,11 +845,19 @@ impl Game {
         }
         for (i, &s) in splits().iter().enumerate() {
             if !self.r.out() && prev.s < s && self.r.s >= s {
-                let elapsed = self.r.result() - (self.r.s - s) / self.r.speed.max(0.01);
+                let elapsed = self
+                    .session
+                    .as_ref()
+                    .and_then(Session::local)
+                    .and_then(|p| p.splits[i])
+                    .map_or_else(
+                        || self.r.result() - (self.r.s - s) / self.r.speed.max(0.01),
+                        |cs| cs as f32 * 0.01,
+                    );
                 self.splits[i] = elapsed;
                 self.feedback = format!("Z{}    {}", i + 1, stamp(elapsed));
                 self.warning = None;
-                if self.net.is_none() {
+                if self.session.is_none() {
                     if let Some(p) = self.records.split(i) {
                         self.feedback += &format!("    {:+.2} S", elapsed - p).replace('.', ",");
                         self.warning = (elapsed > p).then_some(Warning::SlowerSplit);
@@ -974,10 +866,35 @@ impl Game {
                 self.ttl = 2.3;
             }
         }
+        // Rekord und Geist verwenden weiter ausschließlich self.r.
+        // Der Auslauf beginnt mit der lokalen Zielüberquerung, auch im KI-Feld.
         if self.r.finished() && !prev.finished() {
             self.sound(Cue::Finish);
+            if (crate::race::streif::active_ski()
+                || matches!(self.active_course(), Track::Streif | Track::Schladming))
+                && matches!(self.page, Page::Run | Page::Results)
+            {
+                self.view.runout = Some(Runout::new(&self.r));
+            }
+        }
+        if let Some(run) = &mut self.view.runout {
+            if !self.r.finished() {
+                self.view.runout = None;
+            } else if self.page != Page::Pause {
+                let elapsed = if prev.finished() {
+                    dt
+                } else {
+                    (dt - (self.r.time - prev.time)).clamp(0., dt)
+                };
+                run.advance(&self.r, elapsed);
+                if run.stopped() && self.page == Page::Results {
+                    self.view.runout = None;
+                }
+            }
         }
         let setup = self.active_setup();
+        let music = self.selected_music();
+        let helmet = self.helmet() && (self.page == Page::Run || self.view.runout.is_some());
         if let Some(a) = &mut self.audio {
             use crate::audio::MusicScene;
             if ski()
@@ -993,6 +910,11 @@ impl Game {
                 {
                     a.plant();
                 }
+                // Die Beläge greifen beim Aufsetzen nach dem ersten Schub.
+                let slide = SKI_TOUCHDOWN;
+                if prev.time < slide && self.r.time >= slide && self.r.brake < 0.5 {
+                    a.skate_push(0., 0.64 * (1. - self.r.brake), 0.);
+                }
                 if course::slalom()
                     && self.r.shift >= prev.shift
                     && !input.brake
@@ -1003,23 +925,38 @@ impl Game {
                         a.skate_push(stride.side, stride.weight, stride.poles);
                     }
                 }
-                if let Some(gate) = gates().get(prev.next_gate) {
-                    let contact_s = if course::slalom() {
-                        gate.s - crate::slalom::HAND_LEAD
-                    } else {
-                        gate.s
-                    };
-                    if prev.s <= contact_s && self.r.s > contact_s {
+                // Die obere Stange des zweiten Längstores folgt nur 90 cm
+                // nach der ersten Drehstange. Auch ein langes Bild erfasst beide.
+                for gate in gates().iter().skip(prev.next_gate).take(2) {
+                    for side in [-1., 1.] {
+                        let base = crate::slalom::post(gate, side);
+                        let contact_s = if course::slalom() {
+                            base.s - crate::slalom::HAND_LEAD
+                        } else {
+                            base.s
+                        };
+                        if prev.s > contact_s || self.r.s <= contact_s {
+                            continue;
+                        }
                         let u = (contact_s - prev.s) / (self.r.s - prev.s);
                         let r = self.r.at_fraction(&prev, u);
-                        for side in [-1., 1.] {
-                            for &offset in gate_offsets() {
-                                let post = Gate {
-                                    half: gate.half + offset,
-                                    ..*gate
-                                };
-                                let contact = ski_gate_contact(&r, &post, side);
-                                if contact.strength > 0. {
+                        for &offset in gate_offsets() {
+                            let post = Gate {
+                                half: base.half + offset,
+                                ..base
+                            };
+                            let contact = ski_gate_contact(&r, &post, side);
+                            if contact.strength > 0. {
+                                if course::slalom() {
+                                    let time = prev.time + u * (self.r.time - prev.time);
+                                    a.slalom_hit(
+                                        side,
+                                        contact.strength,
+                                        contact.height,
+                                        r.speed,
+                                        time,
+                                    );
+                                } else {
                                     a.gate_hit(side, contact.strength);
                                 }
                             }
@@ -1028,51 +965,59 @@ impl Game {
                 }
             }
             let music_scene = match self.page {
+                Page::Pause if self.options.open => MusicScene::Menu,
                 Page::Pause => MusicScene::Pause,
                 Page::Results if self.r.out() => MusicScene::Pause,
                 Page::Results => MusicScene::Finish,
-                Page::Run | Page::QuitRace if self.phase == Phase::Countdown => {
-                    MusicScene::Countdown
-                }
-                Page::Run | Page::QuitRace if self.r.finished() => MusicScene::Finish,
-                Page::Run | Page::QuitRace => MusicScene::Race,
+                Page::Run if self.phase == Phase::Countdown => MusicScene::Countdown,
+                Page::Run if self.r.finished() => MusicScene::Finish,
+                Page::Run => MusicScene::Race,
                 _ => MusicScene::Menu,
             };
-            a.scene(self.music, music_scene, &self.r);
-            setup.during(|| {
-                a.update(
-                    self.phase == Phase::Racing && !self.r.done() && self.page != Page::Pause,
-                    &self.r,
-                    self.muted,
-                )
-            });
+            let rider = self.view.runout.as_ref().map_or(&self.r, |run| &run.rider);
+            let moving = self
+                .view
+                .runout
+                .as_ref()
+                .map_or(self.phase == Phase::Racing && !self.r.done(), |run| {
+                    !run.stopped()
+                });
+            a.perspective(helmet, music_scene, rider);
+            a.scene(music, music_scene, self.countdown, rider);
+            setup.during(|| a.update(moving && self.page != Page::Pause, rider, self.muted));
         }
     }
     pub fn draw(&mut self, c: &mut Canvas) {
-        crate::biathlon::activate(self.biathlon.is_some());
-        crate::jump::activate(self.jumping.as_ref().map(|j| j.hill));
-        if let Some(j) = &mut self.jumping {
-            j.draw(c, &mut self.view, self.reduced);
-            return;
-        }
-        if let Some(b) = &mut self.biathlon {
-            b.draw(c, &mut self.view, self.reduced);
-            return;
-        }
         self.active_sport().activate();
         self.active_course().activate();
         self.active_setup().during(|| self.draw_scene(c));
+        if !self.options.blur {
+            self.view.scene.shutter = glam::Vec4::ZERO;
+        }
+        // Der Fahrer rollt nach der Zeitnahme weiter, seine Zielzeit bleibt stehen.
+        if self.view.s > length() - 210. {
+            match self.active_course() {
+                Track::Streif => finish_clock(&mut self.view.mesh, self.r.result()),
+                Track::Schladming => planai::display(
+                    &mut self.view.mesh,
+                    self.r.result(),
+                    self.view.scene.eye.truncate(),
+                    self.view.scene.daylight.y > 0.5,
+                ),
+                track if !track.is_slalom() => {
+                    crate::geometry::downhill::clock(&mut self.view.mesh, self.r.result())
+                }
+                _ => {}
+            }
+        }
     }
     fn draw_scene(&mut self, c: &mut Canvas) {
         c.v.clear();
         self.buttons.clear();
-        let menu = !matches!(
-            self.page,
-            Page::Run | Page::Pause | Page::QuitRace | Page::Results
-        );
-        let id = self.net.as_ref().map_or(0, |n| n.me).min(7);
+        let menu = !matches!(self.page, Page::Run | Page::Pause | Page::Results);
+        let id = self.session.as_ref().map_or(0, |n| n.me).min(7);
         self.view.looks.fill(self.look);
-        if let Some(n) = &self.net {
+        if let Some(n) = &self.session {
             for p in &n.players {
                 self.view.looks[p.id as usize] = p.look;
             }
@@ -1081,6 +1026,23 @@ impl Game {
             self.view.looks[0] = self.outfits.draft;
         } else if self.page == Page::Waiting && self.cup_session() {
             self.view.looks[0] = self.look;
+        }
+        if let Some(run) = self.view.runout {
+            let camera = self.race_camera(id);
+            self.view.camera(&run.rider, self.time, c.w / c.h, camera);
+            self.view
+                .model(&run.rider, id, self.time, true, true, false);
+            if matches!(self.page, Page::Pause) {
+                self.view.scene.shutter = glam::Vec4::ZERO;
+                if self.options.open {
+                    self.options_screen(c);
+                } else {
+                    self.pause(c);
+                }
+            } else {
+                self.runout_hud(c, &run);
+            }
+            return;
         }
         let podium = (self.page == Page::Results && !self.r.out()).then_some(id);
         let camera = if let Some((winners, looks, kits)) = self.awards() {
@@ -1097,7 +1059,7 @@ impl Game {
             Camera::Wreck
         } else if let Some(id) = podium {
             Camera::Podium(id)
-        } else if !menu && self.phase == Phase::Countdown && self.countdown > 2. {
+        } else if !menu && !self.helmet() && self.phase == Phase::Countdown && self.countdown > 2. {
             Camera::Start((3. - self.countdown).max(0.))
         } else if self.page == Page::Outfit {
             Camera::Outfit {
@@ -1114,7 +1076,7 @@ impl Game {
                 Camera::Rider
             }
         } else {
-            Camera::Race { near: self.near }
+            self.race_camera(id)
         };
         self.view.camera(&self.r, self.time, c.w / c.h, camera);
         if self.page != Page::Run || self.phase != Phase::Racing {
@@ -1122,13 +1084,19 @@ impl Game {
         }
         if self.slalom_help
             && course::slalom()
-            && matches!(camera, Camera::Race { .. })
+            && matches!(camera, Camera::Race { .. } | Camera::Helmet(_))
             && !self.r.done()
             && !self.r.out()
             && matches!(self.phase, Phase::Countdown | Phase::Racing)
         {
-            // Nur die lokale Kamera kennt die Fahrhilfe. Der Host wertet die Tore unverändert.
+            // Die Fahrhilfe verändert nur die Darstellung der Strecke.
             self.view.scene.slalom_guide = match gates().get(self.r.next_gate) {
+                Some(g) if crate::slalom::closed(g) => {
+                    let side = g.x.signum();
+                    let upper = crate::slalom::post(g, side);
+                    // Negative Länge für eine Torlinie in Fahrtrichtung.
+                    glam::vec4(self.r.s, g.s, upper.x + side * upper.half, upper.s - g.s)
+                }
                 Some(g) => glam::vec4(self.r.s, g.s, g.x, g.half),
                 None => glam::vec4(self.r.s, length(), 0., 0.),
             };
@@ -1143,7 +1111,7 @@ impl Game {
         } else if let Some(offset) = start.filter(|_| !self.r.done()) {
             self.r.time + offset
         } else {
-            self.net.as_ref().map_or(self.r.time, |n| {
+            self.session.as_ref().map_or(self.r.time, |n| {
                 n.players.iter().map(|p| p.rider.time).fold(0., f32::max)
             })
         };
@@ -1153,23 +1121,28 @@ impl Game {
             || !matches!(self.phase, Phase::Racing | Phase::Countdown)
         {
             0
-        } else if let Some(net) = &self.net {
-            for (slot, p) in field.iter_mut().zip(&net.players) {
+        } else if let Some(session) = &self.session {
+            for (slot, p) in field.iter_mut().zip(&session.players) {
                 *slot = (p.id, p.rider);
             }
-            net.players.len().min(field.len())
+            session.players.len().min(field.len())
         } else {
             1
         };
         self.view.gates(&field[..count], race_clock);
         if !menu && podium.is_none() && !matches!(camera, Camera::Awards(_)) {
-            if self.r.s < 10. {
-                self.grid.draw(&mut self.view.mesh, race_clock);
+            if self.r.s < 16. && start.is_some() {
+                let elapsed = if self.phase == Phase::Countdown {
+                    -self.countdown
+                } else {
+                    self.r.time
+                };
+                self.grid.draw(&mut self.view.mesh, elapsed);
             }
             if start.is_some() {
                 self.view.model(&self.r, id, self.time, true, true, false);
             }
-            if let Some(n) = &self.net {
+            if let Some(n) = &self.session {
                 // Bevorzugt die nächsten drei sichtbaren Konkurrenten für die feinen Netze.
                 let distance = |r: &Rider| (self.r.s - r.s).hypot(self.r.x - r.x);
                 let mut nearby: Vec<_> = n.players.iter().collect();
@@ -1179,7 +1152,12 @@ impl Game {
                     let Some(delay) = self.grid.delay(p.id) else {
                         continue;
                     };
+                    // Nur der eigene Fahrer steht im Starttor. Das übrige Feld
+                    // erscheint erst nach dem individuellen Abstoß auf der Strecke.
                     if p.id == id
+                        || self.phase == Phase::Countdown
+                        || race_clock < delay
+                        || p.rider.s < 3.
                         || p.rider.s < self.r.s - 1.6
                         || p.rider.s > self.r.s + 145.
                         || p.rider.finished() && self.r.finished()
@@ -1202,7 +1180,7 @@ impl Game {
                     if detailed {
                         budget -= 1;
                     }
-                    self.view.start_countdown = (race_clock < delay).then_some(delay - race_clock);
+                    self.view.start_countdown = None;
                     self.view
                         .model(&p.rider, p.id, self.time, detailed, true, overlap);
                 }
@@ -1216,6 +1194,10 @@ impl Game {
                     }
                 }
             }
+        }
+        if self.options.open {
+            self.options_screen(c);
+            return;
         }
         if matches!(self.page, Page::Workshop | Page::Bots) {
             self.extra_screen(c);
@@ -1241,7 +1223,7 @@ impl Game {
         }
         if self.music_notice > 0. && self.page == Page::Run {
             c.plate(42., 196., 292., 39., DARK, 0.9);
-            c.label(self.music_label(), 61., 223., 19., ICE);
+            c.fit(self.music_label(), 61., 223., 19., 254., ICE);
         }
         if self.page != Page::Garage && !self.error.is_empty() {
             c.plate(62., c.h - 118., 652., 39., 0x922410, 0.98);
@@ -1252,8 +1234,8 @@ impl Game {
         }
     }
     pub fn preview(&mut self, s: f32) {
-        if self.page != Page::Run && self.net.is_none() {
-            self.grid.set([(0, self.look.marker(0))], None);
+        if self.page != Page::Run && self.session.is_none() {
+            self.grid.set(None);
         }
         self.go(Page::Run);
         self.phase = Phase::Racing;
@@ -1305,7 +1287,7 @@ impl Game {
         self.new_run();
         for _ in 0..8000 {
             self.update(0.04, self.setup.during(|| autopilot(&self.r)));
-            if self.page == Page::Results {
+            if self.page == Page::Results && self.view.runout.is_none() {
                 return;
             }
         }
@@ -1461,100 +1443,44 @@ impl Game {
     }
 
     pub fn preview_start(&mut self, c: &mut Canvas, mut capture: impl FnMut(&View, &Canvas, &str)) {
-        // Die mittlere Box liegt direkt unter der Deckenleuchte.
         let mut solo = Self::new(false);
         solo.new_run();
-        for _ in 0..49 {
-            solo.update(0.05, Input::default());
-        }
-        for (near, tag) in [(false, "Einzelstart"), (true, "EinzelstartNah")] {
-            solo.near = near;
+        let mut step = 0;
+        for (target, view, tag) in [
+            (10, RaceView::Chase, "Starthaus"),
+            (30, RaceView::Chase, "Einzelstart"),
+            (47, RaceView::Near, "EinzelstartNah"),
+            (58, RaceView::Chase, "Abdruck"),
+            (64, RaceView::Chase, "Startstab"),
+            (85, RaceView::Chase, "Ausfahrt"),
+        ] {
+            while step < target {
+                solo.update(0.05, Input::default());
+                step += 1;
+            }
+            solo.race_view = view;
             solo.draw(c);
             capture(&solo.view, c, tag);
         }
-        let (host, mut peers) = Session::local_grid(8).unwrap();
-        let mut host = host;
-        host.configure(self.track, self.setup);
-        self.net = Some(host);
-        self.go(Page::Waiting);
-        for step in 0..120 {
-            for p in &mut peers {
-                p.update(0.05, Input::default());
-            }
-            self.update(0.05, Input::default());
-            if step == 10 {
-                assert_eq!(self.net.as_ref().unwrap().players.len(), 8);
-                self.act(Act::Start);
-            }
-            if step == 20 || step == 61 || step == 74 || step == 103 {
-                let name = match step {
-                    20 => "Startfeld",
-                    61 => "Achterstart",
-                    74 => "Klappen",
-                    _ => "Starttor",
-                };
-                let players = &self.net.as_ref().unwrap().players;
-                for (i, p) in players.iter().enumerate() {
-                    if step < 70 {
-                        assert_eq!(p.rider.s, 0.);
-                        assert_eq!(p.rider.x, (i as f32 - 3.5) * crate::start::LANE);
-                    } else {
-                        assert!(p.rider.s > 0.);
-                        assert_eq!(p.rider.time, players[0].rider.time);
-                    }
-                }
-                self.draw(c);
-                capture(&self.view, c, name);
-            }
-        }
-        assert!(peers.iter().all(|p| p.phase == Phase::Racing));
     }
-    pub fn preview_lan(&mut self, c: &mut Canvas, mut frame: impl FnMut(&View, &Canvas, &str)) {
-        let (host, mut peers) = Session::local_grid(4).unwrap();
-        let mut host = host;
-        host.configure(self.track, self.setup);
-        self.net = Some(host);
-        self.addresses = "127.0.0.1".into();
-        self.phase = Phase::Lobby;
-        self.go(Page::Waiting);
-        for _ in 0..15 {
-            for p in &mut peers {
-                p.update(0.05, Input::default());
-            }
-            self.update(0.05, Input::default());
-        }
-        assert_eq!(self.net.as_ref().unwrap().players.len(), 4);
+
+    pub fn preview_ai(&mut self, c: &mut Canvas, mut frame: impl FnMut(&View, &Canvas, &str)) {
+        self.go(Page::Bots);
+        self.extras.field = crate::bots::Field::default();
+        self.extra(Extra::Single);
+        assert_eq!(self.session.as_ref().unwrap().players.len(), 4);
         self.draw(c);
-        frame(&self.view, c, "Lobby");
-        self.key(Key::Enter, None);
+        frame(&self.view, c, "Vorbereitung");
+        self.act(Act::Start);
         assert!(self.phase == Phase::Countdown);
         let mut shot = 0;
         let mut start_shot = 0;
         for _ in 0..14000 {
-            for (i, p) in peers.iter_mut().enumerate() {
-                let r = p.local().unwrap().rider;
-                let mut input = Setup {
-                    weather: p.weather,
-                    tune: p.selected_tune(),
-                }
-                .during(|| autopilot(&r));
-                if r.s < 90. {
-                    input.steer = 0.;
-                    input.tuck = i != 2;
-                } else if i == 1 && r.s > 700. {
-                    input.tuck = false;
-                }
-                p.update(0.05, input);
-            }
-            let input = if self.r.s < 90. {
-                Input::default()
-            } else {
-                self.setup.during(|| autopilot(&self.r))
-            };
+            let input = self.setup.during(|| autopilot(&self.r));
             self.update(0.05, input);
             let start = match start_shot {
                 0 if self.countdown <= 2.46 => Some("Starthaus"),
-                1 if self.countdown <= 1.47 => Some("Startboxen"),
+                1 if self.countdown <= 1.47 => Some("Startuhr"),
                 2 if self.phase == Phase::Racing && self.r.time >= 0.08 => Some("Startsignal"),
                 3 if self.r.s >= 3.55 => Some("Ausfahrt"),
                 _ => None,
@@ -1569,25 +1495,13 @@ impl Game {
                 frame(&self.view, c, if shot == 0 { "Duell" } else { "Kurve" });
                 shot += 1;
             }
-            if self.phase == Phase::Results {
+            if self.phase == Phase::Results && self.view.runout.is_none() {
                 break;
             }
         }
         assert!(self.phase == Phase::Results && self.page == Page::Results);
         self.draw(c);
         frame(&self.view, c, "Ziel");
-        for _ in 0..8 {
-            for p in &mut peers {
-                p.update(0.05, Input::default());
-            }
-            self.update(0.05, Input::default());
-        }
-        for p in peers {
-            assert_eq!(p.phase, Phase::Results);
-            for (a, b) in p.players.iter().zip(&self.net.as_ref().unwrap().players) {
-                assert_eq!(a.rider, b.rider);
-            }
-        }
     }
 }
 
@@ -1629,32 +1543,119 @@ mod tests {
         })
     }
     #[test]
-    fn lan_guest_follows_ski_host_then_returns_to_sled() {
-        Sport::Rodel.during(|| {
-            Track::Streif.during(|| {
-                let (mut host, mut peers) = Session::local_grid(2).unwrap();
-                host.sport = Sport::Schi;
-                let mut guest = Game::new(false);
-                guest.net = peers.pop();
-                guest.go(Page::Waiting);
-                for _ in 0..20 {
-                    host.update(0.05, Input::default());
-                    guest.update(0.05, Input::default());
+    fn helmet_is_a_local_streif_option() {
+        for sport in [Sport::Schi, Sport::Rodel] {
+            sport.during(|| {
+                Track::Streif.during(|| {
+                    let mut g = Game::new(false);
+                    g.new_run();
+                    let mut canvas = Canvas::new(1280, 720);
+                    g.key(Key::KeyC, None);
+                    assert_eq!(g.race_view, RaceView::Near);
+                    g.key(Key::KeyC, None);
+                    assert!(g.helmet());
+                    g.draw(&mut canvas);
+                    assert!(g.view.scene.eye.truncate().distance(frame(0.).p) < 1.6);
+                    g.preview(160.);
+                    let unchanged = g.r;
+                    g.draw(&mut canvas);
+                    assert!(g.view.mesh.v.iter().any(|v| v.kind == 46.));
+                    let at = g.view.mesh.v.len();
+                    g.view.model(&g.r, 7, g.r.time, true, true, false);
+                    assert!(g.view.mesh.v.len() > at);
+                    assert!(g.view.mesh.v[at..].iter().all(|v| v.kind != 46.));
+                    let eye = g.view.scene.eye.truncate();
+                    assert!(eye.distance(track(g.r.s, g.r.x) + Vec3::Y * g.r.air) < 1.7);
+                    g.key(Key::KeyC, None);
+                    assert_eq!(g.race_view, RaceView::Chase);
+                    g.draw(&mut canvas);
+                    assert!(g.view.scene.eye.truncate().distance(eye) > 2.);
+                    assert!(g.view.mesh.v.iter().all(|v| v.kind != 46.));
+                    assert_eq!(g.r, unchanged);
+                    g.select_helmet();
+                    g.r.fall = 1;
+                    assert!(!g.helmet());
+                    g.new_run();
+                    assert!(g.helmet());
+                })
+            });
+        }
+    }
+    #[test]
+    fn camera_key_moves_the_listener_in_both_disciplines() {
+        Sport::Schi.during(|| {
+            for track in [Track::Streif, Track::Schladming] {
+                track.during(|| {
+                    let capture = |switches| {
+                        let mut game = Game::new(false);
+                        game.audio = Some(Audio::offline());
+                        game.new_run();
+                        game.preview(152.);
+                        for _ in 0..switches {
+                            game.key(Key::KeyC, None);
+                        }
+                        game.update(STEP, autopilot(&game.r));
+                        let mut frames = Vec::new();
+                        let mut write = Audio::record_effects();
+                        for _ in 0..7 {
+                            write(game.audio.as_ref().unwrap(), &mut frames);
+                        }
+                        frames
+                    };
+                    let chase = capture(0);
+                    assert!(chase == capture(1));
+                    assert!(chase != capture(2));
+                    assert!(chase == capture(3));
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn helmet_cycle_follows_discipline_and_course() {
+        for sport in [Sport::Schi, Sport::Rodel] {
+            sport.during(|| {
+                for track in course::ALL.into_iter().chain(course::SLALOMS) {
+                    track.during(|| {
+                        let mut g = Game::new(false);
+                        g.new_run();
+                        let available = sport == Sport::Schi || track == Track::Streif;
+                        g.select_helmet();
+                        assert_eq!(g.helmet(), available, "{track:?} {sport:?}");
+                        // Auf Rodelstrecken ohne Helmsicht greift die Verfolgerkamera.
+                        g.race_view = RaceView::Helmet;
+                        assert_eq!(g.race_camera(6) == Camera::Helmet(6), available);
+                        if available {
+                            g.key(Key::KeyC, None);
+                            assert_eq!(g.race_view, RaceView::Chase);
+                        }
+                        assert!(g.race_camera(6) == Camera::Race { near: false });
+                        g.key(Key::KeyC, None);
+                        assert_eq!(g.race_view, RaceView::Near);
+                        g.key(Key::KeyC, None);
+                        assert_eq!(g.helmet(), available);
+                        if available {
+                            g.key(Key::KeyC, None);
+                        }
+                        assert_eq!(g.race_view, RaceView::Chase);
+                        // Bei drei Ansichten geht es rückwärts direkt zum Helm.
+                        g.key(Key::Escape, None);
+                        assert!(g.page == Page::Pause);
+                        g.change_setting(Setting::Camera, false);
+                        assert_eq!(
+                            g.race_view,
+                            if available {
+                                RaceView::Helmet
+                            } else {
+                                RaceView::Near
+                            }
+                        );
+                        g.change_setting(Setting::Camera, true);
+                        assert_eq!(g.race_view, RaceView::Chase);
+                    })
                 }
-                assert_eq!(guest.active_sport(), Sport::Schi);
-                guest.key(Key::KeyS, None);
-                assert_eq!(guest.active_sport(), Sport::Schi);
-                assert!(host.start());
-                for _ in 0..100 {
-                    host.update(0.05, Input::default());
-                    guest.update(0.05, Input::default());
-                }
-                assert!(guest.r.s > 0. && guest.active_sport() == Sport::Schi);
-                guest.act(Act::Leave);
-                assert_eq!(guest.active_sport(), Sport::Rodel);
-                assert!(!ski());
             })
-        })
+        }
     }
     #[test]
     fn home_switches_models_without_changing_race_camera() {
@@ -1664,13 +1665,90 @@ mod tests {
         let with_rider = game.view.mesh.i.len();
         game.key(Key::KeyC, None);
         game.draw(&mut canvas);
-        assert!(game.sled_only && !game.near && game.view.mesh.i.len() < with_rider);
+        assert!(
+            game.sled_only
+                && game.race_view == RaceView::Chase
+                && game.view.mesh.i.len() < with_rider
+        );
         game.mouse(vec2(1220., 758.));
         game.click();
         game.draw(&mut canvas);
-        assert!(!game.sled_only && !game.near);
+        assert!(!game.sled_only && game.race_view == RaceView::Chase);
         assert_eq!(game.view.mesh.i.len(), with_rider);
     }
+    #[test]
+    fn streif_runout_only_moves_the_local_model_after_timekeeping() {
+        Track::Streif.during(|| {
+            Sport::Schi.during(|| {
+                let mut g = Game::new(false);
+                g.new_run();
+                let mut c = Canvas::new(1280, 720);
+                g.preview(length() - 0.7);
+                g.r.penalty = 2.;
+                g.update(0.05, Input::default());
+                let finish = g.r;
+                assert!(finish.finished());
+                assert_eq!(g.records.best("Gast"), Some(finish.result()));
+                g.draw(&mut c);
+                assert!(g.buttons.is_empty());
+                for view in [RaceView::Chase, RaceView::Near, RaceView::Helmet] {
+                    g.race_view = view;
+                    g.update(0.2, Input::default());
+                    g.draw(&mut c);
+                    assert!(g.view.s > length() && g.view.scene.eye.is_finite());
+                    assert_eq!(g.r, finish);
+                }
+                for _ in 0..22 {
+                    g.update(0.2, Input::default());
+                }
+                g.draw(&mut c);
+                assert!(g.view.runout.is_none() && !g.buttons.is_empty());
+                assert_eq!(g.r, finish);
+                g.new_run();
+                assert_eq!(g.records.ghost(finish.time), Some(finish));
+                assert!(g.records.ghost(finish.time + STEP).is_none());
+            })
+        });
+    }
+
+    #[test]
+    fn enter_skips_downhill_runout_without_changing_result() {
+        for sport in [Sport::Schi, Sport::Rodel] {
+            sport.during(|| {
+                for course in course::ALL {
+                    course.during(|| {
+                        let mut g = Game::new(false);
+                        g.new_run();
+                        // Mit Strafzeit aus dem letzten Tor über die Ziellinie.
+                        g.phase = Phase::Racing;
+                        g.r.s = length() - 0.8;
+                        g.r.speed = 31.;
+                        g.r.time = 95.;
+                        g.r.penalty = 2.;
+                        g.r.next_gate = gates().len();
+                        g.update(0.1, Input::default());
+                        let finish = g.r;
+                        assert!(finish.finished());
+                        assert_eq!(
+                            g.view.runout.is_some(),
+                            sport == Sport::Schi || course == Track::Streif
+                        );
+                        if g.view.runout.is_some() {
+                            g.update(0.25, Input::default());
+                            let moving = g.view.runout.as_ref().unwrap();
+                            assert!(moving.rider.s > finish.s && moving.rider.speed < finish.speed);
+                            assert_eq!(g.r, finish);
+                            g.key(Key::Enter, None);
+                        }
+                        assert!(g.page == Page::Results && g.view.runout.is_none());
+                        assert_eq!(g.r, finish);
+                        assert_eq!(g.records.best("Gast"), Some(finish.result()));
+                    });
+                }
+            });
+        }
+    }
+
     #[test]
     fn time_trial_from_menu_to_finish() {
         let mut game = Game::new(false);
@@ -1720,7 +1798,7 @@ mod tests {
         game.release();
         assert!(game.outfits.angle > angle && game.outfits.drag.is_none());
         game.key(Key::KeyC, None);
-        assert!(game.outfits.zoom && !game.near);
+        assert!(game.outfits.zoom && game.race_view == RaceView::Chase);
         game.draw(&mut canvas);
         assert_eq!(game.view.looks[0].racer, 1);
         game.key(Key::Escape, None);
@@ -1837,26 +1915,55 @@ mod tests {
         assert_eq!(scenes, 6);
     }
     #[test]
+    fn music_follows_preview_and_respects_manual_selection() {
+        Track::Streif.during(|| {
+            let mut game = Game::new(false);
+            game.act(Act::Courses);
+            for course in course::ALL.into_iter().chain(course::SLALOMS) {
+                game.act(Act::Preview(course));
+                let expected = if course == Track::Streif {
+                    Song::Herzschlag
+                } else {
+                    Song::Mix2
+                };
+                assert_eq!(game.selected_music(), expected);
+            }
+            game.act(Act::Back);
+            assert_eq!(game.selected_music(), Song::Herzschlag);
+            game.track = Track::Lauberhorn;
+            game.act(Act::Music);
+            assert_eq!(game.selected_music(), Song::Mix1);
+            game.act(Act::Music);
+            game.track = Track::Streif;
+            assert_eq!(game.selected_music(), Song::Off);
+            game.act(Act::Music);
+            assert_eq!(game.selected_music(), Song::Herzschlag);
+        });
+    }
+
+    #[test]
     fn music_is_independent_of_sound_and_name_entry() {
         let mut game = Game::new(false);
-        for selected in [1, 0, 2] {
+        game.track = Track::Streif;
+        assert_eq!(game.selected_music(), Song::Herzschlag);
+        for selected in [Song::Mix2, Song::Mix1, Song::Off, Song::Herzschlag] {
             game.key(Key::KeyB, Some("b"));
-            assert_eq!(game.music, selected);
+            assert_eq!(game.selected_music(), selected);
             assert!(!game.muted);
         }
         game.key(Key::KeyM, None);
         assert!(game.muted);
         game.key(Key::KeyN, None);
         game.key(Key::KeyB, Some("b"));
-        assert_eq!(game.music, 2);
+        assert_eq!(game.selected_music(), Song::Herzschlag);
         assert!(game.edit.ends_with("b"));
     }
     #[test]
-    fn race_with_four_loopback_players() {
+    fn local_race_with_three_opponents() {
         let mut game = Game::new(false);
         let mut c = Canvas::new(1440, 810);
         let mut count = 0;
-        game.preview_lan(&mut c, |v, c, _| {
+        game.preview_ai(&mut c, |v, c, _| {
             assert!(!v.mesh.i.is_empty() && !c.v.is_empty());
             assert!(
                 v.mesh.v.len() <= MAX_DYNAMIC_VERTICES && v.mesh.i.len() <= MAX_DYNAMIC_INDICES
@@ -1931,131 +2038,44 @@ mod course_tests {
         })
     }
     #[test]
-    fn guests_follow_confirmed_course_switches() {
-        Track::Streif.during(|| {
-            let (host, mut peers) = Session::local_grid(2).unwrap();
-            let mut a = Game::new(false);
-            let mut b = Game::new(false);
-            a.net = Some(host);
-            b.net = peers.pop();
-            let step = |a: &mut Game, b: &mut Game| {
-                for _ in 0..15 {
-                    a.update(0.05, Input::default());
-                    b.update(0.05, Input::default());
+    fn home_buttons_reach_all_local_modes_by_mouse() {
+        Track::Beaver.during(|| {
+            Sport::Schi.during(|| {
+                for (position, expected) in [
+                    ((255., 384.), Page::Run),
+                    ((255., 469.), Page::Bots),
+                    ((255., 556.), Page::Cup),
+                    ((169., 627.), Page::Scores),
+                ] {
+                    let mut g = Game::new(false);
+                    let mut canvas = Canvas::new(1440, 810);
+                    g.draw(&mut canvas);
+                    g.mouse(vec2(position.0, position.1));
+                    assert!(g.clickable());
+                    g.click();
+                    assert!(g.page == expected);
                 }
-            };
-            a.go(Page::Waiting);
-            b.go(Page::Waiting);
-            step(&mut a, &mut b);
-            b.key(Key::KeyT, None);
-            assert!(b.page == Page::Waiting);
-            a.key(Key::KeyT, None);
-            a.key(Key::ArrowDown, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_course(), Track::Streif);
-            a.key(Key::Enter, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_course(), Track::Lauberhorn);
-            a.key(Key::KeyT, None);
-            a.key(Key::ArrowDown, None);
-            a.key(Key::Enter, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_course(), Track::Saslong);
-            a.key(Key::KeyT, None);
-            a.key(Key::ArrowDown, None);
-            a.key(Key::Enter, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_course(), Track::Stelvio);
-            a.key(Key::KeyT, None);
-            a.key(Key::ArrowDown, None);
-            a.key(Key::Enter, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_course(), Track::Kandahar);
-            a.key(Key::KeyT, None);
-            a.key(Key::ArrowDown, None);
-            a.key(Key::Enter, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_course(), Track::Corviglia);
-            a.key(Key::KeyT, None);
-            a.key(Key::ArrowDown, None);
-            a.key(Key::Enter, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_course(), Track::Nationale);
-            for &track in &course::ALL[7..] {
-                a.key(Key::KeyT, None);
-                a.key(Key::ArrowDown, None);
-                a.key(Key::Enter, None);
-                step(&mut a, &mut b);
-                assert_eq!(b.active_course(), track);
-            }
-            a.act(Act::Start);
-            step(&mut a, &mut b);
-            assert!(a.page == Page::Run && b.page == Page::Run);
-            assert_eq!(b.active_course(), Track::Zauchensee);
-            b.act(Act::Leave);
-            assert_eq!(b.active_course(), Track::Streif);
-        })
-    }
-    #[test]
-    fn kandahar_lan_finish() {
-        Track::Kandahar.during(|| {
-            let mut g = Game::new(false);
-            let mut c = Canvas::new(1440, 810);
-            g.preview_lan(&mut c, |_, _, _| {});
-            let racers = &g.net.as_ref().unwrap().players;
-            assert_eq!(racers.len(), 4);
-            assert!((12. ..75.).contains(&g.flight.result.unwrap().0));
-            assert!(racers
-                .iter()
-                .all(|p| p.rider.s == 3330. && p.rider.next_gate == 45));
-        })
-    }
-    #[test]
-    fn stelvio_lan_reaches_bormio() {
-        Track::Stelvio.during(|| {
-            let mut g = Game::new(false);
-            let mut c = Canvas::new(1440, 810);
-            g.preview_lan(&mut c, |_, _, _| {});
-            assert!(g
-                .net
-                .as_ref()
-                .unwrap()
-                .players
-                .iter()
-                .all(|p| p.rider.s == 3250. && p.rider.next_gate == 43));
+            })
         });
     }
+
     #[test]
-    fn saslong_lan_finish_and_jump() {
-        Track::Saslong.during(|| {
-            let mut g = Game::new(false);
-            let mut c = Canvas::new(1440, 810);
-            g.preview_lan(&mut c, |_, _, _| {});
-            assert!(g
-                .net
-                .as_ref()
-                .unwrap()
-                .players
-                .iter()
-                .all(|p| p.rider.s == 3446. && p.rider.next_gate == 43));
-            assert!((25. ..95.).contains(&g.flight.result.unwrap().0));
-            g.new_run();
-            assert!(g.flight.result.is_none());
-        });
-    }
-    #[test]
-    fn wengen_lan_finishes_after_streif_distance() {
-        Track::Lauberhorn.during(|| {
-            let mut g = Game::new(false);
-            let mut c = Canvas::new(1440, 810);
-            g.preview_lan(&mut c, |_, _, _| {});
-            assert!(g
-                .net
-                .as_ref()
-                .unwrap()
-                .players
-                .iter()
-                .all(|p| p.rider.s == 4480. && p.rider.next_gate == 48));
-        });
+    fn worldcup_shortcut_always_opens_a_local_season() {
+        for track in [Track::Beaver, Track::Schladming] {
+            track.during(|| {
+                Sport::Schi.during(|| {
+                    let mut g = Game::new(false);
+                    let mut canvas = Canvas::new(1440, 810);
+                    g.key(Key::KeyW, None);
+                    assert!(g.page == Page::Cup);
+                    g.draw(&mut canvas);
+                    g.key(Key::Enter, None);
+                    let race = g.session.as_ref().unwrap();
+                    assert!(race.cup.as_ref().unwrap().computer.is_some());
+                    assert_eq!(race.course.is_slalom(), track.is_slalom());
+                    assert!(race.players.iter().all(|p| p.rider.x == 0.));
+                })
+            });
+        }
     }
 }

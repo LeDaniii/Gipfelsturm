@@ -14,9 +14,9 @@ impl Game {
     pub(super) fn may_select(&self) -> bool {
         self.page == Page::Home
             || (self.page == Page::Waiting
-                && self.phase == Phase::Lobby
+                && self.phase == Phase::Ready
                 && !self.cup_session()
-                && self.net.as_ref().is_some_and(Session::is_host))
+                && self.session.is_some())
     }
     pub(super) fn active_course(&self) -> Track {
         if let Some((track, _)) = self.cup_preview() {
@@ -24,7 +24,7 @@ impl Game {
         } else if self.page == Page::Courses {
             self.draft_course
         } else {
-            self.net.as_ref().map_or(self.track, |n| n.course)
+            self.session.as_ref().map_or(self.track, |n| n.course)
         }
     }
 
@@ -64,7 +64,7 @@ impl Game {
             self.set_combo(self.draft_course, setup);
         }
         self.track.activate();
-        self.go(if self.net.is_some() {
+        self.go(if self.session.is_some() {
             Page::Waiting
         } else {
             Page::Home
@@ -82,8 +82,8 @@ impl Game {
         c.label("GIPFELSTURM", x + 56., y + 61., 18., WHITE);
         c.rect(x + 191., y + 46., 2., 16., FIRE, 1.);
         c.label(
-            if self.net.is_some() {
-                "RENNLOBBY"
+            if self.session.is_some() {
+                "KI-RENNEN"
             } else if ski() {
                 "SCHI ALPIN"
             } else {

@@ -76,6 +76,48 @@ pub const INFO: CourseInfo = CourseInfo {
     menu: 1884.,
 };
 
+// Auf der Schiabfahrt fällt der Flyway direkt aus dem Starthaus ab.
+// Die gewonnenen Höhenmeter laufen vor The Brink wieder aus. Start,
+// Ziel, die vier Sprünge und die gesamte Rodelstrecke bleiben gleich.
+const EXIT: f32 = 570.;
+pub(crate) fn ski_start() -> bool {
+    crate::course::active() == crate::course::Track::Beaver && crate::sport::ski()
+}
+
+pub(crate) fn flyway(s: f32) -> f32 {
+    const RAMP: f32 = 80.;
+    const DEPTH: f32 = 14.;
+    let t = s / RAMP;
+    if s < 0. {
+        // Die Tangente am Start benutzt auch die drei Meter vor der Linie.
+        2. * DEPTH * t
+    } else if s < RAMP {
+        DEPTH * t * (2. - t)
+    } else {
+        DEPTH * (1. - crate::race::blend(RAMP, EXIT, s))
+    }
+}
+
+// Das umliegende Gelände folgt der Startmulde, damit neben dem Netz
+// keine senkrechten Schneewände entstehen. Die Fluglinie bleibt frei.
+pub(crate) fn terrain_cut(x: f32, z: f32) -> f32 {
+    // Beim Geländeaufbau wird jedes Rasterfeld mehrfach abgetastet.
+    use glam::{Vec2, Vec3Swizzles};
+    use std::sync::OnceLock;
+    static AXIS: OnceLock<(Vec2, Vec2)> = OnceLock::new();
+    let &(start, axis) = AXIS.get_or_init(|| {
+        let start = frame(0.).p.xz();
+        (start, frame(EXIT).p.xz() - start)
+    });
+    let offset = glam::vec2(x, z) - start;
+    let u = offset.dot(axis) / axis.length_squared();
+    if !(0. ..1.).contains(&u) {
+        return 0.;
+    }
+    let distance = (offset - axis * u).length();
+    flyway(u * EXIT) * (1. - crate::race::blend(55., 145., distance))
+}
+
 const SNOW: u32 = 0xf6faff;
 const CEDAR: u32 = 0x7d4227;
 const TIMBER: u32 = 0x44291d;
@@ -210,6 +252,84 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
     if (start..start + 50.).contains(&2575.) {
         place(m, 2575., |m| {
             red_tail(m, vec3(half_width(2575.) + 21., 1.8, 0.))
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        course::Track,
+        race::{autopilot, Input, Rider},
+        sport::Sport,
+        weather::{Setup, OPTIONS},
+    };
+
+    #[test]
+    fn flyway_accelerates_through_two_turns_on_skis() {
+        Track::Beaver.during(|| {
+            Sport::Schi.during(|| {
+                for weather in OPTIONS {
+                    Setup {
+                        weather,
+                        tune: weather.recommended(Track::Beaver),
+                    }
+                    .during(|| {
+                        let mut r = Rider::new(0.);
+                        let mut keys = Input::default();
+                        for i in 0..1200 {
+                            // Digitale A/D-Tasten mit 50 ms zwischen Korrekturen.
+                            if i % 6 == 0 {
+                                keys = autopilot(&r);
+                                keys.steer = keys.steer.round();
+                            }
+                            r.step(keys);
+                            if i == 599 {
+                                assert!(r.speed * 3.6 > 57., "{weather:?} 5 s: {}", r.speed * 3.6);
+                            }
+                        }
+                        assert!(
+                            !r.out() && r.missed == 0 && r.next_gate >= 2,
+                            "{weather:?} {r:?}"
+                        );
+                        assert!(
+                            (64. ..90.).contains(&(r.speed * 3.6)),
+                            "{weather:?} 10 s: {}",
+                            r.speed * 3.6
+                        );
+                    });
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn flyway_is_local_and_independent_of_sport_switches() {
+        Track::Beaver.during(|| {
+            let sled = Sport::Rodel.during(|| frame(65.));
+            assert!((-6. ..-4.).contains(&sled.p.y));
+            Sport::Schi.during(|| {
+                assert!(frame(0.).p.y.abs() < 0.01);
+                assert!(frame(65.).p.y < sled.p.y - 12.);
+                for i in 0..=EXIT as usize {
+                    let f = frame(i as f32);
+                    if i == 0 {
+                        assert_eq!(f.drop, 0.);
+                    } else {
+                        assert!(f.drop < 0. && f.drop > -0.5, "{i}: {}", f.drop);
+                    }
+                    let ground = crate::streif::lidar(f.p.x, f.p.z) - terrain_cut(f.p.x, f.p.z);
+                    assert!((ground - f.p.y).abs() < 5., "{i}: {ground} {}", f.p.y);
+                }
+                for at in [EXIT + 4., INFO.lips[0], INFO.length] {
+                    let ski = frame(at);
+                    let rodel = Sport::Rodel.during(|| frame(at));
+                    assert_eq!(ski.p, rodel.p);
+                    assert_eq!(ski.drop, rodel.drop);
+                }
+            });
+            assert_eq!(Sport::Rodel.during(|| frame(65.).p), sled.p);
         });
     }
 }

@@ -2,10 +2,12 @@ use super::*;
 
 impl Game {
     pub(super) fn music_label(&self) -> &'static str {
-        match self.music {
-            1 => "B   Hundertvierzig    /    Mix 1",
-            2 => "B   Hundertvierzig    /    Mix 2",
-            _ => "B   Musik aus",
+        match self.selected_music() {
+            Song::Koana => "B   Wer geht heit hoam? (Koana!)",
+            Song::Herzschlag => "B   Herzschlag am Hahnenkamm",
+            Song::Mix1 => "B   Hundertvierzig    /    Mix 1",
+            Song::Mix2 => "B   Hundertvierzig    /    Mix 2",
+            Song::Off => "B   Musik aus",
         }
     }
     #[allow(clippy::too_many_arguments)]
@@ -60,6 +62,66 @@ impl Game {
         }
         c.fit(txt, x + 7., y, 19., w - 16., WHITE);
     }
+    fn race_modes(&mut self, c: &mut Canvas, x: f32, top: f32) {
+        let trial = self.records.best(&self.name).map_or_else(
+            || "Erste Bestzeit setzen".into(),
+            |t| format!("Persönliche Bestzeit    {}", stamp(t)),
+        );
+        let season = if course::slalom() {
+            format!("{} Slaloms   ·   Zwei Läufe pro Ort", course::SLALOMS.len())
+        } else {
+            format!(
+                "{} Abfahrten   ·   Der bessere Lauf zählt",
+                course::ALL.len()
+            )
+        };
+        let modes = [
+            (Act::Solo, "ZEITFAHREN", trial, ""),
+            (
+                Act::Extra(Extra::Bots),
+                "KI-RENNEN",
+                self.extras.field.label(),
+                "K",
+            ),
+            (Act::Extra(Extra::Championship), "WELTCUP", season, "W"),
+        ];
+        for (i, (act, mode, detail, key)) in modes.into_iter().enumerate() {
+            let y = top + i as f32 * 87.;
+            let focus = self.buttons.len() == self.selected;
+            self.buttons.push(Button {
+                act,
+                pos: vec2(x, y),
+                size: vec2(498., 77.),
+            });
+            let stripe = if i == 2 { GOLD } else { ICE };
+            c.plate(x, y, 498., 77., if focus { FIRE } else { 0x102f4b }, 0.96);
+            c.plate(x, y, 5., 77., if focus { WHITE } else { stripe }, 1.);
+            c.big(mode, x + 28., y + 37., 36., WHITE);
+            c.fit(
+                &detail,
+                x + 27.,
+                y + 61.,
+                18.,
+                360.,
+                if focus { WHITE } else { ICE },
+            );
+            let hint = if focus { "ENTER" } else { key };
+            if !hint.is_empty() {
+                c.right(
+                    0,
+                    hint,
+                    x + 476.,
+                    y + 45.,
+                    18.,
+                    if focus { WHITE } else { ICE },
+                );
+            }
+        }
+        let y = top + 263.;
+        self.button(c, Act::Scores, "BESTZEITEN", "", x, y, 240., 55.);
+        self.button(c, Act::Options, "OPTIONEN", "O", x + 258., y, 240., 55.);
+    }
+
     pub(super) fn menu(&mut self, c: &mut Canvas) {
         let (w, h) = (c.w, c.h);
         let y = (h - 810.) * 0.5;
@@ -99,53 +161,7 @@ impl Game {
             let name = format!("{}   ·   Name ändern   [N]", self.name);
             c.plate(x + 3., y + 295., 9., 24., FIRE, 1.);
             c.fit(&name, x + 28., y + 315., 22., 395., WHITE);
-            self.button(c, Act::Solo, "ZEITFAHREN", "SOLO", x, y + 342., 456., 59.);
-            self.button(
-                c,
-                Act::Host,
-                "RENNEN ERSTELLEN",
-                "LAN",
-                x,
-                y + 410.,
-                456.,
-                59.,
-            );
-            self.button(c, Act::Search, "BEITRETEN", "LAN", x, y + 478., 456., 59.);
-            self.button(
-                c,
-                Act::Cup(CupAction::Open),
-                if course::slalom() {
-                    "SLALOM-WELTCUP"
-                } else {
-                    "BÜRO-WELTCUP"
-                },
-                "W   /   LAN",
-                x,
-                y + 546.,
-                456.,
-                59.,
-            );
-            c.plate(x, y + 546., 5., 59., GOLD, 1.);
-            self.button(
-                c,
-                Act::Extra(Extra::Bots),
-                "KI-RENNEN",
-                "K",
-                x,
-                y + 614.,
-                223.,
-                54.,
-            );
-            self.button(
-                c,
-                Act::Scores,
-                "BESTZEITEN",
-                "",
-                x + 234.,
-                y + 614.,
-                222.,
-                54.,
-            );
+            self.race_modes(c, x, y + 340.);
             if self.buttons.len() == self.selected {
                 c.rect(x + 28., y + 322., 278., 2., FIRE, 1.);
             }
@@ -170,7 +186,7 @@ impl Game {
             );
             c.plate(x, y + 225., 4., 41., FIRE, 1.);
             c.mid(0, "T   STRECKE", x + 62., y + 253., 18., WHITE);
-            self.action(c, Act::Music, self.music_label(), x, y + 706., 293.);
+            self.action(c, Act::Music, self.music_label(), x, y + 701., 338.);
             self.action(
                 c,
                 Act::Sound,
@@ -179,13 +195,14 @@ impl Game {
                 } else {
                     "M   Ton an"
                 },
-                x,
-                y + 757.,
-                127.,
+                x + 368.,
+                y + 701.,
+                130.,
             );
-            self.action(c, Act::Help, "F1   Hilfe", x + 129., y + 757., 108.);
-            c.label("F11   Vollbild", x + 253., y + 757., 19., ICE);
-            self.action(c, Act::Quit, "Esc   Beenden", x + 388., y + 757., 148.);
+            c.rect(x, y + 721., 498., 1., ICE, 0.26);
+            self.action(c, Act::Help, "F1   Hilfe", x, y + 757., 108.);
+            c.label("F11   Vollbild", x + 183., y + 757., 19., ICE);
+            self.action(c, Act::Quit, "Esc   Beenden", x + 360., y + 757., 148.);
             let focus = self.selected == self.buttons.len();
             self.buttons.push(Button {
                 act: Act::Outfit,
@@ -232,18 +249,18 @@ impl Game {
             );
             self.garage_badge(c);
             for (i, sport) in [Sport::Rodel, Sport::Schi].into_iter().enumerate() {
-                let bx = x + 65. + i as f32 * 105.;
+                let bx = x + 65. + i as f32 * 130.;
                 let active = sport == self.sport && !course::slalom();
                 let focus = self.selected == self.buttons.len();
                 self.buttons.push(Button {
                     act: Act::Sport(sport),
                     pos: vec2(bx, y + 41.),
-                    size: vec2(99., 48.),
+                    size: vec2(125., 48.),
                 });
                 c.plate(
                     bx,
                     y + 41.,
-                    99.,
+                    125.,
                     48.,
                     if active {
                         FIRE
@@ -260,7 +277,7 @@ impl Game {
                 c.mid(
                     1,
                     if i == 0 { "RODEL" } else { "SCHI" },
-                    bx + 49.,
+                    bx + 62.,
                     y + 75.,
                     30.,
                     WHITE,
@@ -268,8 +285,8 @@ impl Game {
             }
             let sl = Button {
                 act: Act::Slalom,
-                pos: vec2(x + 275., y + 41.),
-                size: vec2(118., 48.),
+                pos: vec2(x + 325., y + 41.),
+                size: vec2(174., 48.),
             };
             let focus = self.selected == self.buttons.len();
             let color = if course::slalom() {
@@ -279,50 +296,14 @@ impl Game {
             } else {
                 0x173b5b
             };
-            c.plate(sl.pos.x, sl.pos.y, sl.size.x, 48., color, 1.);
-            c.mid(1, "SLALOM [L]", x + 334., y + 75., 26., WHITE);
+            c.plate(sl.pos.x, sl.pos.y, 174., 48., color, 1.);
+            c.mid(1, "SLALOM   [L]", x + 412., y + 75., 30., WHITE);
             self.buttons.push(sl);
-            let bx = x + 542.;
-            let focus = self.selected == self.buttons.len();
-            c.plate(
-                bx,
-                y + 41.,
-                134.,
-                48.,
-                if focus { FIRE } else { 0x0f5262 },
-                1.,
-            );
-            c.plate(bx, y + 41., 4., 48., MINT, 1.);
-            c.mid(1, "BIATHLON [4]", bx + 69., y + 75., 25., WHITE);
-            self.buttons.push(Button {
-                act: Act::Biathlon,
-                pos: vec2(bx, y + 41.),
-                size: vec2(134., 48.),
-            });
-            let bx = x + 399.;
-            let focus = self.selected == self.buttons.len();
-            c.plate(
-                bx,
-                y + 41.,
-                137.,
-                48.,
-                if focus { FIRE } else { 0x18477d },
-                1.,
-            );
-            c.plate(bx, y + 41., 4., 48., GOLD, 1.);
-            c.mid(1, "SPRINGEN [5]", bx + 71., y + 75., 25., WHITE);
-            self.buttons.push(Button {
-                act: Act::Jump,
-                pos: vec2(bx, y + 41.),
-                size: vec2(137., 48.),
-            });
             return;
         }
         let title = match self.page {
             Page::Name => "FAHRERNAME",
-            Page::Search => "BEITRETEN",
-            Page::Waiting if self.cpu() => "KI-RENNEN",
-            Page::Waiting => "RENNLOBBY",
+            Page::Waiting => "KI-RENNEN",
             Page::Scores => "BESTZEITEN",
             Page::Help => "SO GEHT'S",
             _ => "",
@@ -350,7 +331,9 @@ impl Game {
                     ),
                     (
                         "S",
-                        if ski() {
+                        if ski() && !self.active_course().is_slalom() {
+                            "Bremsen, mit A oder D andriften"
+                        } else if ski() {
                             "Zum Bremsen die Schi querstellen"
                         } else {
                             "Vor der Kurve bremsen und früh einlenken"
@@ -361,10 +344,14 @@ impl Game {
                     } else {
                         ("L", "Zum Slalom, nochmals L zur Streckenwahl")
                     },
-                    ("C / M", "Kamera wechseln / Ton umschalten"),
+                    if self.helmet_available() {
+                        ("C / M", "Kamera inkl. Helmsicht / Ton umschalten")
+                    } else {
+                        ("C / M", "Kamera wechseln / Ton umschalten")
+                    },
                     ("B / K", "Musik wechseln / KI-Rennen im Menü"),
                     ("R / G", "Werkstatt im Menü, Neustart im Solo / Geist"),
-                    ("Esc", "Pause oder LAN-Ausstieg"),
+                    ("Esc", "Pause, Optionen und Rennen verlassen"),
                 ]
                 .iter()
                 .enumerate()
@@ -380,7 +367,11 @@ impl Game {
                         "Shift vor der Kante verkürzt den Sprung."
                     },
                     "Jedes verpasste Tor kostet zwei Sekunden.",
-                    "Bei einem Sturz ist dein Lauf sofort vorbei.",
+                    if ski() {
+                        "Vor Querwellen E antippen und die Beine einziehen."
+                    } else {
+                        "Bei einem Sturz ist dein Lauf sofort vorbei."
+                    },
                     if course::slalom() {
                         "Shift halten zum Anschieben auf Geraden bis 40 km/h."
                     } else {
@@ -461,112 +452,20 @@ impl Game {
                 );
                 self.button(c, Act::Save, "ÜBERNEHMEN", "ENTER", x, y + 417., 470., 63.);
             }
-            Page::Search => {
-                c.label("IP-Adresse des Hosts", x, y + 225., 21., ICE);
-                field(c, &self.addr, x, y + 242., self.time);
-                self.button(
-                    c,
-                    Act::Connect,
-                    "VERBINDEN",
-                    "ENTER",
-                    x,
-                    y + 319.,
-                    470.,
-                    58.,
-                );
-                c.label("OFFENE RENNEN IM LAN", x, y + 445., 20., ICE);
-                let rooms: Vec<_> = self
-                    .discovery
-                    .as_ref()
-                    .map(|d| {
-                        d.rooms
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, r)| {
-                                r.phase == Phase::Lobby && r.players < lan::MAX_PLAYERS
-                            })
-                            .take(4)
-                            .map(|(i, r)| {
-                                (
-                                    i,
-                                    if r.cup {
-                                        format!("Cup · {}", r.host)
-                                    } else {
-                                        r.host.clone()
-                                    },
-                                    r.players,
-                                    format!("{} · {}", r.sport.name(), r.course.info().town),
-                                    r.weather.title_for(r.course),
-                                )
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if rooms.is_empty() {
-                    c.label("Suche läuft …", x, y + 490., 24., WHITE);
-                    c.label(
-                        "Alternativ oben die IP aus der Lobby eingeben.",
-                        x,
-                        y + 526.,
-                        19.,
-                        ICE,
-                    );
-                }
-                for (j, (i, title, players, town, weather)) in rooms.iter().enumerate() {
-                    self.button(
-                        c,
-                        Act::Room(*i),
-                        &title.chars().take(12).collect::<String>(),
-                        &format!("{town} · {weather}   {players} / 8"),
-                        x,
-                        y + 464. + j as f32 * 49.,
-                        470.,
-                        44.,
-                    );
-                }
-            }
             Page::Waiting => {
-                let net = self.net.as_ref().unwrap();
-                let host = net.is_host();
-                let count = net.players.len();
-                let editing = net.players.iter().any(|p| p.editing);
-                c.label(
-                    if self.cpu() {
-                        "GEGNER   /   SCHWIERIGKEIT"
-                    } else if host {
-                        "DEINE HOST-IP"
-                    } else {
-                        "VERBINDUNG ZU"
-                    },
-                    x,
-                    y + 229.,
-                    18.,
-                    ICE,
-                );
-                c.fit(
-                    if self.addresses.is_empty() {
-                        "Lokales Netzwerk"
-                    } else {
-                        &self.addresses
-                    },
-                    x,
-                    y + 267.,
-                    31.,
-                    575.,
+                let session = self.session.as_ref().unwrap();
+                c.label("GEGNER   /   SCHWIERIGKEIT", x, y + 229., 18., ICE);
+                c.fit(&session.computer.label(), x, y + 267., 31., 470., WHITE);
+                c.label("STARTFELD", x, y + 328., 19., ICE);
+                c.right(
+                    0,
+                    &format!("{}   /   {}", info.name, session.weather.title()),
+                    x + 465.,
+                    y + 328.,
+                    21.,
                     WHITE,
                 );
-                c.label(&format!("FAHRER     {count} / 8"), x, y + 328., 19., ICE);
-                if self.phase != Phase::Connecting {
-                    c.right(
-                        0,
-                        &format!("{}   /   {}", info.name, net.weather.title()),
-                        x + 465.,
-                        y + 328.,
-                        21.,
-                        WHITE,
-                    );
-                }
-                for (i, p) in net.players.iter().enumerate() {
+                for (i, p) in session.players.iter().enumerate() {
                     let yy = y + 365. + i as f32 * 32.;
                     c.plate(x, yy - 19., 10., 20., p.look.marker(p.id), 1.);
                     c.fit(&p.name, x + 28., yy, 23., 182., WHITE);
@@ -579,13 +478,7 @@ impl Game {
                         137.,
                         ICE,
                     );
-                    let who = match (p.id == 0, p.id == net.me) {
-                        (true, true) if self.cpu() => "DU",
-                        (true, true) => "HOST   /   DU",
-                        (true, false) => "HOST",
-                        (false, true) => "DU",
-                        _ => "",
-                    };
+                    let who = if p.id == session.me { "DU" } else { "KI" };
                     c.right(
                         0,
                         if p.editing { "RÜSTET" } else { who },
@@ -595,35 +488,18 @@ impl Game {
                         if p.editing { GOLD } else { ICE },
                     );
                 }
-                if host && count >= 2 && !editing {
-                    self.button(
-                        c,
-                        Act::Start,
-                        "RENNEN STARTEN",
-                        "ENTER",
-                        x,
-                        y + 619.,
-                        470.,
-                        58.,
-                    );
-                } else {
-                    let t = if self.phase == Phase::Connecting {
-                        "Verbindung wird aufgebaut …"
-                    } else if editing {
-                        "Abstimmung läuft …"
-                    } else if host {
-                        "Warte auf mindestens einen Mitfahrer …"
-                    } else {
-                        "Der Host startet das Rennen."
-                    };
-                    c.label(t, x, y + 651., 23., WHITE);
-                }
-                if self.phase == Phase::Lobby {
-                    self.garage_badge(c);
-                }
-                if host {
-                    self.action(c, Act::Courses, "T   Strecke wechseln", x, y + 711., 240.);
-                }
+                self.button(
+                    c,
+                    Act::Start,
+                    "RENNEN STARTEN",
+                    "ENTER",
+                    x,
+                    y + 619.,
+                    470.,
+                    58.,
+                );
+                self.garage_badge(c);
+                self.action(c, Act::Courses, "T   Strecke wechseln", x, y + 711., 240.);
             }
             Page::Scores => {
                 c.label(
@@ -665,55 +541,27 @@ impl Game {
             }
             _ => {}
         }
-        self.action(
-            c,
-            Act::Back,
-            if self.page == Page::Waiting {
-                "Esc   Lobby verlassen"
-            } else {
-                "Esc   Zurück"
-            },
-            x,
-            y + 759.,
-            221.,
-        );
+        self.action(c, Act::Back, "Esc   Zurück", x, y + 759., 221.);
     }
     pub(super) fn pause(&mut self, c: &mut Canvas) {
-        let net = self.page == Page::QuitRace;
         c.rect(0., 0., c.w, c.h, DARK, 0.73);
         let x = c.w * 0.5 - 239.;
-        let y = c.h * 0.5 - 175.;
-        c.big(
-            if net { "AUSSTEIGEN?" } else { "PAUSE" },
-            x,
-            y + 65.,
-            78.,
-            WHITE,
-        );
-        if net {
-            c.label(
-                if self.net.as_ref().unwrap().is_host() {
-                    "Als Host beendest du das Rennen für alle."
-                } else {
-                    "Das Rennen läuft weiter."
-                },
-                x,
-                y + 111.,
-                21.,
-                ICE,
-            );
-        }
+        let y = c.h * 0.5 - 207.;
+        c.big("PAUSE", x, y + 84., 78., WHITE);
         self.button(c, Act::Resume, "WEITER", "ENTER", x, y + 145., 464., 58.);
-        if !(net || self.cpu() && self.r.out()) {
-            self.button(c, Act::Solo, "NEUSTART", "R", x, y + 213., 464., 58.);
+        let mut next = y + 213.;
+        if !(self.cpu() && (self.r.out() || self.r.finished())) {
+            self.button(c, Act::Solo, "NEUSTART", "R", x, next, 464., 58.);
+            next += 68.;
         }
+        self.button(c, Act::Options, "OPTIONEN", "O", x, next, 464., 58.);
         self.button(
             c,
             Act::Leave,
             "RENNEN VERLASSEN",
             "",
             x,
-            y + if net { 213. } else { 281. },
+            next + 68.,
             464.,
             58.,
         );
@@ -737,7 +585,7 @@ impl Game {
             20.,
             ICE,
         );
-        if let Some(n) = &self.net {
+        if let Some(n) = &self.session {
             let mut list = n.players.clone();
             list.sort_by(|a, b| a.rider.standing(&b.rider));
             let place = list.iter().position(|p| p.id == n.me).unwrap_or_default() + 1;
@@ -781,29 +629,17 @@ impl Game {
                     c.right(1, &stamp(p.rider.result()), x + 605., yy, 33., WHITE);
                 }
             }
-            if n.is_host() {
-                if list.len() > 1 {
-                    self.button(c, Act::Start, "REVANCHE", "ENTER", x, y + 633., 288., 54.);
-                }
-                self.button(
-                    c,
-                    Act::Lobby,
-                    "ZUR LOBBY",
-                    "",
-                    x + 312.,
-                    y + 633.,
-                    288.,
-                    54.,
-                );
-            } else {
-                c.label(
-                    "Der Host kann die Revanche starten.",
-                    x,
-                    y + 661.,
-                    22.,
-                    WHITE,
-                );
-            }
+            self.button(c, Act::Start, "REVANCHE", "ENTER", x, y + 633., 288., 54.);
+            self.button(
+                c,
+                Act::Ready,
+                "VORBEREITUNG",
+                "",
+                x + 312.,
+                y + 633.,
+                288.,
+                54.,
+            );
         } else if self.r.out() {
             c.big("AUSGESCHIEDEN", x, y + 212., 83., WHITE);
             c.plate(x, y + 245., 480., 5., FIRE, 1.);
@@ -940,7 +776,8 @@ impl Game {
             }
         }
         let braking = r.speed > cap - 3.4 && r.speed > limit(at) + 0.35 && cap < 34.;
-        let slip = slide(r.s, r.speed, r.tuck, r.brake) > 0.52;
+        let slip =
+            slide(r.s, r.speed, r.tuck, r.brake) > 0.52 || r.ski_feedback().skid.abs() > 0.53;
         let corner = limit(at) < 29. && at - r.s < r.speed * 3.1;
         let icy = ice(r.s) > 0.28;
         let lip = lips()
@@ -951,12 +788,14 @@ impl Game {
             (format!("FLUGHÖHE    {:.1} m", r.air).replace('.', ","), ICE)
         } else if r.x.abs() > half_width(r.s) - 1.48 {
             ("TIEFSCHNEE".into(), GOLD)
-        } else if let Some(at) = lip.filter(|&at| !braking || at - r.s < r.speed * 0.62) {
+        } else if let Some(at) =
+            lip.filter(|&at| !braking || at - r.s < r.speed * r.press_window(at).max(0.62))
+        {
             if r.flex() > 0.2 {
                 ("KANTE DRÜCKEN".into(), 0x83ffc8)
             } else if r.shift > 0.6 {
                 ("ZU FRÜH".into(), GOLD)
-            } else if at - r.s < r.speed * 0.53 {
+            } else if at - r.s < r.speed * r.press_window(at) {
                 ("JETZT    [ SHIFT ]".into(), 0x83ffc8)
             } else {
                 (format!("KANTE   {:.0} m    [ SHIFT ]", at - r.s), GOLD)
@@ -1017,7 +856,7 @@ impl Game {
         let (w, h) = (c.w, c.h);
         let r = self.r;
         if self
-            .net
+            .session
             .as_ref()
             .is_some_and(|n| self.grid.delay(n.me).is_none())
         {
@@ -1025,11 +864,7 @@ impl Game {
             c.mid(1, "AUS IN LAUF 1", w * 0.5, h - 86., 40., WHITE);
             c.mid(
                 0,
-                if self.cpu() {
-                    "Die KI fährt Lauf 2 automatisch zu Ende"
-                } else {
-                    "Lauf 2 läuft    /    Weiter am nächsten Hang"
-                },
+                "Die KI fährt Lauf 2 automatisch zu Ende",
                 w * 0.5,
                 h - 60.,
                 17.,
@@ -1037,92 +872,97 @@ impl Game {
             );
             return;
         }
+        // Die Uhr sitzt am Rand, die Sicht auf Startstab und Piste bleibt frei.
         if self.phase == Phase::Countdown {
-            let x = w * 0.5;
-            let number = self.net.as_ref().map_or(0, |n| n.me);
-            let col = self.view.looks[number as usize].marker(number);
-            let title = if course::slalom() && self.cup_session() {
-                format!(
-                    "WELTCUP    /    LAUF {} VON 2",
-                    if course::second_run() { 2 } else { 1 }
-                )
-            } else if let Some(net) = &self.net {
-                format!(
-                    "{}    /    {} FAHRER",
-                    if self.cpu() {
-                        "KI-RENNEN"
-                    } else {
-                        "LAN-RENNEN"
-                    },
-                    net.players.len()
-                )
+            let info = course::info();
+            let discipline = if self.cup_session() {
+                "WELTCUP"
+            } else if self.cpu() {
+                "KI-RENNEN"
             } else {
-                format!(
-                    "ZEITFAHREN    /    {}",
-                    crate::course::metres(length() as i32)
-                )
+                "ZEITFAHREN"
             };
-            c.plate(42., 35., 304., 75., DARK, 0.86);
-            c.plate(42., 35., 6., 75., FIRE, 1.);
-            let info = crate::course::info();
-            let label = if course::slalom() {
-                "SLALOM".into()
-            } else {
-                info.name.to_uppercase()
-            };
-            let fs = if wengen() { 36. } else { 43. };
-            c.big(&label, 69., 77., fs, WHITE);
-            c.fit(
-                &info.town.to_uppercase(),
-                82. + c.width(1, &label, fs),
-                75.,
-                20.,
-                98.,
-                ICE,
-            );
-            c.label(&title, 68., 97., 15., ICE);
-            c.plate(w - 299., 35., 250., 55., DARK, 0.89);
-            c.plate(w - 299., 35., 63., 55., col, 1.);
-            c.mid(1, &format!("{:02}", number + 1), w - 268., 75., 37., WHITE);
-            let name = self
-                .net
-                .as_ref()
-                .and_then(|n| n.local())
-                .map_or(&self.name, |p| &p.name);
-            c.fit(name, w - 215., 70., 22., 145., WHITE);
-            let y = h - 123.;
-            c.plate(x - 210., y, 420., 80., DARK, 0.93);
-            c.plate(x - 210., y, 94., 80., FIRE, 1.);
+            let town = info.town.to_uppercase();
+            let fs = 31. * (223. / c.width(1, &town, 31.).max(1.)).min(1.);
+            c.plate(36., 31., 308., 65., DARK, 0.84);
+            c.plate(36., 31., 61., 65., FIRE, 1.);
             c.mid(
                 1,
                 &format!("{:.0}", self.countdown.ceil().max(1.)),
-                x - 163.,
-                y + 64.,
-                69.,
+                72.,
+                81.,
+                47.,
                 WHITE,
             );
-            if course::slalom() && self.slalom_help {
-                c.big("GOLDENER SPUR FOLGEN", x - 98., y + 36., 27., GOLD);
-            } else {
-                c.big("BEREIT ZUM START", x - 93., y + 37., 32., WHITE);
-            }
-            c.label(
-                if course::slalom() {
-                    if self.slalom_help {
-                        "A/D  Lenken    W  Hocke    H  Spur aus"
-                    } else {
-                        "A/D  Lenken    W  Hocke    H  Spur ein"
-                    }
-                } else if ski() {
-                    "W   Hocke      A / D   Carven      S   Bremsen"
-                } else {
-                    "W   Hocke      A / D   Lenken      S   Bremse"
-                },
-                x - 93.,
-                y + 61.,
+            c.big(&town, 115., 62., fs, WHITE);
+            c.fit(
+                &format!("{discipline}   ·   {}", info.name),
+                115.,
+                84.,
                 16.,
+                217.,
                 ICE,
             );
+            let hint = if course::slalom() {
+                match (self.race_view, self.slalom_help) {
+                    (RaceView::Chase, true) => "2× C   Helmkamera     H   Spur aus",
+                    (RaceView::Chase, false) => "2× C   Helmkamera     H   Spur ein",
+                    (RaceView::Near, true) => "C   Helmkamera     H   Spur aus",
+                    (RaceView::Near, false) => "C   Helmkamera     H   Spur ein",
+                    (RaceView::Helmet, true) => "C   Verfolger     H   Spur aus",
+                    (RaceView::Helmet, false) => "C   Verfolger     H   Spur ein",
+                }
+            } else if self.helmet_available() {
+                match self.race_view {
+                    RaceView::Chase => "C   Nahansicht     2× C   Helmkamera",
+                    RaceView::Near => "C   Zur Helmkamera",
+                    RaceView::Helmet => "C   Zur Verfolgerkamera",
+                }
+            } else {
+                "C   Kamera wechseln"
+            };
+            c.plate(36., 100., 308., 31., DARK, 0.74);
+            c.fit(hint, 53., 121., 16., 278., ICE);
+            return;
+        }
+        let timing_color = if r.time < 0.7 { MINT } else { FIRE };
+        // In der Helmsicht bleiben die Schispitzen frei. Im KI-Rennen
+        // zeigen wir auch die gemessenen Zwischenzeiten.
+        if self.helmet() && self.session.is_none() && !r.finished() && self.phase == Phase::Racing {
+            c.plate(36., 31., 202., 56., DARK, 0.78);
+            c.plate(36., 31., 5., 56., timing_color, 1.);
+            c.big(&stamp(r.time), 57., 70., 36., WHITE);
+            if r.penalty > 0. {
+                c.label(&format!("+{:.0} s", r.penalty), 174., 67., 19., GOLD);
+            }
+            c.plate(w - 227., 31., 185., 56., DARK, 0.78);
+            c.right(
+                1,
+                &format!("{:.0}", r.speed * 3.6),
+                w - 122.,
+                73.,
+                44.,
+                WHITE,
+            );
+            c.label("km/h", w - 110., 68., 19., ICE);
+            c.plate(36., h - 77., 286., 44., DARK, 0.78);
+            c.fit(section(r.s), 54., h - 48., 21., 174., WHITE);
+            c.right(
+                0,
+                &format!(
+                    "{:02}/{}",
+                    (r.next_gate + 1).min(gates().len()),
+                    gates().len()
+                ),
+                303.,
+                h - 48.,
+                17.,
+                ICE,
+            );
+            if course::slalom() && !self.slalom_help {
+                self.slalom_guide(c);
+            }
+            self.race_feedback(c);
             return;
         }
         // Die Vorschau zeigt die nächsten 170 Meter in Fahrtrichtung.
@@ -1165,18 +1005,22 @@ impl Game {
                 }
             }
             for (j, g) in gates().iter().enumerate().skip(r.next_gate) {
-                if g.s > r.s + end {
+                if g.s > r.s + end && !crate::slalom::closed(g) {
                     break;
                 }
                 let col = if j % 2 == 0 { FIRE } else { 0x0067c8 };
-                for dx in [-g.half, g.half] {
-                    let p = path(g.s, g.x + dx);
+                for side in [-1., 1.] {
+                    let post = crate::slalom::post(g, side);
+                    if post.s > r.s + end || post.s < r.s {
+                        continue;
+                    }
+                    let p = path(post.s, post.x + side * post.half);
                     c.rect(p.x - 3.5, p.y - 4., 7., 8., col, 1.);
                 }
             }
-            if let Some(n) = &self.net {
+            if let Some(n) = &self.session {
                 for p in &n.players {
-                    if p.id != n.me && (r.s..r.s + end).contains(&p.rider.s) {
+                    if p.id != n.me && p.on_course() && (r.s..r.s + end).contains(&p.rider.s) {
                         let at = path(p.rider.s, p.rider.x);
                         c.plate(at.x - 4., at.y - 4., 8., 8., p.look.marker(p.id), 1.);
                     }
@@ -1251,12 +1095,12 @@ impl Game {
         }
         let timer = stamp(r.time);
         c.plate(39., 33., 244., 100., DARK, 0.87);
-        c.plate(39., 33., 6., 100., FIRE, 1.);
+        c.plate(39., 33., 6., 100., timing_color, 1.);
         c.label(
-            if self.cpu() {
+            if self.cup_session() {
+                "WELTCUP"
+            } else if self.cpu() {
                 "KI-RENNEN"
-            } else if self.net.is_some() {
-                "LAN-RENNEN"
             } else {
                 "ZEITFAHREN"
             },
@@ -1303,11 +1147,20 @@ impl Game {
         for s in splits() {
             c.rect(x - 157. + 304. * s / length(), 74., 2., 8., WHITE, 1.);
         }
-        if let Some(n) = &self.net {
-            let mut standings = n.players.clone();
-            standings.sort_by(|a, b| a.rider.standing(&b.rider));
-            for (i, p) in standings.iter().enumerate() {
-                let yy = 35. + i as f32 * 35.;
+        if let Some(n) = &self.session {
+            use crate::session::TimingPoint;
+            let (point, standings) = n.standings();
+            let header = match point {
+                TimingPoint::Split(0) => "ZWISCHENZEIT 1",
+                TimingPoint::Split(_) => "ZWISCHENZEIT 2",
+                TimingPoint::Finish => "ZIELZEIT",
+            };
+            c.plate(w - 291., 33., 244., 26., DARK, 0.94);
+            c.label(header, w - 278., 52., 15., ICE);
+            c.right(0, "LIVE", w - 57., 52., 15., MINT);
+            for (i, row) in standings.iter().enumerate() {
+                let p = row.player;
+                let yy = 62. + i as f32 * 35.;
                 c.plate(
                     w - 291.,
                     yy,
@@ -1316,25 +1169,25 @@ impl Game {
                     if p.id == n.me { FIRE } else { DARK },
                     0.88,
                 );
-                if !p.rider.out() {
-                    c.big(&(i + 1).to_string(), w - 278., yy + 24., 25., WHITE);
+                if let Some(rank) = row.rank {
+                    c.big(&rank.to_string(), w - 278., yy + 24., 25., WHITE);
                 }
-                c.fit(&p.name, w - 249., yy + 23., 18., 121., WHITE);
-                let delta = if p.rider.out() {
+                c.fit(&p.name, w - 249., yy + 23., 18., 107., WHITE);
+                let label = if let Some(time) = row.time {
+                    worldcup::time(time)
+                } else if p.rider.out() {
                     "DNF".into()
-                } else if p.rider.finished() {
-                    stamp(p.rider.result())
-                } else if p.id == n.me {
-                    "DU".into()
+                } else if p.rider.time == 0. {
+                    "Start".into()
                 } else {
-                    format!("{:+.0} m", p.rider.s - r.s)
+                    "unterwegs".into()
                 };
-                c.right(0, &delta, w - 57., yy + 22., 15., WHITE);
+                c.right(0, &label, w - 57., yy + 22., 15., WHITE);
             }
             let mut labels: Vec<Vec2> = Vec::new();
-            for p in standings.iter().rev() {
+            for p in n.players.iter().rev() {
                 let d = p.rider.s - r.s;
-                if p.id == n.me || p.rider.out() || !(1.6..=82.).contains(&d) {
+                if p.id == n.me || !p.on_course() || !(1.6..=82.).contains(&d) {
                     continue;
                 }
                 let pos = track(p.rider.s, p.rider.x)
@@ -1349,7 +1202,7 @@ impl Game {
                     at.y -= 30.;
                 }
                 let top = if at.x > w - 358. {
-                    71. + 35. * standings.len() as f32
+                    98. + 35. * standings.len() as f32
                 } else if self.ttl > 0. {
                     190.
                 } else {
@@ -1416,6 +1269,8 @@ impl Game {
             "IN DER LUFT"
         } else if r.flex() > 0.2 {
             "DRÜCKEN"
+        } else if r.ski_feedback().skid.abs() > 0.44 {
+            "DRIFT"
         } else if r.brake > 0.5 {
             if ski() {
                 "QUERSTELLEN"
@@ -1430,6 +1285,8 @@ impl Game {
             }
         } else if slide(r.s, r.speed, r.tuck, r.brake) > 0.4 {
             "DRIFT"
+        } else if course::slalom() && r.rebound.amount > 0.60 {
+            "RÜCKLAGE"
         } else if course::slalom() && r.tuck > 0.5 {
             "SLALOMHOCKE"
         } else if r.tuck > 0.5 {
@@ -1503,7 +1360,7 @@ impl Game {
                 c.right(1, &format!("{distance:.0} m"), x + 146., h - 51., 38., MINT);
             }
         }
-        if r.time < 5. && !corviglia() {
+        if (1.45..5.).contains(&r.time) && !corviglia() {
             c.plate(x - 276., h - 87., 557., 50., DARK, 0.86);
             c.label(
                 if course::slalom() {
@@ -1517,11 +1374,7 @@ impl Game {
                 WHITE,
             );
         }
-        if r.time < 0.7 {
-            c.plate(x - 72., h * 0.255, 138., 62., DARK, 0.87);
-            c.mid(1, "LOS!", x, h * 0.255 + 49., 53., MINT);
-            c.plate(x - 72., h * 0.255 + 61., 138., 4., MINT, 1.);
-        } else if r.finished() {
+        if r.finished() {
             c.plate(x - 280., h * 0.29, 550., 94., DARK, 0.86);
             c.mid(
                 1,
@@ -1531,15 +1384,53 @@ impl Game {
                 48.,
                 WHITE,
             );
-            c.mid(
-                0,
-                "Warte auf die anderen Fahrer …",
-                x,
-                h * 0.29 + 77.,
-                20.,
-                ICE,
+            c.mid(0, "Die KI ist noch unterwegs", x, h * 0.29 + 77., 20., ICE);
+        } else {
+            self.race_feedback(c);
+        }
+    }
+    pub(super) fn runout_hud(&self, c: &mut Canvas, run: &Runout) {
+        c.plate(39., 33., 244., 100., DARK, 0.87);
+        c.plate(39., 33., 6., 100., MINT, 1.);
+        c.label("ZIELZEIT", 63., 63., 19., MINT);
+        c.big(&stamp(self.r.result()), 61., 112., 46., WHITE);
+        let speed = run.rider.speed.hypot(run.rider.vx) * 3.6;
+        c.plate(c.w - 227., 33., 185., 56., DARK, 0.78);
+        c.right(1, &format!("{speed:.0}"), c.w - 122., 75., 44., WHITE);
+        c.label("km/h", c.w - 110., 70., 19., ICE);
+        if self.phase == Phase::Racing && self.cpu() {
+            c.plate(39., c.h - 80., 378., 42., DARK, 0.86);
+            c.label(
+                "ENTER    Restliche KI-Fahrten vorspulen",
+                56.,
+                c.h - 52.,
+                18.,
+                MINT,
             );
-        } else if self.ttl > 0. {
+        }
+    }
+
+    fn race_feedback(&self, c: &mut Canvas) {
+        // Seitlich unter der Zeit bleiben die Stangen und die Einfahrt frei.
+        if ski() && !self.r.out() && (self.r.easing() || self.r.wave_ahead()) {
+            let (label, color) = if self.r.easing() {
+                ("ENTLASTET", MINT)
+            } else {
+                ("WELLE    [ E ]", GOLD)
+            };
+            let y = if self.helmet() && self.session.is_none() {
+                94.
+            } else if self.r.penalty > 0. {
+                178.
+            } else {
+                139.
+            };
+            c.plate(39., y, 162., 31., DARK, 0.88);
+            c.plate(39., y, 5., 31., color, 1.);
+            c.label(label, 59., y + 22., 17., color);
+        }
+        if self.ttl > 0. {
+            let x = c.w * 0.5;
             c.plate(
                 x - 177.,
                 115.,

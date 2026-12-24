@@ -1,32 +1,5 @@
 GIPFELSTURM  /  Quellen und Bildnachweise
 
-BERGISEL UND KULM  /  SKISPRINGEN UND SKIFLIEGEN
-
-Anlauf, Aufsprunghang und Stadien wurden frei für das Spiel modelliert.
-K-Punkte und Hill Sizes orientieren sich an den Schanzenangaben.
-Die Flugphysik und die Punktewertung sind für das Spiel vereinfacht.
-
-Bergisel in Innsbruck, K 120 und HS 128
-https://www.bergisel.info/at/erkunden/bergiselschanze/bergisel-schanze.php
-https://medias4.fis-ski.com/pdf/2026/JP/3107/2026JP3107SLQ.pdf
-Kulm in Bad Mitterndorf, K 200 und HS 235
-https://www.wirsindkulm.at/ausflugsziel-kulm/schanzeninfos/
-
-Videovergleiche für Blickwinkel, Spur, Balken, V-Stil und Landung
-https://www.youtube.com/watch?v=eI--8BceCN4&t=15s
-https://www.youtube.com/watch?v=liGWmExd19E&t=20s
-https://www.youtube.com/watch?v=VeB7weZmhvM&t=6s
-Die Videos dienten als Anschauungsmaterial. Grafik und Bewegungen
-entstehen im Spiel aus eigener Geometrie und Animation.
-
-HOCHFILZEN  /  BIATHLON
-
-Eigene Kurzstrecke mit Stadion und Strafrunde. Vorbilder waren die
-Strecken- und Stadionpläne des Veranstalters, die Streckentouren mit
-Dunja Zdouc und Lisa Hauser sowie ORF-Rennbilder aus Hochfilzen.
-Quellen, Zeitmarken und Umsetzung stehen in Hochfilzen/DATEN.txt im
-Windows-Paket und in art/hochfilzen/DATEN.txt im Quellcode.
-
 SCHLADMING  /  NACHTSLALOM AUF DER PLANAI
 
 Die Streckenlänge, Eckhöhen und Toranzahl orientieren sich an der
@@ -84,6 +57,9 @@ Das Spiel glättet die Geländehöhen und den Verlauf, ergänzt eine
 Schneedecke und passt Pistenbreite und Absprungkanten an. Die verwendeten
 Daten und Hinweise zu ihrer Bearbeitung liegen im Paket unter Streif,
 im Quellprojekt unter art/streif.
+Für die weiter entfernten Hänge wird das Höhenraster der Umgebung des
+Ganslern eingeblendet. Quellen und Bearbeitung siehe art/ganslern/DATEN.txt.
+Gebäude im Tal, Bodenwellen und Eisstellen sind für das Spiel modelliert.
 Streckenbeschreibung und Richtwerte für die Geschwindigkeiten
 https://cdn.hahnenkamm.com/site/assets/files/24698/2022_rennstrecke_streif_de.pdf
 
@@ -314,8 +290,65 @@ Gipfelsturm – Hundertvierzig
 Für dieses Spiel mit Suno am 14.12.2026 erstellt.
 Mix 1   https://suno.com/song/ce5b834c-ba4d-4cdf-828c-10e3c1eeffc6
 Mix 2   https://suno.com/song/7fdb0ac6-931f-420b-979e-93567d691055
-Beide Dateien sind lokal eingebettet. Das Spiel mischt die Musik mit
-den Fahrgeräuschen und überblendet das Ende bei längeren Rennen.
+
+Herzschlag am Hahnenkamm · Kitzbühel, Streif
+Suno, Instrumentalfassung 2 vom 22.12.2026
+https://suno.com/song/c4119280-690d-4ff5-8fb4-11fe634c8b9e
+Originaldatei im Spiel · assets/herzschlag-am-hahnenkamm.mp3
+
+Wer geht heit hoam? (Koana!) · Schladming, Planai
+Suno, Fassung 1 vom 22.12.2026
+https://suno.com/song/4231a33c-42fe-42b0-9afa-8c14b325d6cf
+Optionale Datei · assets/wer-geht-heit-hoam.mp3 (nicht mitgeliefert)
+
+Stadionsprecher auf der Planai · assets/planai/
+Sechs eigene Rufe, am 23.12.2026 mit Higgsfield Seed Audio (Grady)
+erzeugt und für die Lautsprecher im Ziel bearbeitet.
+Referenz für die Stimmung im Stadion ab 5:43
+https://www.youtube.com/watch?v=Rl6W5HRuqX4&t=343s
+Referenz für den Kontakt mit Slalomstangen ab 0:46
+https://www.youtube.com/watch?v=wTjcsw5f-p0&t=46s
+Aus den beiden Videos wurden weder Bilder noch Ton übernommen.
+
+Rennklang · assets/ton/
+Mit OpenAI Sound für Gipfelsturm erzeugt, am 24.12.2026 geschnitten,
+entzerrt und für die Wiedergabe in Rust als MP3 aufbereitet.
+  Starthaus, Außenwind und Helm · berg, wind, helm, fahne, atem
+  Schikontakt und Ausrüstung · schnee, eis, schlag, stock, stange, stange2
+  Kippstange im Slalom · schutz und schutz1–3 (Protektor)
+  Aufschlag der Stange auf der Piste · schaft und schaft1–3
+  Zeitnahme und Bedienung · uhr, start, riegel, klick, tor, fehler, ziel
+  Stadion · tribuene
+Schnee und Eis kombinieren zeitversetzte Ausschnitte derselben Aufnahme.
+Die Klangfarben reagieren auf Kantendruck, Linie, Wetter und Kamera.
+Der Stadionsprecher verwendet weiterhin die bestehenden Aufnahmen.
+Die ortsneutralen Rufe erklingen auch auf anderen Strecken.
+
+Referenz für den zeitlichen Abstand und die Klangfarbe der beiden Treffer
+Slalom der Herren in Hafjell, erster Durchgang, 16.03.2025, ab 2:17
+https://www.youtube.com/watch?v=O6PX9B1KRVs&t=137s
+Bei vier Torpassagen wurden Frequenzverteilung und zeitlicher Verlauf
+der Schläge gemessen. Mit den Messwerten wurden die eigenen Aufnahmen
+von Schützer und Schaft entzerrt. Das Spiel enthält keine Mitschnitte
+der Übertragung.
+
+Frühere Aufnahmen außerhalb des Spiels
+Falllinie – Kitzbühel, Instrumentalfassung 2 vom 22.12.2026
+Suno · https://suno.com/song/f46e7d5b-8af0-42f0-8b8e-581e9f407128
+Die Ausgangsaufnahme bleibt in assets/falllinie-kitzbuehel.mp3 erhalten.
+
+Tiroler Mix · assets/falllinie-tirol.mp3
+Eigenes Arrangement für die Streif mit mehrstimmigen Bläserrufen,
+synthetischer Steirischer Harmonika und nachgebildetem Hackbrett.
+Einzeltöne von Trompete, Horn, Tenorposaune und Tuba aus Versilian Studios
+Chamber Orchestra 2 Community Edition, Sam Gossner / Versilian Studios, CC0.
+https://versilian-studios.com/vsco-community/
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e/Brass
+
+„Herzschlag am Hahnenkamm“ und beide Fassungen von „Hundertvierzig“
+sind lokal eingebettet.
+Das Spiel mischt die Musik mit den Fahrgeräuschen und überblendet das Ende
+bei längeren Rennen.
 
 Rust-Abhängigkeiten
 Die Hinweise und Lizenztexte der Pakete stehen in LIZENZEN-RUST.txt.
@@ -339,6 +372,14 @@ Für den Start wurden 17 Posen anhand von Bildpunkten von Hand geschätzt.
 Verdeckte Bewegungen sind mit Gelenk- und Stocklängen ergänzt. Bilder
 und Ton des Videos sind im Spiel nicht enthalten.
 
+Blickbewegung auf der Streif
+https://www.youtube.com/watch?v=skSNgKGDIfc
+Als Referenz dienten die Schräglage im Karussell und das Einfedern
+zwischen Hausbergkante und Traverse. Die Bodenwellen sind modelliert.
+Die Schläge an der Bindung, das Kratzen der Kanten und der Atem
+folgen in Echtzeit der Fahrphysik. Kein Bild oder Ton aus der Aufnahme
+ist Teil des Spiels.
+
 Bewegungsreferenzen für das Anschieben im Slalom
 Lee Morse, Ski Race Start Technique, Abschnitt zum ersten Tor
 https://www.youtube.com/watch?v=QHSdapaAZCg&t=321s
@@ -353,7 +394,17 @@ Figuren Max, Lena, Toni und Nora sowie Wald, Starthaus, Hütten,
 Felsmodelle und Seilbahn wurden für das Spiel in Blender erstellt.
 Die Rennschi, Bindungen, Schuhe und Stöcke entstehen im Spiel aus
 eigenen Rust-Modellen. Die Schianimation nutzt die Gelenke der vier
-Blender-Figuren. Das Kantengeräusch wird in Rust synthetisiert.
+Blender-Figuren. Das Kantengeräusch folgt dem Druck je Schi.
 Die Helmdesigns, Tore, Fahrgeräusche und Benutzeroberfläche sind eigene
 Arbeiten. Gipfelsturm ist ein eigenständiges Spiel ohne Verbindung
 zum ORF oder den Herstellern der Ski Challenge.
+
+Rennschnee und Geländelicht
+Die Oberflächendaten in assets/piste.png und die Blender-Szene stammen
+aus dem prozeduralen Modell art/piste/piste.py. Die vier Kanäle enthalten
+die zwei Tangentenkomponenten der Normale, Umgebungslicht und Rauheit.
+Unreal Engine 5.9 Geometry Script berechnet assets/alpinlicht.png aus
+den oben genannten Geländedaten, den Streckenprofilen und vereinfachten
+Fichtenkronen. Das Skript liegt in art/alpinlicht/licht.py. Die Häuser,
+Straßen, zusätzlichen Waldgruppen und Felsgrate an der Streif sind eine
+künstlerische Ergänzung der Messdaten.

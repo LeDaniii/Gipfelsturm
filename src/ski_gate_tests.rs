@@ -73,7 +73,9 @@ fn shoulder_can_cut_inside_while_both_skis_clear_the_gate() {
                 };
                 let hit = crate::race::ski_gate_contact(&r, &gate, side);
                 assert!(hit.strength > 0.8 && hit.lower == 0. && hit.lateral * side > 0.);
-                let mut clean = Rider { x: gate.x, ..r };
+                // Gleiche Rillen und gleiche Schneehöhe. Nur die Stange ist
+                // im Kontrolllauf schon passiert.
+                let mut clean = Rider { next_gate: 1, ..r };
                 let turn = Input {
                     steer: side,
                     ..Input::default()
@@ -383,5 +385,108 @@ fn ski_gate_miss_is_counted_once_when_starting_right_at_a_pole() {
                 assert_eq!((r.next_gate, r.missed, r.penalty), (1, 1, 2.));
             }
         })
+    });
+}
+
+#[test]
+fn streif_drift_can_clear_the_gate_with_both_bindings() {
+    Track::Streif.during(|| {
+        Sport::Schi.during(|| {
+            let g = gates()[0];
+            for side in [-1., 1.] {
+                // Schaufeln schon nach außen gedreht, die Spur geht durchs Tor.
+                let mut r = Rider {
+                    s: g.s - 2.,
+                    speed: 40.,
+                    time: 4.,
+                    lean: side,
+                    brake: 1.,
+                    ..Rider::new(g.x + side * (g.half - 0.48))
+                };
+                let input = Input {
+                    steer: side,
+                    brake: true,
+                    ..Input::default()
+                };
+                let mut tip_outside = false;
+                for _ in 0..14 {
+                    r.step(input);
+                    tip_outside |= r.tips_inside.contains(&Some(false));
+                }
+                assert!(tip_outside && r.s > g.s + 1.6);
+                assert_eq!(
+                    (r.next_gate, r.missed, r.penalty),
+                    (1, 0, 0.),
+                    "side={side}"
+                );
+                assert_eq!(r.tips_inside, [None; 2]);
+            }
+        });
+    });
+}
+
+#[test]
+fn downhill_graze_is_decided_at_the_line_even_at_high_speed() {
+    Sport::Schi.during(|| {
+        for track in crate::course::ALL {
+            track.during(|| {
+                let g = gates()[0];
+                for side in [-1., 1.] {
+                    // Die äußere Spitze war draußen. Die Bindung wechselt
+                    // erst nach der Torlinie in die Kontaktzone oder aus ihr heraus.
+                    for (gap, vx, missed) in [(0.11, 6., 0), (0.07, -6., 1)] {
+                        let mut r = Rider {
+                            s: g.s - 0.02,
+                            speed: 42.,
+                            time: 4.,
+                            vx: side * vx,
+                            tips_inside: [Some(side > 0.), Some(side < 0.)],
+                            ..Rider::new(g.x + side * (g.half - gap))
+                        };
+                        r.step(Input::default());
+                        assert_eq!(
+                            (r.next_gate, r.missed),
+                            (1, missed),
+                            "{track:?} side={side} gap={gap}"
+                        );
+                        assert_eq!(r.penalty, 2. * missed as f32);
+                        if missed == 0 {
+                            assert!(r.impact > 0. && !r.out());
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn streif_distinguishes_a_graze_from_straddling_each_inside_pole() {
+    Track::Streif.during(|| {
+        Sport::Schi.during(|| {
+            for (i, g) in gates().iter().enumerate() {
+                for side in [-1., 1.] {
+                    // Bei gerader Fahrt liegt die Bindung 16,8 cm neben der Mitte.
+                    for (gap, missed) in [(0.12, 0), (0.04, 1)] {
+                        let mut r = Rider {
+                            next_gate: i,
+                            s: g.s - 0.15,
+                            speed: 36.,
+                            time: 4.,
+                            ..Rider::new(g.x + side * (g.half - gap))
+                        };
+                        for _ in 0..12 {
+                            r.step(Input::default());
+                        }
+                        assert_eq!(
+                            (r.next_gate, r.missed, r.penalty),
+                            (i + 1, missed, 2. * missed as f32),
+                            "Tor {} side={side} gap={gap}",
+                            i + 1
+                        );
+                    }
+                }
+            }
+        });
     });
 }

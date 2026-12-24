@@ -1,5 +1,5 @@
 use super::*;
-use crate::cup::{Cup, PREPARATION};
+use crate::cup::Cup;
 use std::path::PathBuf;
 
 type Podium = ([(u8, usize); 3], [Look; 8], [crate::kit::Kit; 8]);
@@ -7,9 +7,7 @@ type Podium = ([(u8, usize); 3], [Look; 8], [crate::kit::Kit; 8]);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CupAction {
     Open,
-    Slalom,
-    Host,
-    Clock,
+    Begin,
     Next,
     Reset,
     Table,
@@ -28,28 +26,18 @@ pub(super) struct Season {
     warning: String,
 }
 impl Season {
-    pub(super) fn open(
-        &mut self,
-        name: &str,
-        interactive: bool,
-        computer: Option<crate::bots::Field>,
-    ) -> Result<(), String> {
-        self.open_mode(false, name, interactive, computer)
-    }
     fn open_mode(
         &mut self,
         slalom: bool,
         name: &str,
         interactive: bool,
-        computer: Option<crate::bots::Field>,
+        field: crate::bots::Field,
     ) -> Result<(), String> {
+        let computer = Some(field);
         self.confirm = false;
         self.table = false;
         if self.owner == name.to_lowercase()
-            && self
-                .menu
-                .as_ref()
-                .is_some_and(|c| c.slalom == slalom && c.computer.is_some() == computer.is_some())
+            && self.menu.as_ref().is_some_and(|c| c.slalom == slalom)
         {
             if !self.saved {
                 self.menu.as_mut().unwrap().computer = computer;
@@ -77,14 +65,12 @@ impl Season {
                     })
                 })
                 .ok_or("Kein lokales Profil für den Weltcup gefunden.")?;
-            let path =
-                dir.join(file)
-                    .with_extension(if computer.is_some() { "ki.cup" } else { "cup" });
+            let path = dir.join(file).with_extension("ki.cup");
             match Cup::load(&path) {
                 Ok(cup)
                     if cup.slalom == slalom
                         && cup.field[0].name.to_lowercase() == self.owner
-                        && cup.computer.is_some() == computer.is_some() =>
+                        && cup.computer.is_some() =>
                 {
                     self.menu = Some(cup);
                     self.saved = true;
@@ -114,7 +100,7 @@ impl Season {
             }
         }
     }
-    fn archive(&mut self) -> Result<(), String> {
+    fn archive(&mut self, field: crate::bots::Field) -> Result<(), String> {
         if let (Some(path), Some(cup)) = (&self.path, &self.menu) {
             let t = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -124,7 +110,7 @@ impl Season {
         }
         self.saved = false;
         self.confirm = false;
-        let computer = self.menu.as_ref().and_then(|c| c.computer);
+        let computer = Some(field);
         self.menu = Some(Cup {
             slalom: self.menu.as_ref().is_some_and(|cup| cup.slalom),
             computer,
@@ -138,15 +124,8 @@ impl Game {
     pub(super) fn reopen_cup(&mut self) {
         if let Some(field) = self.season.menu.as_ref().and_then(|c| c.computer) {
             self.extras.field = field;
-            self.go(Page::Bots);
-            if self.track.is_slalom() {
-                self.cup_action(CupAction::Slalom);
-            } else {
-                self.extra(Extra::Championship);
-            }
-        } else {
-            self.cup_action(CupAction::Open);
         }
+        self.cup_action(CupAction::Open);
     }
     pub(super) fn cup_preview(&self) -> Option<(Track, Weather)> {
         if self.page != Page::Cup {
@@ -158,44 +137,39 @@ impl Game {
             .map(|cup| cup.event(cup.finished()))
     }
     pub(super) fn cup_session(&self) -> bool {
-        self.net.as_ref().is_some_and(|n| n.cup.is_some())
+        self.session.as_ref().is_some_and(|n| n.cup.is_some())
     }
     pub(super) fn cup_action(&mut self, action: CupAction) {
         use CupAction::*;
         match action {
-            Open | Slalom
-                if self.page == Page::Home || (action == Slalom && self.page == Page::Bots) =>
-            {
-                let computer = (action == Slalom).then_some(self.extras.field);
+            Open if matches!(self.page, Page::Home | Page::Bots) => {
                 match self.season.open_mode(
                     self.track.is_slalom(),
                     &self.name,
                     self.interactive,
-                    computer,
+                    self.extras.field,
                 ) {
                     Ok(()) => self.go(Page::Cup),
                     Err(message) => self.error = message,
                 }
             }
-            Host if self.page == Page::Cup && !self.season.confirm => {
+            Begin if self.page == Page::Cup && !self.season.confirm => {
                 let Some(cup) = self.season.menu.clone().filter(|c| !c.finished()) else {
                     return;
                 };
-                let mode = cup.computer;
-                match mode.map_or_else(
-                    || Session::host(&self.name),
-                    |field| Session::computer(&self.name, field),
-                ) {
+                let Some(field) = cup.computer else {
+                    self.error = "Für diese Saison fehlt das KI-Feld.".into();
+                    return;
+                };
+                match Session::computer(&self.name, field) {
                     Ok(n) => {
-                        self.addresses = mode
-                            .map_or_else(|| n.addresses().join("   /   "), |field| field.label());
-                        self.net = Some(n.with_look(self.look));
+                        self.session = Some(n.with_look(self.look));
                         if let Err(e) = self.open_stage(cup) {
-                            self.net = None;
+                            self.session = None;
                             self.error = e;
                         } else {
                             self.season
-                                .save(self.net.as_ref().unwrap().cup.as_ref().unwrap());
+                                .save(self.session.as_ref().unwrap().cup.as_ref().unwrap());
                         }
                     }
                     Err(e) => self.error = e,
@@ -203,14 +177,9 @@ impl Game {
             }
             Reset if self.page == Page::Cup && self.season.saved => {
                 if self.season.confirm {
-                    if let Err(e) = self.season.archive() {
+                    if let Err(e) = self.season.archive(self.extras.field) {
                         self.error = e;
                         return;
-                    }
-                    if let Some(cup) = &mut self.season.menu {
-                        if cup.computer.is_some() {
-                            cup.computer = Some(self.extras.field);
-                        }
                     }
                 } else {
                     self.season.confirm = true;
@@ -222,20 +191,8 @@ impl Game {
                 self.season.confirm = false;
                 self.go(Page::Cup);
             }
-            Clock if self.page == Page::Waiting => {
-                if let Some(n) = &mut self.net {
-                    n.begin_preparation();
-                }
-                self.selected = 0;
-                self.buttons.clear();
-            }
             Next if self.page == Page::Results => {
-                if let Some(cup) = self
-                    .net
-                    .as_ref()
-                    .filter(|n| n.is_host())
-                    .and_then(|n| n.cup.clone())
-                {
+                if let Some(cup) = self.session.as_ref().and_then(|n| n.cup.clone()) {
                     if let Err(e) = self.open_stage(cup) {
                         self.error = e;
                     }
@@ -252,34 +209,16 @@ impl Game {
     fn open_stage(&mut self, cup: Cup) -> Result<(), String> {
         let (track, w) = cup.event(false);
         let tune = self.garage.load(&self.name, track, w).tune;
-        self.net.as_mut().unwrap().cup_lobby(cup, tune)?;
+        self.session.as_mut().unwrap().prepare_stage(cup, tune)?;
         track.activate();
-        self.phase = Phase::Lobby;
+        self.phase = Phase::Ready;
         self.season.table = false;
         self.go(Page::Waiting);
         Ok(())
     }
-    pub(super) fn cup_timer(&self, c: &mut Canvas, x: f32, y: f32, w: f32) {
-        let Some(left) = self.net.as_ref().and_then(|n| n.preparation) else {
-            return;
-        };
-        let col = if left <= 10. { FIRE } else { MINT };
-        c.plate(x, y, w, 42., DARK, 0.94);
-        c.plate(x, y + 39., w * left / PREPARATION, 3., col, 1.);
-        c.mid(
-            0,
-            &format!("START IN  {:.0} s", left.ceil()),
-            x + w / 2.,
-            y + 27.,
-            18.,
-            col,
-        );
-    }
     pub(super) fn cup_finish(&mut self) {
-        if let Some(n) = self.net.as_ref().filter(|n| n.is_host()) {
-            if let Some(cup) = &n.cup {
-                self.season.save(cup);
-            }
+        if let Some(cup) = self.session.as_ref().and_then(|n| n.cup.as_ref()) {
+            self.season.save(cup);
         }
         self.season.table = false;
     }
@@ -452,7 +391,7 @@ fn ranking(c: &mut Canvas, cup: &Cup, x: f32, y: f32, local: &str, race: Option<
 
 impl Game {
     pub(super) fn cup_hud(&self, c: &mut Canvas) {
-        if let Some(cup) = self.net.as_ref().and_then(|n| n.cup.as_ref()) {
+        if let Some(cup) = self.session.as_ref().and_then(|n| n.cup.as_ref()) {
             let x = c.w * 0.5;
             c.plate(x - 148., 94., 280., 29., DARK, 0.91);
             c.mid(
@@ -473,7 +412,7 @@ impl Game {
     fn visible_cup(&self) -> Option<&Cup> {
         match self.page {
             Page::Cup => self.season.menu.as_ref(),
-            Page::Results | Page::Waiting => self.net.as_ref()?.cup.as_ref(),
+            Page::Results | Page::Waiting => self.session.as_ref()?.cup.as_ref(),
             _ => None,
         }
     }
@@ -505,9 +444,8 @@ impl Game {
         let track = track.info();
         let x = 65.;
         let y = (c.h - 810.) * 0.5;
-        let host = self.net.as_ref().is_none_or(Session::is_host);
         let local = self
-            .net
+            .session
             .as_ref()
             .and_then(Session::local)
             .map_or(&self.name, |p| &p.name);
@@ -529,21 +467,11 @@ impl Game {
         trophy(c, x + 17., y + 35., 32.);
         c.label(
             if cup.slalom {
-                if cup.computer.is_some() {
-                    "SLALOM    /    KI-WELTCUP"
-                } else {
-                    "SLALOM    /    LAN-WELTCUP"
-                }
-            } else if cup.computer.is_some() {
-                if ski() {
-                    "SCHI ALPIN    /    KI-WELTCUP"
-                } else {
-                    "GIPFELSTURM    /    KI-WELTCUP"
-                }
+                "SLALOM    /    KI-WELTCUP"
             } else if ski() {
-                "SCHI ALPIN    /    BÜRO-WELTCUP"
+                "SCHI ALPIN    /    KI-WELTCUP"
             } else {
-                "GIPFELSTURM    /    BÜRO-WELTCUP"
+                "RODEL    /    KI-WELTCUP"
             },
             x + 53.,
             y + 59.,
@@ -554,16 +482,20 @@ impl Game {
             0,
             if home {
                 "SAISON"
+            } else if results
+                && cup.slalom
+                && stage % 2 == 1
+                && cup.field[0].times[stage - 1] == crate::cup::DNF
+            {
+                "AUS IN LAUF 1"
             } else if results && self.r.out() {
                 "STURZ   /   DNF"
             } else if results && cup.slalom && cup.done % 2 == 1 {
                 "ZWISCHENSTAND"
             } else if results {
                 "ERGEBNIS"
-            } else if cup.computer.is_some() {
-                "KI   /   LOBBY"
             } else {
-                "LAN   /   LOBBY"
+                "VORBEREITUNG"
             },
             x + 632.,
             y + 59.,
@@ -577,10 +509,8 @@ impl Game {
         } else if home && !finished {
             if cup.slalom {
                 "SLALOM-WELTCUP"
-            } else if cup.computer.is_some() {
-                "KI-WELTCUP"
             } else {
-                "BÜRO-WELTCUP"
+                "KI-WELTCUP"
             }
         } else {
             track.town
@@ -736,10 +666,10 @@ impl Game {
                 c.right(0, cup.plan[i].title(), left + 295., yy + 47., 16., WHITE);
             }
         } else if cup.slalom && cup.done % 2 == 1 {
-            if let Some(n) = &self.net {
+            if let Some(n) = &self.session {
                 slalom_cup::start_list(c, &cup, n, x, y + 255.);
             }
-        } else if let Some(n) = &self.net {
+        } else if let Some(n) = &self.session {
             c.label(
                 &format!("STARTFELD     {} / 8", n.players.len()),
                 x,
@@ -768,13 +698,7 @@ impl Game {
                 c.plate(x, yy - 30., 6., 40., p.look.marker(p.id), 1.);
                 c.fit(&p.name, x + 22., yy, 21., 189., WHITE);
                 c.label(
-                    if p.id == 0 {
-                        "HOST"
-                    } else if p.id == n.me {
-                        "DU"
-                    } else {
-                        ""
-                    },
+                    if p.id == n.me { "DU" } else { "KI" },
                     x + 217.,
                     yy,
                     16.,
@@ -849,10 +773,8 @@ impl Game {
             c.label(
                 if cup.slalom {
                     "Lauf 2 in umgekehrter Reihenfolge. Sturz = DNF."
-                } else if cup.computer.is_some() {
-                    "Ausrüstung vorbereiten und direkt mit Enter starten."
                 } else {
-                    "60 s zum Abstimmen    ·    2 bis 8 Fahrer im LAN"
+                    "Du startest zuerst. Die KI folgt im Sekundenabstand."
                 },
                 right + 31.,
                 bottom + 120.,
@@ -886,13 +808,13 @@ impl Game {
             if !finished {
                 self.button(
                     c,
-                    Act::Cup(CupAction::Host),
+                    Act::Cup(CupAction::Begin),
                     if self.season.saved {
                         "FORTSETZEN"
                     } else {
-                        "WELTCUP ERSTELLEN"
+                        "ZUM AUFTAKT"
                     },
-                    if cup.computer.is_some() { "KI" } else { "LAN" },
+                    "ENTER",
                     x,
                     foot,
                     385.,
@@ -911,20 +833,18 @@ impl Game {
                     58.,
                 );
             }
-            hint = format!(
-                "Host   {}     ·     Jeder Fahrer braucht einen eigenen Namen [N].",
-                self.name
-            );
+            if let Some(field) = cup.computer {
+                hint = format!(
+                    "{}    ·    {}    ·    Fahrer ändern [N]",
+                    self.name,
+                    field.label()
+                );
+            }
         } else if results {
             if finished {
                 self.button(c, Act::Back, "HAUPTMENÜ", "ESC", x, foot, 280., 58.);
-                hint = if host {
-                    "Saison auf diesem PC gespeichert."
-                } else {
-                    "Der Host speichert die Saison."
-                }
-                .into();
-            } else if host {
+                hint = "Saison abgeschlossen.".into();
+            } else {
                 self.button(
                     c,
                     Act::Cup(CupAction::Next),
@@ -942,90 +862,33 @@ impl Game {
                 hint = if cup.slalom && cup.done % 2 == 1 {
                     "Zwischenstand inklusive Strafen. Schnellste Zeit startet zuletzt."
                 } else {
-                    "Stand gespeichert. Mit Esc könnt ihr die Saison unterbrechen."
+                    "Stand gespeichert. Mit Esc kannst du die Saison unterbrechen."
                 }
                 .into();
-            } else {
-                hint = "Der Host öffnet die Lobby für den nächsten Lauf.".into();
             }
-        } else if let Some(n) = &self.net {
-            let left = n.preparation;
-            let enough = n.players.len() >= 2;
-            let editing = n.players.iter().any(|p| p.editing);
+        } else if let Some(n) = &self.session {
             c.plate(right, bottom + 23., 516., 126., DARK, 0.93);
-            c.label(
-                if cup.computer.is_some() {
-                    "KI-GEGNER"
-                } else {
-                    "HOST-IP"
-                },
-                right + 31.,
-                bottom + 61.,
-                17.,
-                ICE,
-            );
-            c.fit(&self.addresses, right + 31., bottom + 94., 24., 456., WHITE);
+            c.label("KI-GEGNER", right + 31., bottom + 61., 17., ICE);
             c.fit(
-                if cup.computer.is_some() {
-                    "P   Abstimmung     ·     R   Werkstatt"
-                } else {
-                    "Mit P abstimmen. Bei Ablauf zählt die letzte Bestätigung."
-                },
+                &n.computer.label(),
+                right + 31.,
+                bottom + 94.,
+                24.,
+                456.,
+                WHITE,
+            );
+            c.fit(
+                "P   Abstimmung     ·     R   Werkstatt",
                 right + 31.,
                 bottom + 126.,
                 18.,
                 459.,
                 ICE,
             );
-            if cup.computer.is_some() {
-                self.button(c, Act::Start, "LAUF STARTEN", "ENTER", x, foot, 373., 58.);
-            } else if host && enough && left.is_none() {
-                self.button(
-                    c,
-                    Act::Cup(CupAction::Clock),
-                    "VORBEREITUNG",
-                    "60 s",
-                    x,
-                    foot,
-                    373.,
-                    58.,
-                );
-            } else if host && left.is_some() && !editing {
-                self.button(c, Act::Start, "JETZT STARTEN", "ENTER", x, foot, 373., 58.);
-            } else {
-                hint = if !enough {
-                    "Warte auf Mitfahrer. Im Hauptmenü „Beitreten“ wählen."
-                } else if left.is_some() {
-                    "Der Lauf startet automatisch."
-                } else {
-                    "Der Host startet die Vorbereitung."
-                }
-                .into();
-            }
-            self.cup_timer(c, x + 425., foot + 8., 206.);
+            self.button(c, Act::Start, "LAUF STARTEN", "ENTER", x, foot, 373., 58.);
             self.garage_badge(c);
         }
-        if home {
-            if let Some(field) = cup.computer {
-                hint = format!(
-                    "{}    ·    {}    ·    Eigener KI-Spielstand",
-                    self.name,
-                    field.label()
-                );
-            } else {
-                self.button(
-                    c,
-                    Act::Extra(Extra::Bots),
-                    "KI-WELTCUP",
-                    "K",
-                    right + 237.,
-                    49.,
-                    274.,
-                    48.,
-                );
-            }
-        }
-        if !self.season.warning.is_empty() && host {
+        if !self.season.warning.is_empty() {
             hint.clone_from(&self.season.warning);
         }
         if !hint.is_empty() {
@@ -1035,7 +898,7 @@ impl Game {
                 y + 633.,
                 18.,
                 645.,
-                if self.season.warning.is_empty() || !host {
+                if self.season.warning.is_empty() {
                     ICE
                 } else {
                     GOLD
@@ -1080,12 +943,13 @@ impl Game {
 }
 
 impl Game {
-    // Durchläuft die reguläre Lobby und alle Rennen ohne das Benutzerprofil zu ändern.
+    // Durchläuft die lokale KI-Saison, ohne das Benutzerprofil zu ändern.
     pub fn preview_cup(&mut self, c: &mut Canvas, mut capture: impl FnMut(&View, &Canvas, &str)) {
         assert!(!self.interactive);
         self.name = "Mira".into();
         self.draw(c);
         capture(&self.view, c, "Start");
+        self.extras.field = crate::bots::Field { count: 3, level: 1 };
         self.key(Key::KeyW, None);
         let mut cup = self.season.menu.clone().unwrap();
         cup.plan = [
@@ -1105,62 +969,30 @@ impl Game {
         self.season.menu = Some(cup.clone());
         self.draw(c);
         capture(&self.view, c, "Kalender");
-        let (host, mut peers) = Session::local_grid(4).unwrap();
-        self.look = host.local().unwrap().look;
-        self.net = Some(host);
-        self.addresses = "127.0.0.1".into();
         let runs = cup.tracks().len() * 2;
         let slalom = cup.slalom;
-        self.open_stage(cup).unwrap();
+        self.key(Key::Enter, None);
         for run in 0..runs {
-            for _ in 0..16 {
-                for p in &mut peers {
-                    p.update(0.05, Input::default());
-                }
-                self.update(0.05, Input::default());
-            }
-            assert!(self.phase == Phase::Lobby);
-            assert_eq!(self.net.as_ref().unwrap().players.len(), 4);
+            assert!(self.phase == Phase::Ready);
+            assert_eq!(self.session.as_ref().unwrap().players.len(), 4);
             self.draw(c);
             if run == 0 {
-                capture(&self.view, c, "Lobby");
+                capture(&self.view, c, "Vorbereitung");
             }
             if slalom && run == 1 {
                 capture(&self.view, c, "Startliste");
             }
-            self.key(Key::Enter, None);
-            for _ in 0..14 {
-                for p in &mut peers {
-                    p.update(0.05, Input::default());
-                }
-                self.update(0.05, Input::default());
-            }
             if run == 0 {
                 self.key(Key::KeyP, None);
                 self.draw(c);
-                capture(&self.view, c, "Rodel");
+                capture(&self.view, c, "Abstimmung");
                 self.key(Key::KeyE, None);
                 self.key(Key::Enter, None);
             }
             self.draw(c);
-            if run == 0 {
-                capture(&self.view, c, "Uhr");
-            }
             self.key(Key::Enter, None);
             assert_eq!(self.phase, Phase::Countdown);
             for tick in 0..7000 {
-                for (i, p) in peers.iter_mut().enumerate() {
-                    let r = p.local().unwrap().rider;
-                    let mut ctrl = Setup {
-                        weather: p.weather,
-                        tune: p.selected_tune(),
-                    }
-                    .during(|| autopilot(&r));
-                    if r.s < 65. + i as f32 * 32. || (i == 2 && r.s > 900.) {
-                        ctrl.tuck = false;
-                    }
-                    p.update(0.05, ctrl);
-                }
                 let ctrl = self.active_setup().during(|| autopilot(&self.r));
                 self.update(0.05, ctrl);
                 if slalom && run == 1 && tick == 70 {
@@ -1171,25 +1003,14 @@ impl Game {
                     self.draw(c);
                     capture(&self.view, c, "Lauf");
                 }
-                if self.phase == Phase::Results {
+                if self.phase == Phase::Results && self.view.runout.is_none() {
                     break;
                 }
             }
-            for _ in 0..8 {
-                for p in &mut peers {
-                    p.update(0.05, Input::default());
-                }
-                self.update(0.05, Input::default());
-            }
             assert_eq!(self.phase, Phase::Results);
-            let host = self.net.as_ref().unwrap();
-            let cup = host.cup.as_ref().unwrap();
+            let cup = self.session.as_ref().unwrap().cup.as_ref().unwrap();
             assert_eq!(cup.done, run + 1);
             assert!(cup.field.iter().all(|f| f.times[run] > 0));
-            for p in &peers {
-                assert_eq!(p.phase, Phase::Results);
-                assert_eq!(p.cup.as_ref(), Some(cup));
-            }
             self.draw(c);
             if run == 0 {
                 capture(&self.view, c, "Erster");
@@ -1218,7 +1039,7 @@ impl Game {
 mod tests {
     use super::*;
     #[test]
-    fn slalom_lan_cup_syncs_four_players_to_the_final() {
+    fn slalom_cup_with_three_bots_reaches_the_final() {
         Sport::Schi.during(|| {
             Track::Levi.during(|| {
                 let mut game = Game::new(false);
@@ -1239,7 +1060,7 @@ mod tests {
     }
 
     #[test]
-    fn all_lan_runs_match_on_every_machine() {
+    fn downhill_cup_awards_a_podium_and_can_restart() {
         Track::Streif.during(|| {
             let mut game = Game::new(false);
             let mut c = Canvas::new(1440, 810);
@@ -1276,45 +1097,112 @@ mod tests {
         })
     }
 
+    fn second_run(first: u32) -> Game {
+        let mut game = Game::new(false);
+        let field = crate::bots::Field { count: 2, level: 1 };
+        game.extras.field = field;
+        game.cup_action(CupAction::Open);
+        let cup = game.season.menu.as_mut().unwrap();
+        cup.register(&game.name, game.look).unwrap();
+        for i in 0..field.count {
+            cup.register(field.name(i), field.look(i)).unwrap();
+        }
+        cup.finish([first, 4200, 4300, 0, 0, 0, 0, 0]);
+        game.cup_action(CupAction::Begin);
+        game.act(Act::Start);
+        game
+    }
+
     #[test]
-    fn host_clock_runs_while_a_guest_is_in_the_garage() {
+    fn second_run_pause_and_fast_forward_preserve_personal_time() {
+        Sport::Schi.during(|| {
+            Track::Schladming.during(|| {
+                let mut g = second_run(4100);
+                for _ in 0..14 {
+                    g.update(0.25, Input::default());
+                }
+                // Der schnellste Fahrer aus Lauf eins steht noch am Start.
+                assert_eq!(g.phase, Phase::Countdown);
+                assert_eq!(g.r.time, 0.);
+                let remaining = g.countdown;
+                let other = g.session.as_ref().unwrap().players[2].rider.time;
+                assert!(other > 0.);
+                g.key(Key::Escape, None);
+                assert!(g.page == Page::Pause);
+                g.update(1.0, Input::default());
+                assert_eq!(g.countdown, remaining);
+                assert_eq!(g.session.as_ref().unwrap().players[2].rider.time, other);
+                g.key(Key::Escape, None);
+                for _ in 0..8 {
+                    g.update(0.25, Input::default());
+                }
+                assert!((g.r.time - 0.5).abs() < 0.02);
+                let player = &mut g.session.as_mut().unwrap().players[0].rider;
+                player.s = course::length();
+                player.time = 42.5;
+                player.penalty = 2.;
+                g.update(STEP, Input::default());
+                assert!(g.r.finished());
+                g.key(Key::KeyR, None);
+                assert!(g.r.finished());
+                g.key(Key::Enter, None);
+                g.update(STEP, Input::default());
+                assert_eq!(g.phase, Phase::Results);
+                let cup = g.season.menu.as_ref().unwrap();
+                assert_eq!(cup.done, 2);
+                assert_eq!(cup.race_time(0, 0), Some(8550));
+                assert!(cup.field.iter().all(|p| p.times[1] > 0));
+                course::set_second_run(false);
+            })
+        });
+    }
+
+    #[test]
+    fn nonstarter_in_second_run_gets_no_time_or_points() {
+        Sport::Schi.during(|| {
+            Track::Schladming.during(|| {
+                let mut g = second_run(crate::cup::DNF);
+                for _ in 0..14 {
+                    g.update(0.25, Input::default());
+                }
+                assert_eq!(g.phase, Phase::Results);
+                assert_eq!(g.r.time, 0.);
+                let cup = g.season.menu.as_ref().unwrap();
+                assert_eq!(cup.done, 2);
+                assert_eq!(cup.field[0].times[1], crate::cup::DNF);
+                assert_eq!(cup.race_time(0, 0), None);
+                assert_eq!(cup.points(0, 0), 0);
+                assert!(cup.field.iter().all(|p| p.times[1] > 0));
+                course::set_second_run(false);
+            })
+        });
+    }
+
+    #[test]
+    fn cup_tuning_has_no_time_limit_and_keeps_the_calendar() {
         Track::Lauberhorn.during(|| {
-            let (n, mut clients) = Session::local_grid(2).unwrap();
-            let mut h = Game::new(false);
             let mut g = Game::new(false);
-            h.net = Some(n);
-            g.net = clients.pop();
-            g.go(Page::Waiting);
-            h.open_stage(Cup::draw()).unwrap();
-            let frame = |h: &mut Game, g: &mut Game| {
-                h.update(0.1, Input::default());
-                g.update(0.1, Input::default());
-            };
-            for _ in 0..15 {
-                frame(&mut h, &mut g);
-            }
-            let race = h.active_course();
-            let w = h.active_setup().weather;
-            for player in [&mut h, &mut g] {
-                player.key(Key::KeyT, None);
-                assert!(player.page == Page::Waiting);
-                player.key(Key::KeyP, None);
-                player.key(Key::KeyZ, None);
-                assert_eq!(
-                    (player.active_course(), player.active_setup().weather),
-                    (race, w)
-                );
-                player.key(Key::Digit5, None);
-                player.key(Key::Enter, None);
-            }
-            h.cup_action(CupAction::Clock);
+            g.cup_action(CupAction::Open);
+            g.cup_action(CupAction::Begin);
+            let race = g.active_course();
+            let weather = g.active_setup().weather;
+            g.key(Key::KeyT, None);
+            assert!(g.page == Page::Waiting);
             g.key(Key::KeyP, None);
-            g.key(Key::Digit3, None);
+            g.key(Key::KeyZ, None);
             for _ in 0..610 {
-                frame(&mut h, &mut g);
+                g.update(0.1, Input::default());
             }
-            assert!(h.page == Page::Run && g.page == Page::Run);
+            assert!(g.page == Page::Garage);
+            assert_eq!(
+                (g.active_course(), g.active_setup().weather),
+                (race, weather)
+            );
+            g.key(Key::Digit5, None);
+            g.key(Key::Enter, None);
             assert_eq!(g.active_setup().tune, crate::weather::PRESETS[4].1);
+            assert!(g.page == Page::Waiting);
+            g.act(Act::Start);
             assert_eq!(g.phase, Phase::Countdown);
         })
     }

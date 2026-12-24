@@ -11,7 +11,6 @@ use std::{cmp::Reverse, fs, io, path::Path};
 pub const DNF: u32 = u32::MAX;
 pub const RUNS: usize = ALL.len() * 2;
 pub const POINTS: [u16; 8] = [100, 80, 60, 50, 45, 40, 36, 32];
-pub const PREPARATION: f32 = 60.;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -124,7 +123,7 @@ impl Cup {
             return Ok(i);
         }
         if self.field.len() >= POINTS.len() {
-            return Err("Saison voll. Bitte mit deinem bisherigen Namen beitreten.");
+            return Err("Das Startfeld ist voll.");
         }
         self.field.push(Entry {
             name: name.to_string(),
@@ -177,7 +176,7 @@ impl Cup {
         order.sort_by_cached_key(|&i| Reverse(self.key(i)));
         order
     }
-    // LAN und Spielstand verwenden denselben kompakten, validierten Saisonstand.
+    // Kompakter Saisonstand für die lokalen Spielstände.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = vec![
             self.done as u8 | 0xc0,
@@ -203,7 +202,7 @@ impl Cup {
         out
     }
     pub fn decode(mut bytes: &[u8]) -> Option<Self> {
-        // Alte LAN-Saisons haben weder KI noch ein gespeichertes Rodelmodell.
+        // Frühere Saisons haben weder KI noch ein gespeichertes Rodelmodell.
         let tag = *bytes.split_off_first()?;
         let done = usize::from(tag & 0x3f);
         let legacy_races = if tag & 0x40 != 0 { 6 } else { 5 };

@@ -1,5 +1,6 @@
 //! Eine Auswahl pro Spielinstanz. Simulationsschritte und Geometrieaufbau
-//! laufen im selben Thread, jeder LAN-Host hält seine Strecke separat fest.
+//! laufen im selben Thread und greifen auf dieselbe Strecke zu.
+mod downhill;
 use crate::race::Gate;
 use std::cell::Cell;
 
@@ -171,6 +172,8 @@ pub fn splits() -> [f32; 2] {
 pub fn gates() -> &'static [Gate] {
     if second_run() {
         crate::slalom::second(active())
+    } else if crate::race::streif::active_ski() {
+        downhill::set(active())
     } else {
         info().gates
     }
@@ -178,6 +181,25 @@ pub fn gates() -> &'static [Gate] {
 pub fn lips() -> [f32; 4] {
     info().lips
 }
+// Die blaue Markierung liegt kurz vor dem Scheitel. An den Kamelbuckeln
+// gibt es mehr Wellen als Schlüsselsprünge, daher über den Absprung zuordnen.
+pub(crate) fn jump_marks() -> [f32; 4] {
+    if slalom() {
+        return [0.; 4];
+    }
+    if active() == Track::Streif {
+        return [158.5, 1608., 2519., 3027.];
+    }
+    let track = info();
+    track.lips.map(|lip| {
+        track
+            .ramps
+            .iter()
+            .find(|r| (lip..=lip + 15.).contains(&r.0))
+            .map_or(lip, |r| (r.0 - 2.).max(lip))
+    })
+}
+
 pub fn metres(n: i32) -> String {
     if n < 1000 {
         format!("{n} m")
@@ -587,3 +609,21 @@ const NATIONALE: CourseInfo = CourseInfo {
     preview: 2305.,
     menu: 2260.,
 };
+
+#[test]
+fn downhill_marks_match_the_four_major_jumps() {
+    for track in ALL {
+        track.during(|| {
+            let marks = jump_marks();
+            for (lip, mark) in lips().into_iter().zip(marks) {
+                assert!((lip..lip + 12.).contains(&mark), "{track:?}: {mark} m");
+                assert!(
+                    info().ramps.iter().any(|r| (r.0 - mark).abs() <= 3.),
+                    "{track:?}: {mark} m"
+                );
+            }
+            assert!(marks.windows(2).all(|p| p[1] - p[0] > 80.), "{track:?}");
+            assert!(marks[3] + 51. < length(), "{track:?}");
+        });
+    }
+}

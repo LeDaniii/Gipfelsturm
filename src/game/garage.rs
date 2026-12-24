@@ -160,15 +160,13 @@ impl Garage {
 
 impl Game {
     pub(super) fn can_prepare(&self) -> bool {
-        self.page == Page::Home || (self.page == Page::Waiting && self.phase == Phase::Lobby)
+        self.page == Page::Home || (self.page == Page::Waiting && self.phase == Phase::Ready)
     }
     fn fixed_weather(&self) -> bool {
-        self.net
-            .as_ref()
-            .is_some_and(|n| !n.is_host() || n.cup.is_some())
+        self.cup_session()
     }
     pub(super) fn active_setup(&self) -> Setup {
-        let mut a = self.net.as_ref().map_or(self.setup, |n| Setup {
+        let mut a = self.session.as_ref().map_or(self.setup, |n| Setup {
             weather: n.weather,
             tune: n.selected_tune(),
         });
@@ -213,8 +211,8 @@ impl Game {
         }
         self.track = track;
         self.setup = setup;
-        if let Some(net) = &mut self.net {
-            net.configure(track, setup);
+        if let Some(session) = &mut self.session {
+            session.configure(track, setup);
         }
     }
     pub(super) fn open_garage(&mut self) {
@@ -225,8 +223,8 @@ impl Game {
         self.garage.reset(setup);
         self.garage.row = usize::from(self.fixed_weather());
         self.course_clock = 0.;
-        if let Some(net) = &mut self.net {
-            net.prepare(setup.tune, true);
+        if let Some(session) = &mut self.session {
+            session.prepare(setup.tune, true);
         }
         self.go(Page::Garage);
     }
@@ -242,7 +240,7 @@ impl Game {
             };
             let track = self.active_course();
             let kit = self
-                .net
+                .session
                 .as_ref()
                 .map_or(self.setup.tune.kit, |n| n.selected_tune().kit);
             let tune = tune.equip(kit);
@@ -258,14 +256,14 @@ impl Game {
                 {
                     self.setup.tune = tune;
                 }
-                self.net.as_mut().unwrap().prepare(tune, false);
+                self.session.as_mut().unwrap().prepare(tune, false);
             } else {
                 self.set_combo(track, setup);
             }
-        } else if let Some(net) = &mut self.net {
-            net.prepare(net.selected_tune(), false);
+        } else if let Some(session) = &mut self.session {
+            session.prepare(session.selected_tune(), false);
         }
-        self.go(if self.net.is_some() {
+        self.go(if self.session.is_some() {
             Page::Waiting
         } else {
             Page::Home
@@ -483,7 +481,7 @@ impl Game {
         self.shop_badge(c, c.w - 329., 44.);
         let x = 66.;
         let y = (c.h - 810.) * 0.5;
-        let guest = self.fixed_weather();
+        let fixed = self.fixed_weather();
         let weather = self.garage.draft;
         let row = self.garage.row;
         c.grad(0., 0., 691., c.h, DARK, 1., 0.958);
@@ -501,10 +499,8 @@ impl Game {
             0,
             if self.cup_session() {
                 "WELTCUP"
-            } else if guest {
-                "WETTER VOM HOST"
-            } else if self.net.is_some() {
-                "RENNLOBBY"
+            } else if self.session.is_some() {
+                "KI-RENNEN"
             } else {
                 "RENNVORBEREITUNG"
             },
@@ -524,8 +520,7 @@ impl Game {
             67.,
             WHITE,
         );
-        self.cup_timer(c, x + 424., y + 85., 166.);
-        if !guest {
+        if !fixed {
             let p = vec2(x + 424., y + 85.);
             let hot = self.tool_hit(Tool::Roll, p, vec2(166., 43.));
             c.plate(p.x, p.y, 166., 43., if hot { FIRE } else { 0x21496b }, 1.);
@@ -533,7 +528,7 @@ impl Game {
         }
         for (i, w) in OPTIONS.iter().copied().enumerate() {
             let p = vec2(x + (i % 4) as f32 * 150., y + 151. + (i / 4) as f32 * 75.);
-            let hot = !guest && self.tool_hit(Tool::Weather(w), p, vec2(142., 67.));
+            let hot = !fixed && self.tool_hit(Tool::Weather(w), p, vec2(142., 67.));
             let sel = w == weather;
             c.plate(
                 p.x,
@@ -559,7 +554,7 @@ impl Game {
                 p.x + 70.,
                 p.y + 57.,
                 19.,
-                if sel || !guest { WHITE } else { 0x7695ac },
+                if sel || !fixed { WHITE } else { 0x7695ac },
             );
         }
         c.big("ABSTIMMUNG", x, y + 352., 39., WHITE);
@@ -962,67 +957,14 @@ mod tests {
     }
 
     #[test]
-    fn lan_host_sets_conditions_and_waits_for_guest_tuning() {
-        Track::Streif.during(|| {
-            let (host, mut peers) = Session::local_grid(2).unwrap();
-            let mut a = Game::new(false);
-            let mut b = Game::new(false);
-            a.net = Some(host);
-            b.net = peers.pop();
-            a.go(Page::Waiting);
-            b.go(Page::Waiting);
-            let step = |a: &mut Game, b: &mut Game| {
-                for _ in 0..15 {
-                    a.update(0.05, Input::default());
-                    b.update(0.05, Input::default());
-                }
-            };
-            step(&mut a, &mut b);
-            a.key(KeyP, None);
-            a.adjust(Tool::Weather(Weather::Ice));
-            a.key(Digit3, None);
-            step(&mut a, &mut b);
-            assert_eq!(b.active_setup().weather, Weather::Original);
-            a.key(Enter, None);
-            a.act(Act::Start);
-            assert!(a.page == Page::Waiting);
-            step(&mut a, &mut b);
-            b.key(KeyP, None);
-            b.key(KeyZ, None);
-            b.adjust(Tool::Weather(Weather::Fog));
-            b.key(Digit2, None);
-            assert_eq!(b.active_setup().weather, Weather::Ice);
-            step(&mut a, &mut b);
-            a.act(Act::Start);
-            assert!(a.page == Page::Waiting);
-            b.key(Enter, None);
-            step(&mut a, &mut b);
-            for session in [a.net.as_ref().unwrap(), b.net.as_ref().unwrap()] {
-                assert_eq!(session.weather, Weather::Ice);
-                assert_eq!(session.players[0].tune, PRESETS[2].1);
-                assert_eq!(session.players[1].tune, PRESETS[1].1);
-            }
-            a.act(Act::Start);
-            for _ in 0..7 {
-                step(&mut a, &mut b);
-            }
-            assert!(a.phase == Phase::Racing && b.phase == Phase::Racing);
-            let players = &a.net.as_ref().unwrap().players;
-            assert!(players[1].rider.speed > players[0].rider.speed);
-            b.act(Act::Leave);
-            assert_eq!(b.setup.weather, Weather::Original);
-        });
-    }
-
-    #[test]
     fn dynamic_four_player_race() {
         Track::Kandahar.during(|| {
             let mut game = Game::new(false);
             game.key(KeyP, None);
             game.adjust(Tool::Weather(Weather::Alpine));
             game.key(Enter, None);
-            game.preview_lan(&mut Canvas::new(1440, 810), |_, _, _| {});
-            let n = game.net.as_ref().unwrap();
+            game.preview_ai(&mut Canvas::new(1440, 810), |_, _, _| {});
+            let n = game.session.as_ref().unwrap();
             assert_eq!(n.weather, Weather::Alpine);
             assert!(n.players.iter().all(|p| p.rider.finished()));
         });

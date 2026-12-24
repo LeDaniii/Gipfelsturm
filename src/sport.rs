@@ -1,4 +1,4 @@
-//! Die Disziplin gilt für das gesamte Rennen, auch bei lokaler KI und im LAN.
+//! Die Disziplin gilt für das gesamte Rennen, auch im KI-Feld.
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, PartialOrd, Ord)]
@@ -18,13 +18,6 @@ pub fn ski() -> bool {
 }
 
 impl Sport {
-    pub fn from_id(id: u8) -> Option<Self> {
-        match id {
-            0 => Some(Self::Rodel),
-            1 => Some(Self::Schi),
-            _ => None,
-        }
-    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Schi => "Schi",

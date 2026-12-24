@@ -229,7 +229,7 @@ pub fn active() -> Setup {
     ACTIVE.get()
 }
 impl Setup {
-    // Der Host wechselt die Einstellung für jeden einzelnen Fahrer im selben Simulationsschritt.
+    // Die Simulation wechselt die Einstellung für jeden einzelnen Fahrer im selben Simulationsschritt.
     pub fn during<T>(self, f: impl FnOnce() -> T) -> T {
         struct Restore(Setup);
         impl Drop for Restore {

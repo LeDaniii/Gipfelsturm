@@ -1,0 +1,71 @@
+name: Gipfelsturm · Desktop
+run-name: Desktop · ${{ github.ref_name }}
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, target: x86_64-unknown-linux-gnu}
+          - {os: windows-2025, target: x86_64-pc-windows-msvc}
+          - {os: macos-15, target: aarch64-apple-darwin}
+          - {os: macos-15-intel, target: x86_64-apple-darwin}
+    env:
+      CARGO_TERM_COLOR: always
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '32'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Linux · X11 und ALSA
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libasound2-dev libx11-dev libxkbcommon-dev xvfb xauth mesa-vulkan-drivers
+      - name: Rust stable
+        shell: bash
+        run: |
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          rustc -Vv
+      - name: Spiel bauen
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Spiel und Symbol bereitstellen
+        shell: bash
+        run: |
+          mkdir -p out
+          dir=target/${{ matrix.target }}/release
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "$dir/gipfelsturm.exe" out/Gipfelsturm.exe
+          else
+            cp "$dir/gipfelsturm" out/gipfelsturm
+          fi
+          cp "$dir"/build/gipfelsturm-*/out/logo.rgba out/logo.rgba
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 1
+      - name: Tests
+        run: cargo test --release --locked --target ${{ matrix.target }} -- --test-threads=2
+      - name: Grafikstart mit Mesa
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/xdg"
+          chmod 700 "$RUNNER_TEMP/xdg"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          xvfb-run -a ./out/gipfelsturm --smoke --sparmodus

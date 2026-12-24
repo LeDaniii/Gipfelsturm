@@ -23,6 +23,8 @@ pub struct Scene {
     pub weather: Vec4,
     pub daylight: Vec4,
     pub slalom_guide: Vec4,
+    pub piste: Vec4,
+    pub jumps: Vec4,
 }
 pub struct Gpu {
     dev: Device,
@@ -48,9 +50,7 @@ pub struct Gpu {
     picture: TextureView,
     film_layout: BindGroupLayout,
     film_group: BindGroup,
-    track: crate::course::Track,
-    arena: bool,
-    hill: Option<crate::jump::Hill>,
+    layout: (crate::course::Track, bool),
     course: Course,
     course_v: Buffer,
     course_i: Buffer,
@@ -303,6 +303,8 @@ impl Gpu {
         let clouds = image(&dev, &q, cloud_map, 1);
         let branches = load(include_bytes!("../assets/wald_astes.png"), 7);
         let grain = load(include_bytes!("../assets/huette-holz.png"), 8);
+        let piste = load(include_bytes!("../assets/piste.png"), 11);
+        let terrain_light = load(include_bytes!("../assets/alpinlicht.png"), 1);
         let buf = |n: usize, usage| {
             dev.create_buffer(&BufferDescriptor {
                 label: None,
@@ -364,6 +366,8 @@ impl Gpu {
             tex(8, false),
             tex(9, false),
             tex(10, false),
+            tex(11, false),
+            tex(12, false),
         ]);
         let light = layout(&[
             tex(0, true),
@@ -400,6 +404,8 @@ impl Gpu {
                 T(&clouds),
                 T(&branches),
                 T(&grain),
+                T(&piste),
+                T(&terrain_light),
             ],
         );
         let shadow_group = group_fn(&light, vec![T(&shadow), T(&near), S(&pcf)]);
@@ -429,7 +435,19 @@ impl Gpu {
         let film_pipeline_layout = make_layout(&[&film_layout]);
         let (picture, film_group) = develop(&dev, width, height, &film_layout, &uni);
         let film_shader = dev.create_shader_module(include_wgsl!("film.wgsl"));
-        let world_shader = dev.create_shader_module(include_wgsl!("alpine.wgsl"));
+        let world_shader = dev.create_shader_module(ShaderModuleDescriptor {
+            label: Some("Alpinlicht"),
+            source: ShaderSource::Wgsl(
+                concat!(
+                    include_str!("alpine.wgsl"),
+                    "\n",
+                    include_str!("piste.wgsl"),
+                    "\n",
+                    include_str!("kitzbuehel/town.wgsl"),
+                )
+                .into(),
+            ),
+        });
         let ui_shader = dev.create_shader_module(include_wgsl!("ui.wgsl"));
         let data = [VertexBufferLayout {
             array_stride: size_of::<Vertex>() as u64,
@@ -544,9 +562,7 @@ impl Gpu {
             film_layout,
             picture,
             film_group,
-            track: crate::course::active(),
-            arena: crate::biathlon::active(),
-            hill: crate::jump::active(),
+            layout: Self::layout(),
             course,
             course_v,
             course_i,
@@ -574,18 +590,16 @@ impl Gpu {
         course.mesh = Mesh::default();
         (course, course_v, course_i)
     }
+    // Abfahrtstore und die blauen Linien sind im statischen Pistenmodell.
+    // Beim Slalom enthält dasselbe Modell bereits beide Torsetzungen.
+    fn layout() -> (crate::course::Track, bool) {
+        (crate::course::active(), crate::race::streif::active_ski())
+    }
     pub fn sync_course(&mut self) {
-        let selected = crate::course::active();
-        let arena = crate::biathlon::active();
-        let hill = crate::jump::active();
-        if self.hill != hill
-            || self.arena != arena
-            || (hill.is_none() && !arena && self.track != selected)
-        {
-            self.hill = hill;
+        let selected = Self::layout();
+        if self.layout != selected {
             (self.course, self.course_v, self.course_i) = Self::upload(&self.dev);
-            self.track = selected;
-            self.arena = arena;
+            self.layout = selected;
         }
     }
     pub fn resize(&mut self, w: u32, h: u32) {
@@ -679,15 +693,22 @@ impl Gpu {
             });
             p.set_bind_group(0, &self.group, &[]);
             p.set_bind_group(1, &self.shadow_group, &[]);
-            p.set_pipeline(&self.sky);
-            p.draw(0..3, 0..1);
+            // Das Tiefenbild der Piste verdeckt meist den Großteil des Tals
+            // und des Himmels. Die teuren Fernmaterialien erst danach zeichnen.
             p.set_pipeline(&self.world);
+            self.draw(&mut p, self.course.range(s, 44., 290.), m.i.len() as u32);
             p.set_vertex_buffer(0, self.course_v.slice(..));
             p.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
             p.draw_indexed(0..self.course.landscape, 0, 0..1);
-            self.draw(&mut p, self.course.range(s, 44., 290.), m.i.len() as u32);
+            p.set_pipeline(&self.sky);
+            p.draw(0..3, 0..1);
+            p.set_pipeline(&self.mist);
+            p.draw_indexed(self.course.net_range(s, 44., 290.), 0, 0..1);
             if !m.translucent.is_empty() {
-                p.set_pipeline(&self.mist);
+                // Nach dem statischen Gelände liegen die Partikel wieder
+                // im dynamischen Modellpuffer. Beide Bindungen wechseln.
+                p.set_vertex_buffer(0, self.models_v.slice(..));
+                p.set_index_buffer(self.models_i.slice(..), IndexFormat::Uint32);
                 let start = m.i.len() as u32;
                 p.draw_indexed(start..start + m.translucent.len() as u32, 0, 0..1);
             }

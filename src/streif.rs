@@ -24,6 +24,36 @@ const EAST: f64 = 75450.;
 const NORTH: f64 = 111180.;
 const EXT: usize = 75;
 
+// Kleine, versetzte Kuppen und Mulden im präparierten Schnee der Streif.
+// Gestaltete Ergänzung zum geglätteten Sommerprofil, keine Messpunkte.
+// Rennmeter, Höhe relativ zum Profil und Halblänge in Metern. An den Rändern
+// verschwinden auch erste und zweite Ableitung. Die vier Sprünge bleiben frei.
+const STREIF_WAVES: &[(f32, f32, f32)] = &[
+    (267., 0.138, 16.),
+    (286., 0.072, 13.),
+    (727., 0.124, 17.),
+    (751., 0.066, 12.),
+    (811., 0.095, 16.),
+    (861., -0.139, 17.),
+    (1059., 0.091, 14.),
+    (1095., -0.116, 16.),
+    (1330., 0.117, 15.),
+    (1354., 0.061, 12.),
+    (1387., 0.146, 16.),
+    (2079., 0.106, 15.),
+    (2110., 0.041, 13.),
+    (2174., 0.138, 18.),
+    (2199., -0.066, 14.),
+    (2683., 0.089, 15.),
+    (2714., 0.056, 15.),
+    (2744., 0.053, 11.),
+    (2856., 0.106, 17.),
+    (2882., 0.070, 13.),
+    (2913., 0.085, 15.),
+    (2972., 0.061, 13.),
+    (3128., 0.128, 18.),
+];
+
 // Der fest hinterlegte WCS-Ausschnitt hat unkomprimierte 128²-Kacheln
 // (Float32, little endian, 8 Kacheln pro Zeile), kein allgemeiner TIFF-Decoder.
 fn sample(x: usize, y: usize) -> f32 {
@@ -115,10 +145,66 @@ impl Frame {
 static FRAMES: [OnceLock<Vec<Frame>>; course::TRACK_COUNT] =
     [const { OnceLock::new() }; course::TRACK_COUNT];
 pub fn frame(s: f32) -> Frame {
-    let f = FRAMES[course::active() as usize].get_or_init(build);
+    // Die Vorschau kann zwischen Schi und Rodel wechseln, ohne dass sich
+    // der Ort ändert. Nur der Flyway hat zwei verschiedene Höhenprofile.
+    static SKI_BEAVER: OnceLock<Vec<Frame>> = OnceLock::new();
+    let cache = if crate::beaver::ski_start() {
+        &SKI_BEAVER
+    } else {
+        &FRAMES[course::active() as usize]
+    };
+    let f = cache.get_or_init(build);
+    let ski_launch = s < MERGE && crate::sport::ski();
+    let edge = if ski_launch {
+        crate::start::SKI_EDGE
+    } else {
+        1.5
+    };
+    if (-22. ..=edge).contains(&s) {
+        let start = f[0];
+        // Im Haus und unter beiden Schiern steht der Schnee waagerecht.
+        // Bergwärts geht der Boden erst hinter dem Haus ins Gelände über.
+        let mut p = start.p + start.forward() * s;
+        let weight = crate::race::blend(8., 22., -s);
+        if weight > 0. {
+            let uphill = (start.forward() + Vec3::Y * start.grade).normalize();
+            p = p.lerp(start.p + uphill * s, weight);
+        }
+        return Frame {
+            p,
+            angle: start.angle,
+            grade: start.grade * weight,
+            drop: start.drop * weight,
+            bank: 0.,
+            curvature: 0.,
+        };
+    }
     if !(0. ..=length()).contains(&s) {
         let t = s.clamp(0., length());
         let mut a = f[t as usize];
+        if s > t && (!course::slalom() || course::active() == course::Track::Schladming) {
+            // Im Zielraum läuft der Hang auf einem Kreisbogen in die Ebene aus.
+            // Die Rennlinie bis einschließlich der Zeitnahme bleibt unverändert.
+            let d = s - t;
+            let pitch = a.grade.atan();
+            let bend = d.min(44.);
+            let angle = pitch * (1. - bend / 44.);
+            let (along, height) = if pitch.abs() > 0.0001 {
+                let radius = 44. / pitch;
+                (
+                    radius * (pitch.sin() - angle.sin()),
+                    radius * (angle.cos() - pitch.cos()),
+                )
+            } else {
+                (bend, 0.)
+            };
+            a.p += a.forward() * (along + d - bend) + Vec3::Y * height;
+            a.curvature = 0.;
+            a.bank = 0.;
+            a.grade = angle.tan();
+            a.drop = angle.sin();
+            return a;
+        }
         let slope = if s < 0. { a.grade } else { a.grade.max(-0.15) };
         a.p += (a.forward() + Vec3::Y * slope).normalize() * (s - t);
         a.curvature = 0.;
@@ -131,14 +217,67 @@ pub fn frame(s: f32) -> Frame {
     let a = f[i];
     let b = f[i + 1];
     let mix = |x: f32, y: f32| x + t * (y - x);
-    Frame {
+    let mut sample = Frame {
         p: a.p.lerp(b.p, t),
         angle: mix(a.angle, b.angle),
         grade: mix(a.grade, b.grade),
         curvature: mix(a.curvature, b.curvature),
         drop: mix(a.drop, b.drop),
         bank: mix(a.bank, b.bank),
+    };
+    if s < MERGE {
+        let join = if ski_launch { JOIN_SKI } else { 9 };
+        start_transition(&mut sample, f[0], f[join], s, edge, join as f32);
     }
+    sample
+}
+
+// Die Bindungen bleiben in der Ebene, die Schaufeln ragen über den
+// Startstab zu den Stockmatten im Gefälle. Die Rodel behält ihren Auslauf.
+const JOIN_SKI: usize = 4;
+const MERGE: f32 = 52.;
+
+fn start_transition(f: &mut Frame, start: Frame, end: Frame, s: f32, edge: f32, join_at: f32) {
+    // Sanft aus der Ebene ins örtliche Gefälle. Die Neigung steigt mit
+    // 1-(1-u)^3 an, das Integral liefert die tatsächliche Schneehöhe.
+    let span = join_at - edge;
+    if s >= join_at {
+        // Den Höhenversatz über eine lange Strecke abbauen. Die Kante
+        // würde sonst steiler als der eigentliche Startschuss.
+        let lift = start.p.y + 0.75 * span * end.drop - end.p.y;
+        let u = ((s - 16.) / (MERGE - 16.)).max(0.);
+        let adjust = lift * 6. * u * (1. - u) / (MERGE - 16.);
+        f.p.y += lift * (1. - u * u * (3. - 2. * u));
+        if f.drop.abs() > 0.001 {
+            f.grade *= (f.drop - adjust) / f.drop;
+        }
+        f.drop -= adjust;
+        return;
+    }
+    // Im Grundriss verbindet eine Hermite-Kurve die gerade Plattform
+    // tangentenstetig mit der bestehenden Rennlinie.
+    let u = (s - edge) / span;
+    let d0 = start.forward();
+    let d1 = end.forward()
+        * if end.grade.abs() > 0.001 {
+            end.drop / end.grade
+        } else {
+            1.
+        };
+    let from = start.p + d0 * edge;
+    let delta = (end.p - from) / span;
+    let a = 3. * delta - 2. * d0 - d1;
+    let b = d0 + d1 - 2. * delta;
+    let tangent = d0 + u * (2. * a + 3. * u * b);
+    f.p = from + (s - edge) * (d0 + u * (a + u * b));
+    f.p.y = start.p.y + end.drop * span * (u - 0.25 * (1. - (1. - u).powi(4)));
+    f.drop = end.drop * (1. - (1. - u).powi(3));
+    let join = crate::race::blend(edge, join_at, s);
+    f.bank *= join;
+    f.curvature *= join;
+    let heading = tangent.x.atan2(-tangent.z) - start.angle;
+    f.angle = start.angle + heading.sin().atan2(heading.cos());
+    f.grade = f.drop / tangent.x.hypot(tangent.z);
 }
 
 fn build() -> Vec<Frame> {
@@ -298,6 +437,7 @@ fn build() -> Vec<Frame> {
     }
     let begin = arc[EXT];
     let end = arc[goal + EXT];
+    let flyway = crate::beaver::ski_start();
     let pos = |s: f32| {
         let a = begin + (end - begin) * s / length();
         let hi = arc.partition_point(|&v| v < a).clamp(1, arc.len() - 1);
@@ -306,6 +446,9 @@ fn build() -> Vec<Frame> {
             // Die Sommerhöhen auf die vermessenen Start- und Zielhöhen beziehen.
             let fraction = s / length();
             p.y += -line[EXT].y * (1. - fraction) + (drop - line[EXT + goal].y) * fraction;
+            if flyway {
+                p.y -= crate::beaver::flyway(s);
+            }
             for (at, radius, shift) in v.bends {
                 let u = (s - at) / radius;
                 if u.abs() < 1. {
@@ -431,9 +574,17 @@ fn build() -> Vec<Frame> {
             let u = (s - 2989.) / 46.5;
             p += vec3(0.82, 0., -0.57) * (6.8 * (1. - u * u).max(0.).powi(3));
         }
-        for &(crest, rise, extent) in course::info().ramps {
+        let waves = if course::active() == course::Track::Streif {
+            STREIF_WAVES
+        } else {
+            &[]
+        };
+        for &(crest, rise, extent) in course::info().ramps.iter().chain(waves) {
+            if (s - crest).abs() >= extent {
+                continue;
+            }
             let u = (s - crest) / extent;
-            p.y += rise * (1. - u * u).max(0.).powi(3);
+            p.y += rise * (1. - u * u).powi(3);
         }
         p
     };
@@ -488,6 +639,48 @@ fn build() -> Vec<Frame> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn level_stance_and_smooth_launch_on_every_course() {
+        use crate::sport::Sport;
+        Sport::Schi.during(|| {
+            for track in course::ALL.into_iter().chain(course::SLALOMS) {
+                track.during(|| {
+                    let mut r = crate::race::Rider::new(0.);
+                    let start = frame(0.);
+                    for station in [-5., -1.2, 0., 0.23, crate::start::SKI_EDGE] {
+                        let ground = frame(station);
+                        for x in [-2., 0., 2.] {
+                            assert_eq!(ground.at(x).y, start.p.y, "{track:?} bei {station}");
+                        }
+                        assert_eq!((ground.grade, ground.drop, ground.bank), (0., 0., 0.));
+                    }
+                    // Die Bindungen werden im gleichen Bezugssystem wie der Schnee gezeichnet.
+                    let (_, pose) = r.model_transform(r.racing_yaw());
+                    assert!(pose.y_axis.distance(Vec3::Y) < 0.0001);
+                    assert!(frame(crate::start::SKI_EDGE + 0.01).grade < 0.);
+                    assert!(frame(0.9).p.y < start.p.y);
+                    assert!(frame(3.).p.y < start.p.y);
+                    for _ in 0..600 {
+                        r.step(crate::race::Input {
+                            tuck: true,
+                            ..Default::default()
+                        });
+                        assert!(
+                            r.air == 0. && r.fall == 0,
+                            "{track:?} bei {:.2} m, Luftstand {:.3}",
+                            r.s,
+                            r.air
+                        );
+                        if r.s >= 16. {
+                            break;
+                        }
+                    }
+                    assert!(r.s >= 16., "{track:?} kommt nicht aus dem Haus");
+                })
+            }
+        });
+    }
+
     #[test]
     fn terrain() {
         assert_eq!(TIFF.len(), 4196038);
