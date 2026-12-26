@@ -4,12 +4,48 @@ set -euo pipefail
 version=$(awk -F '"' '/^version = /{print $2; exit}' Cargo.toml)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 prefix="Gipfelsturm-$version"
+
+# Nur die zur Laufzeit geladenen Streckenlieder aus src/audio/music.rs.
+music=(
+  wer-geht-heit-hoam.mp3
+  ganslern-kitz-kocht.mp3
+  lauberhorn-ruf-ins-tal.mp3
+  saslong-alza-la-voce.mp3
+  stelvio-trema-la-valle.mp3
+  beaver-creek-above-the-divide.mp3
+  kvitfjell-fjellet-kaller.mp3
+  cortina-vola-sulle-tofane.mp3
+  courchevel-les-tambours-de-leclipse.mp3
+  zauchensee-eisenwind.mp3
+  kandahar-stahlkante.mp3
+  corviglia-engadiner-sturm.mp3
+  nationale-vent-du-valais.mp3
+)
+copy_music() {
+  local song
+  mkdir -p "$1/assets"
+  for song in "${music[@]}"; do
+    test -s "assets/$song"
+    cp "assets/$song" "$1/assets/"
+  done
+}
+verify_music() {
+  local song
+  local files=("$1/assets/"*.mp3)
+  [[ ${#files[@]} -eq ${#music[@]} ]]
+  for song in "${music[@]}"; do
+    cmp "assets/$song" "$1/assets/$song"
+  done
+}
+
 mkdir dist
 for system in windows linux macos; do
   dir="$system/Gipfelsturm"
   mkdir -p "$dir"
   cp SPIELEN.txt QUELLEN.txt LIZENZEN-RUST.txt assets/Barlow-Lizenz.txt "$dir/"
 done
+copy_music windows/Gipfelsturm
+copy_music linux/Gipfelsturm
 cp binaries/x86_64-pc-windows-msvc/Gipfelsturm.exe windows/Gipfelsturm/
 cp binaries/x86_64-unknown-linux-gnu/gipfelsturm linux/Gipfelsturm/
 chmod 755 linux/Gipfelsturm/gipfelsturm
@@ -44,6 +80,10 @@ plutil -lint "$app/Contents/Info.plist"
 mkdir Gipfelsturm.iconset
 swift .github/icon.swift
 iconutil -c icns Gipfelsturm.iconset -o "$app/Contents/Resources/Gipfelsturm.icns"
+# Bundle-Ressourcen vor der Signatur einfügen. Track::local_mp3 sucht
+# relativ zur ausführbaren Datei unter Contents/MacOS/assets.
+copy_music "$app/Contents/Resources"
+ln -s ../Resources/assets "$app/Contents/MacOS/assets"
 codesign --force --sign - --timestamp=none "$app"
 ditto -c -k --keepParent macos/Gipfelsturm "dist/$prefix-macos-universal.zip"
 
@@ -59,5 +99,8 @@ codesign --verify --deep --strict --verbose=2 "check/$app"
 test -x "check/$bin"
 lipo "check/$bin" -verify_arch arm64 x86_64
 lipo -info "check/$bin"
+verify_music check/windows/Gipfelsturm
+verify_music check/linux/Gipfelsturm
+verify_music "check/$app/Contents/MacOS"
 (cd dist && shasum -a 256 *.zip *.tar.gz > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
 echo "VERSION=$version" >> "$GITHUB_ENV"

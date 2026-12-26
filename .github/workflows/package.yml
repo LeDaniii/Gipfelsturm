@@ -47,5 +47,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" \
-            --title "Gipfelsturm $VERSION · Von der Streif ins Flutlicht" \
+            --title "Gipfelsturm $VERSION · Unter Flutlicht" \
             --notes-file ".github/releases/v$VERSION.md"
