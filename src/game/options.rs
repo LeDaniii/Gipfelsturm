@@ -12,6 +12,7 @@ const SPAN: f32 = 406.;
 pub(super) enum Setting {
     Volume(usize),
     Camera,
+    Essig,
     Blur,
     Ghost,
     Guide,
@@ -23,6 +24,7 @@ pub(super) struct Options {
     pub(super) open: bool,
     pub(super) drag: Option<usize>,
     pub(super) blur: bool,
+    pub(super) essig: bool,
     pub(super) gate_counter: bool,
     pub(super) gate_tone: bool,
     levels: [u8; 3],
@@ -35,6 +37,7 @@ impl Default for Options {
             open: false,
             drag: None,
             blur: true,
+            essig: false,
             gate_counter: false,
             gate_tone: false,
             levels: [100; 3],
@@ -81,6 +84,7 @@ impl Game {
                         _ => RaceView::Chase,
                     }
                 }
+                "essig" if n <= 1 => self.options.essig = n == 1,
                 "bewegungsunschaerfe" if n <= 1 => self.options.blur = n == 1,
                 "geist" if n <= 1 => self.ghost = n == 1,
                 "slalomhilfe" if n <= 1 => self.slalom_help = n == 1,
@@ -99,9 +103,9 @@ impl Game {
             RaceView::Helmet => 2,
         };
         format!(
-            "gesamt={master}\nmusik={music}\neffekte={effects}\nkamera={camera}\nbewegungsunschaerfe={}\ngeist={}\nslalomhilfe={}\ntorzaehler={}\nzaehlton={}\n",
+            "gesamt={master}\nmusik={music}\neffekte={effects}\nkamera={camera}\nbewegungsunschaerfe={}\ngeist={}\nslalomhilfe={}\ntorzaehler={}\nzaehlton={}\nessig={}\n",
             self.options.blur as u8, self.ghost as u8, self.slalom_help as u8,
-            self.options.gate_counter as u8, self.options.gate_tone as u8
+            self.options.gate_counter as u8, self.options.gate_tone as u8, self.options.essig as u8
         )
     }
 
@@ -174,6 +178,10 @@ impl Game {
                 if !up && helmet {
                     self.race_view = self.race_view.next(helmet);
                 }
+            }
+            Setting::Essig => {
+                self.options.essig = !self.options.essig;
+                self.steering = Default::default();
             }
             Setting::Blur => self.options.blur = !self.options.blur,
             Setting::Ghost => self.ghost = !self.ghost,
@@ -311,6 +319,15 @@ impl Game {
         for (i, (act, label, value)) in [
             (Setting::Camera, "Rennkamera", camera),
             (
+                Setting::Essig,
+                "Essig (Kann mi net für an Spielstil entscheiden)",
+                if self.options.essig {
+                    "Drei Lenkstufen"
+                } else {
+                    "Klassisch"
+                },
+            ),
+            (
                 Setting::Blur,
                 "Bewegungsunschärfe",
                 toggle(self.options.blur),
@@ -318,7 +335,7 @@ impl Game {
             (Setting::Ghost, "Geist im Zeitfahren", toggle(self.ghost)),
             (
                 Setting::Guide,
-                "Tormarkierung im Slalom",
+                "Goldene Linie im Slalom",
                 toggle(self.slalom_help),
             ),
             (
@@ -335,7 +352,7 @@ impl Game {
         .into_iter()
         .enumerate()
         {
-            let top = y + 428. + i as f32 * 43.;
+            let top = y + 428. + i as f32 * 41.;
             let focus = self.selected == self.buttons.len();
             self.buttons.push(Button {
                 act: Act::Setting(act),
@@ -362,6 +379,26 @@ impl Game {
                 21.,
                 if value == "Aus" { ICE } else { MINT },
             );
+            if act == Setting::Essig {
+                let left = x + WIDTH - 38.;
+                let edge = if focus { WHITE } else { ICE };
+                c.rect(
+                    left,
+                    top + 8.,
+                    22.,
+                    22.,
+                    if self.options.essig { MINT } else { edge },
+                    1.,
+                );
+                if self.options.essig {
+                    let joint = vec2(left + 9., top + 24.);
+                    c.line(vec2(left + 4., top + 19.), joint, 3., DARK, 1.);
+                    c.line(joint, vec2(left + 18., top + 14.), 3., DARK, 1.);
+                } else {
+                    c.rect(left + 2., top + 10., 18., 18., DARK, 1.);
+                }
+                continue;
+            }
             let tip = vec2(x + WIDTH - 21., top + 19.);
             for sign in [-1., 1.] {
                 c.line(
@@ -373,20 +410,22 @@ impl Game {
                 );
             }
         }
-        self.button(c, Act::Options, "ZURÜCK", "ESC", x, y + 692., 212., 56.);
-        c.fit(
-            "Pfeiltasten zum Ändern   ·   Regler mit der Maus ziehen",
-            x + 244.,
-            y + 727.,
-            19.,
-            WIDTH - 250.,
-            ICE,
-        );
+        self.button(c, Act::Options, "ZURÜCK", "ESC", x, y + 722., 212., 50.);
+        let hint = if self
+            .buttons
+            .get(self.selected)
+            .is_some_and(|b| b.act == Act::Setting(Setting::Essig))
+        {
+            "Schiabfahrt mit Essig   ·   W weit, A/D mittel, S eng"
+        } else {
+            "Pfeiltasten zum Ändern   ·   Regler mit der Maus ziehen"
+        };
+        c.fit(hint, x + 244., y + 754., 19., WIDTH - 250., ICE);
         if self.options.failed {
             c.label(
                 "Speichern fehlgeschlagen. Die Änderungen gelten bis zum Spielende.",
                 x,
-                y + 783.,
+                y + 798.,
                 19.,
                 GOLD,
             );
@@ -432,6 +471,52 @@ mod tests {
             assert!(g.page == Page::Run);
         });
     }
+    #[test]
+    fn essig_is_optional_and_switches_from_pause_without_restarting() {
+        Sport::Schi.during(|| {
+            Track::Streif.during(|| {
+                let mut g = Game::new(false);
+                g.restore_options("musik=58\nkamera=2\nessig=9\n");
+                assert!(!g.options.essig);
+                g.new_run();
+                g.phase = Phase::Racing;
+                g.r.s = 760.;
+                g.r.speed = 30.;
+                g.r.tuck = 1.;
+                let before = g.r;
+                g.key(Key::Escape, None);
+                g.key(Key::KeyO, None);
+                let mut canvas = Canvas::new(1280, 720);
+                g.draw(&mut canvas);
+                let row = g
+                    .buttons
+                    .iter()
+                    .find(|b| b.act == Act::Setting(Setting::Essig))
+                    .unwrap();
+                let check = row.pos + vec2(row.size.x - 27., row.size.y * 0.5);
+                g.mouse(check);
+                g.click();
+                assert!(g.options.essig);
+                let mut saved = Game::new(false);
+                saved.restore_options(&g.options_text());
+                assert!(saved.options.essig);
+                assert_eq!(saved.race_view, RaceView::Helmet);
+                assert_eq!(saved.options.levels[1], 58);
+                g.key(Key::ArrowLeft, None);
+                assert!(!g.options.essig);
+                saved.restore_options(&g.options_text());
+                assert!(!saved.options.essig);
+                g.key(Key::Space, None);
+                g.key(Key::Escape, None);
+                g.key(Key::Escape, None);
+                assert!(g.options.essig && g.page == Page::Run);
+                assert_eq!(g.r, before);
+                g.new_run();
+                assert!(g.options.essig);
+            })
+        });
+    }
+
     #[test]
     fn gate_settings_default_off_and_round_trip_independently() {
         let mut game = Game::new(false);

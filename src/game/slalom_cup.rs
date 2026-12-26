@@ -124,7 +124,7 @@ pub(super) fn ranking(c: &mut Canvas, cup: &Cup, x: f32, y: f32, local: &str, ra
 
 pub(super) fn start_list(c: &mut Canvas, cup: &Cup, n: &Session, x: f32, y: f32) {
     let slots = n.start_slots().unwrap_or([None; 8]);
-    c.label("STARTREIHENFOLGE    /    1 S ABSTAND", x, y, 17., ICE);
+    c.label("STARTREIHENFOLGE    /    LAUF 2", x, y, 17., ICE);
     c.right(0, "LAUF 1", x + 451., y, 16., ICE);
     let mut players: Vec<_> = n.players.iter().collect();
     players.sort_by_key(|p| slots[p.id as usize].unwrap_or(8));
@@ -184,7 +184,7 @@ mod tests {
                 let field = crate::bots::Field { count: 1, level: 1 };
                 let mut session = Session::computer("Mira", field).unwrap();
                 let mut cup = Cup {
-                    slalom: true,
+                    format: crate::cup::CupFormat::Slalom,
                     computer: Some(field),
                     ..Cup::draw()
                 };
@@ -214,20 +214,20 @@ mod tests {
     }
 
     #[test]
-    fn second_start_is_staggered_and_the_clock_excludes_waiting() {
+    fn second_run_starts_after_qualified_bots_regardless_of_first_place() {
         Sport::Schi.during(|| {
             Track::Schladming.during(|| {
                 let field = crate::bots::Field { count: 3, level: 1 };
                 let mut session = Session::computer("Mira", field).unwrap();
                 let mut cup = Cup {
-                    slalom: true,
+                    format: crate::cup::CupFormat::Slalom,
                     computer: Some(field),
                     ..Cup::draw()
                 };
                 for p in &session.players {
                     cup.register(&p.name, p.look).unwrap();
                 }
-                cup.finish([4100, 4200, DNF, 4300, 0, 0, 0, 0]);
+                cup.finish([4400, 4200, DNF, 4300, 0, 0, 0, 0]);
                 session.prepare_stage(cup, Tune::default()).unwrap();
                 assert!(course::second_run());
                 assert!(session.start());
@@ -235,19 +235,18 @@ mod tests {
                     session.start_slots().unwrap()[..4],
                     [Some(2), Some(1), None, Some(0)]
                 );
-                assert_eq!(session.local_clock(0), (Phase::Countdown, 5.));
+                assert_eq!(session.local_clock(0), (Phase::Countdown, 3.));
+                assert!(session.players[3].rider.finished());
+                assert!(session.players[1].rider.finished());
+                assert!(session.players[2].rider.out());
+                assert_eq!(session.players[2].rider.time, 0.);
+                assert_eq!(session.players[0].rider.time, 0.);
+                let reference = session.players[1].rider.time;
                 for _ in 0..14 {
                     session.update(0.25, Input::default());
                 }
-                assert!(session.players[3].rider.time > 0.4);
-                assert_eq!(session.players[1].rider.time, 0.);
-                assert!(session.players[2].rider.out());
-                assert_eq!(session.players[0].rider.time, 0.);
-                for _ in 0..8 {
-                    session.update(0.25, Input::default());
-                }
                 assert!((session.players[0].rider.time - 0.5).abs() < 0.02);
-                assert!((session.players[1].rider.time - 1.5).abs() < 0.02);
+                assert_eq!(session.players[1].rider.time, reference);
                 course::set_second_run(false);
             })
         });
@@ -256,7 +255,7 @@ mod tests {
     #[test]
     fn slalom_sums_times_and_reverses_only_valid_starters() {
         let mut cup = Cup {
-            slalom: true,
+            format: crate::cup::CupFormat::Slalom,
             ..Cup::draw()
         };
         for name in ["Mira", "Jon", "Alex", "Noa"] {

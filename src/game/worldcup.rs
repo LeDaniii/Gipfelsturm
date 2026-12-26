@@ -1,5 +1,5 @@
 use super::*;
-use crate::cup::Cup;
+use crate::cup::{Cup, CupFormat};
 use std::path::PathBuf;
 
 type Podium = ([(u8, usize); 3], [Look; 8], [crate::kit::Kit; 8]);
@@ -28,7 +28,7 @@ pub(super) struct Season {
 impl Season {
     fn open_mode(
         &mut self,
-        slalom: bool,
+        format: CupFormat,
         name: &str,
         interactive: bool,
         field: crate::bots::Field,
@@ -37,7 +37,7 @@ impl Season {
         self.confirm = false;
         self.table = false;
         if self.owner == name.to_lowercase()
-            && self.menu.as_ref().is_some_and(|c| c.slalom == slalom)
+            && self.menu.as_ref().is_some_and(|c| c.format == format)
         {
             if !self.saved {
                 self.menu.as_mut().unwrap().computer = computer;
@@ -55,23 +55,25 @@ impl Season {
             let dir = config()
                 .and_then(|p| {
                     p.parent().map(|path| {
-                        path.join(if slalom {
-                            "Weltcup-Slalom"
-                        } else if ski() {
-                            "Weltcup-Schi"
-                        } else {
-                            "Weltcup"
+                        path.join(match format {
+                            CupFormat::Slalom => "Weltcup-Slalom",
+                            CupFormat::Downhill => "Weltcup-Schi",
+                            CupFormat::Sled => "Weltcup",
                         })
                     })
                 })
                 .ok_or("Kein lokales Profil für den Weltcup gefunden.")?;
             let path = dir.join(file).with_extension("ki.cup");
             match Cup::load(&path) {
-                Ok(cup)
-                    if cup.slalom == slalom
-                        && cup.field[0].name.to_lowercase() == self.owner
-                        && cup.computer.is_some() =>
+                Ok(mut cup)
+                    if cup.field[0].name.to_lowercase() == self.owner && cup.computer.is_some() =>
                 {
+                    if format == CupFormat::Downhill {
+                        cup.migrate_downhill();
+                    }
+                    if cup.format != format {
+                        return Err("Der Spielstand gehört zu einer anderen Disziplin.".into());
+                    }
                     self.menu = Some(cup);
                     self.saved = true;
                 }
@@ -82,7 +84,7 @@ impl Season {
         }
         if self.menu.is_none() {
             self.menu = Some(Cup {
-                slalom,
+                format,
                 computer,
                 ..Cup::draw()
             });
@@ -112,7 +114,7 @@ impl Season {
         self.confirm = false;
         let computer = Some(field);
         self.menu = Some(Cup {
-            slalom: self.menu.as_ref().is_some_and(|cup| cup.slalom),
+            format: self.menu.as_ref().unwrap().format,
             computer,
             ..Cup::draw()
         });
@@ -144,7 +146,13 @@ impl Game {
         match action {
             Open if matches!(self.page, Page::Home | Page::Bots) => {
                 match self.season.open_mode(
-                    self.track.is_slalom(),
+                    if self.track.is_slalom() {
+                        CupFormat::Slalom
+                    } else if self.sport == Sport::Schi {
+                        CupFormat::Downhill
+                    } else {
+                        CupFormat::Sled
+                    },
                     &self.name,
                     self.interactive,
                     self.extras.field,
@@ -275,16 +283,19 @@ fn trophy(c: &mut Canvas, x: f32, y: f32, s: f32) {
 }
 
 fn ranking(c: &mut Canvas, cup: &Cup, x: f32, y: f32, local: &str, race: Option<usize>) {
-    if cup.slalom {
+    if cup.slalom() {
         return slalom_cup::ranking(c, cup, x, y, local, race);
     }
     let mut order = cup.standings();
     if let Some(r) = race {
-        order.sort_by_key(|&i| cup.field[i].best(r).unwrap_or(u32::MAX));
+        order.sort_by_key(|&i| cup.race_time(i, r).unwrap_or(u32::MAX));
     }
     c.label("PL.", x, y, 16., ICE);
     c.label("FAHRER", x + 60., y, 16., ICE);
-    if race.is_some() {
+    if race.is_some() && cup.format == CupFormat::Downhill {
+        c.right(0, "ZEIT", x + 441., y, 16., ICE);
+        c.right(0, "PKT.", x + 537., y, 16., ICE);
+    } else if race.is_some() {
         for (off, title) in [(348., "LAUF 1"), (456., "LAUF 2"), (537., "PKT.")] {
             c.right(0, title, x + off, y, 16., ICE);
         }
@@ -346,17 +357,22 @@ fn ranking(c: &mut Canvas, cup: &Cup, x: f32, y: f32, local: &str, race: Option<
             WHITE,
         );
         if let Some(r) = race {
-            for k in 0..2 {
-                let t = f.times[2 * r + k];
+            let runs = cup.runs_per_race();
+            for k in 0..runs {
+                let t = f.times[runs * r + k];
                 c.right(
                     0,
                     &time(t),
-                    x + 348. + 108. * k as f32,
+                    x + if runs == 1 {
+                        441.
+                    } else {
+                        348. + 108. * k as f32
+                    },
                     yy,
                     20.,
                     if t == crate::cup::DNF {
                         FIRE
-                    } else if Some(t) == f.best(r) {
+                    } else if Some(t) == cup.race_time(i, r) {
                         MINT
                     } else {
                         ICE
@@ -390,25 +406,6 @@ fn ranking(c: &mut Canvas, cup: &Cup, x: f32, y: f32, local: &str, race: Option<
 }
 
 impl Game {
-    pub(super) fn cup_hud(&self, c: &mut Canvas) {
-        if let Some(cup) = self.session.as_ref().and_then(|n| n.cup.as_ref()) {
-            let x = c.w * 0.5;
-            c.plate(x - 148., 94., 280., 29., DARK, 0.91);
-            c.mid(
-                0,
-                &format!(
-                    "WELTCUP    {} / {}      ·      LAUF  {} / 2",
-                    cup.done / 2 + 1,
-                    cup.tracks().len(),
-                    cup.done % 2 + 1
-                ),
-                x - 7.,
-                114.,
-                16.,
-                GOLD,
-            );
-        }
-    }
     fn visible_cup(&self) -> Option<&Cup> {
         match self.page {
             Page::Cup => self.season.menu.as_ref(),
@@ -440,6 +437,8 @@ impl Game {
         let results = self.page == Page::Results;
         let finished = cup.finished();
         let stage = cup.current(results);
+        let runs = cup.runs_per_race();
+        let race = stage / runs;
         let (track, w) = cup.event(results);
         let track = track.info();
         let x = 65.;
@@ -466,7 +465,7 @@ impl Game {
         );
         trophy(c, x + 17., y + 35., 32.);
         c.label(
-            if cup.slalom {
+            if cup.slalom() {
                 "SLALOM    /    KI-WELTCUP"
             } else if ski() {
                 "SCHI ALPIN    /    KI-WELTCUP"
@@ -483,14 +482,14 @@ impl Game {
             if home {
                 "SAISON"
             } else if results
-                && cup.slalom
+                && cup.slalom()
                 && stage % 2 == 1
                 && cup.field[0].times[stage - 1] == crate::cup::DNF
             {
                 "AUS IN LAUF 1"
             } else if results && self.r.out() {
                 "STURZ   /   DNF"
-            } else if results && cup.slalom && cup.done % 2 == 1 {
+            } else if results && cup.slalom() && cup.second_run() {
                 "ZWISCHENSTAND"
             } else if results {
                 "ERGEBNIS"
@@ -507,7 +506,7 @@ impl Game {
         } else if total {
             "GESAMTWERTUNG"
         } else if home && !finished {
-            if cup.slalom {
+            if cup.slalom() {
                 "SLALOM-WELTCUP"
             } else {
                 "KI-WELTCUP"
@@ -522,12 +521,13 @@ impl Game {
         for r in 0..cup.tracks().len() {
             let width = 636. / cup.tracks().len() as f32;
             let px = x + r as f32 * width;
-            for k in 0..2 {
-                let idx = 2 * r + k;
+            let segment = (width - 3.) / runs as f32;
+            for k in 0..runs {
+                let idx = runs * r + k;
                 c.plate(
-                    px + k as f32 * (width - 3.) * 0.5,
+                    px + k as f32 * segment,
                     y + 168.,
-                    (width - 3.) * 0.5 - 2.,
+                    segment - 2.,
                     6.,
                     if idx < cup.done {
                         MINT
@@ -583,15 +583,19 @@ impl Game {
         let status = if total {
             format!(
                 "{} VON {} RENNEN GEWERTET",
-                cup.done / 2,
+                cup.completed_races(),
                 cup.tracks().len()
             )
+        } else if home && !finished && runs == 1 {
+            format!("RENNKALENDER     /     {} ABFAHRTEN", cup.tracks().len())
         } else if home && !finished {
             format!(
                 "RENNKALENDER     /     {} ORTE     ·     {} LÄUFE",
                 cup.tracks().len(),
-                cup.tracks().len() * 2
+                cup.runs()
             )
+        } else if runs == 1 {
+            format!("{}   /   {}", track.name, w.title()).to_uppercase()
         } else {
             format!(
                 "{}   /   {}   /   LAUF {} VON 2",
@@ -603,17 +607,17 @@ impl Game {
         };
         c.fit(&status, x, y + 214., 20., 636., ICE);
         if total || results || finished {
-            ranking(c, &cup, x, y + 255., local, (!total).then_some(stage / 2));
+            ranking(c, &cup, x, y + 255., local, (!total).then_some(race));
         } else if home {
             for (i, t) in cup.tracks().iter().enumerate() {
                 let rows = cup.tracks().len().div_ceil(2);
                 let yy = y + 230. + (i % rows) as f32 * 62.;
                 let left = x + (i / rows) as f32 * 322.;
                 let info = t.info();
-                let active = i == stage / 2;
+                let active = i == race;
                 let col = if active {
                     FIRE
-                } else if i < stage / 2 {
+                } else if i < race {
                     MINT
                 } else {
                     0x5888aa
@@ -644,13 +648,13 @@ impl Game {
                 );
                 c.fit(info.name, left + 58., yy + 47., 17., 148., ICE);
                 garage::symbol(c, vec2(left + 275., yy + 18.), cup.plan[i]);
-                let state = if active {
+                let state = if active && runs == 2 {
                     if stage % 2 == 0 {
                         "L1"
                     } else {
                         "L2"
                     }
-                } else if i < stage / 2 {
+                } else if i < race {
                     "OK"
                 } else {
                     ""
@@ -665,7 +669,7 @@ impl Game {
                 );
                 c.right(0, cup.plan[i].title(), left + 295., yy + 47., 16., WHITE);
             }
-        } else if cup.slalom && cup.done % 2 == 1 {
+        } else if cup.slalom() && cup.second_run() {
             if let Some(n) = &self.session {
                 slalom_cup::start_list(c, &cup, n, x, y + 255.);
             }
@@ -685,7 +689,8 @@ impl Game {
                 15.,
                 ICE,
             );
-            for (j, p) in n.players.iter().enumerate() {
+            // Im Weltcup ist der eigene Start immer der letzte.
+            for (j, p) in n.players[1..].iter().chain(&n.players[..1]).enumerate() {
                 let yy = y + 297. + j as f32 * 44.;
                 c.plate(
                     x,
@@ -753,17 +758,21 @@ impl Game {
             c.plate(right, bottom, 516., 149., DARK, 0.93);
             c.plate(right, bottom, 6., 149., GOLD, 1.);
             c.big(
-                "ZWEI LÄUFE PRO RENNEN",
+                if runs == 1 {
+                    "EIN LAUF PRO ABFAHRT"
+                } else {
+                    "ZWEI LÄUFE PRO RENNEN"
+                },
                 right + 31.,
                 bottom + 48.,
                 38.,
                 WHITE,
             );
             c.label(
-                if cup.slalom {
-                    "Beide Zeiten inklusive Torstrafen zählen."
-                } else {
-                    "Die bessere Zeit inklusive Strafen zählt."
+                match cup.format {
+                    CupFormat::Slalom => "Beide Zeiten inklusive Torstrafen zählen.",
+                    CupFormat::Downhill => "Deine Zeit inklusive Torstrafen zählt.",
+                    CupFormat::Sled => "Die bessere Zeit inklusive Strafen zählt.",
                 },
                 right + 31.,
                 bottom + 85.,
@@ -771,11 +780,7 @@ impl Game {
                 WHITE,
             );
             c.label(
-                if cup.slalom {
-                    "Lauf 2 in umgekehrter Reihenfolge. Sturz = DNF."
-                } else {
-                    "Du startest zuerst. Die KI folgt im Sekundenabstand."
-                },
+                "Du startest als Letzter und hast die Piste für dich.",
                 right + 31.,
                 bottom + 120.,
                 19.,
@@ -790,12 +795,16 @@ impl Game {
             let scale = (459. / c.width(1, &town, 48.)).min(1.);
             c.big(&town, right + 31., bottom + 88., 48. * scale, WHITE);
             c.fit(
-                &format!(
-                    "{}    /    {}    /    Lauf {}",
-                    next.info().name,
-                    w.title(),
-                    cup.done % 2 + 1
-                ),
+                &if runs == 1 {
+                    format!("{}    /    {}", next.info().name, w.title())
+                } else {
+                    format!(
+                        "{}    /    {}    /    Lauf {}",
+                        next.info().name,
+                        w.title(),
+                        cup.done % 2 + 1
+                    )
+                },
                 right + 31.,
                 bottom + 123.,
                 21.,
@@ -848,7 +857,7 @@ impl Game {
                 self.button(
                     c,
                     Act::Cup(CupAction::Next),
-                    if cup.done % 2 == 1 {
+                    if cup.second_run() {
                         "ZUM ZWEITEN LAUF"
                     } else {
                         "NÄCHSTES RENNEN"
@@ -859,8 +868,8 @@ impl Game {
                     414.,
                     58.,
                 );
-                hint = if cup.slalom && cup.done % 2 == 1 {
-                    "Zwischenstand inklusive Strafen. Schnellste Zeit startet zuletzt."
+                hint = if cup.slalom() && cup.second_run() {
+                    "Zwischenstand inklusive Strafen. Die KI fährt vor dir."
                 } else {
                     "Stand gespeichert. Mit Esc kannst du die Saison unterbrechen."
                 }
@@ -969,11 +978,15 @@ impl Game {
         self.season.menu = Some(cup.clone());
         self.draw(c);
         capture(&self.view, c, "Kalender");
-        let runs = cup.tracks().len() * 2;
-        let slalom = cup.slalom;
+        let runs = cup.runs();
+        let slalom = cup.slalom();
         self.key(Key::Enter, None);
         for run in 0..runs {
             assert!(self.phase == Phase::Ready);
+            assert_eq!(
+                self.active_course(),
+                cup.tracks()[run / cup.runs_per_race()]
+            );
             assert_eq!(self.session.as_ref().unwrap().players.len(), 4);
             self.draw(c);
             if run == 0 {
@@ -1046,7 +1059,7 @@ mod tests {
                 let mut c = Canvas::new(1440, 810);
                 game.preview_cup(&mut c, |_, _, _| {});
                 let cup = game.season.menu.clone().unwrap();
-                assert!(cup.slalom && cup.finished());
+                assert!(cup.slalom() && cup.finished());
                 assert_eq!(cup.done, 14);
                 assert_eq!(Cup::decode(&cup.encode()), Some(cup.clone()));
                 for i in 0..4 {
@@ -1060,7 +1073,7 @@ mod tests {
     }
 
     #[test]
-    fn downhill_cup_awards_a_podium_and_can_restart() {
+    fn sled_cup_awards_a_podium_and_can_restart() {
         Track::Streif.during(|| {
             let mut game = Game::new(false);
             let mut c = Canvas::new(1440, 810);
@@ -1097,6 +1110,32 @@ mod tests {
         })
     }
 
+    #[test]
+    fn ski_cup_goes_straight_to_wengen_and_finishes_after_twelve_runs() {
+        Sport::Schi.during(|| {
+            Track::Streif.during(|| {
+                let mut game = Game::new(false);
+                let mut canvas = Canvas::new(1440, 810);
+                game.preview_cup(&mut canvas, |_, _, _| {});
+                let cup = game.season.menu.as_ref().unwrap();
+                assert_eq!(cup.format, CupFormat::Downhill);
+                assert_eq!(cup.done, course::ALL.len());
+                assert!(cup.finished());
+                assert!(cup
+                    .field
+                    .iter()
+                    .all(|f| f.times[course::ALL.len()..].iter().all(|&t| t == 0)));
+                assert_eq!(Cup::decode(&cup.encode()).as_ref(), Some(cup));
+                assert!(game.awards().is_some());
+                game.key(Key::Escape, None);
+                game.key(Key::KeyW, None);
+                game.cup_action(CupAction::Reset);
+                game.cup_action(CupAction::Reset);
+                assert_eq!(game.season.menu.as_ref().unwrap().runs_per_race(), 1);
+            })
+        });
+    }
+
     fn second_run(first: u32) -> Game {
         let mut game = Game::new(false);
         let field = crate::bots::Field { count: 2, level: 1 };
@@ -1121,22 +1160,19 @@ mod tests {
                 for _ in 0..14 {
                     g.update(0.25, Input::default());
                 }
-                // Der schnellste Fahrer aus Lauf eins steht noch am Start.
-                assert_eq!(g.phase, Phase::Countdown);
-                assert_eq!(g.r.time, 0.);
-                let remaining = g.countdown;
+                assert_eq!(g.phase, Phase::Racing);
+                assert!((g.r.time - 0.5).abs() < 0.02);
+                let elapsed = g.r.time;
                 let other = g.session.as_ref().unwrap().players[2].rider.time;
-                assert!(other > 0.);
+                assert!(g.session.as_ref().unwrap().players[2].rider.done());
                 g.key(Key::Escape, None);
                 assert!(g.page == Page::Pause);
                 g.update(1.0, Input::default());
-                assert_eq!(g.countdown, remaining);
+                assert_eq!(g.r.time, elapsed);
                 assert_eq!(g.session.as_ref().unwrap().players[2].rider.time, other);
                 g.key(Key::Escape, None);
-                for _ in 0..8 {
-                    g.update(0.25, Input::default());
-                }
-                assert!((g.r.time - 0.5).abs() < 0.02);
+                g.update(0.25, Input::default());
+                assert!((g.r.time - 0.75).abs() < 0.02);
                 let player = &mut g.session.as_mut().unwrap().players[0].rider;
                 player.s = course::length();
                 player.time = 42.5;

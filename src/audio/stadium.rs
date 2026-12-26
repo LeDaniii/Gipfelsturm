@@ -1,8 +1,43 @@
-//! Die Lautsprecher der Planai stehen im Ziel. Der Titel bleibt im Takt,
+//! Die Lautsprecher der Slalomrennen stehen im Ziel. Der Titel bleibt im Takt,
 //! während sich Pegel, Luftdämpfung und Richtung mit dem Fahrer ändern.
 use super::MusicScene;
-use crate::race::blend;
+use crate::{course::Track, race::blend};
 use std::f32::consts::TAU;
+
+// Ort und Position kommen gemeinsam aus der laufenden Fahrt. Der Audiothread
+// hat keine eigene Streckenauswahl.
+pub(super) type Position = (Track, f32, f32);
+
+pub(super) struct Approach {
+    pub slope: f32,
+    pub stands: f32,
+    pub finale: f32,
+    pub crowd: f32,
+    reflection: f32,
+}
+
+// Hinter Rücken und Steilhängen öffnet sich die Sicht auf die Tribünen
+// unterschiedlich früh. Auf der Planai gilt weiter die eigene Mischung.
+pub(super) fn approach(track: Track, s: f32) -> Option<Approach> {
+    // Freier Blick ins Tal, Einfahrt zum Zielhang, Publikumspegel und Echo.
+    let (open, entry, crowd, reflection) = match track {
+        Track::Ganslern => (340., 426., 0.135, 0.82), // Stadl-Kurve, Talei
+        Track::Campiglio => (243., 351., 0.144, 0.98), // Miramonti
+        Track::Levi => (320., 459., 0.112, 0.53),     // offener Black-Steilhang
+        Track::Adelboden => (324., 391., 0.149, 0.91), // Giisbrunni
+        Track::WengenSlalom => (402., 506., 0.121, 0.73), // Geländeschulter
+        Track::Flachau => (430., 524., 0.153, 0.87),  // unterer Rücken, Zielkurve
+        _ => return None,
+    };
+    let end = track.info().length;
+    Some(Approach {
+        slope: blend(open - 115., entry + 15., s),
+        stands: blend(entry, end - 38., s),
+        finale: blend(end - 110., end - 34., s),
+        crowd,
+        reflection,
+    })
+}
 
 // Erst die seitlichen Ränge, dann die volle Lautstärke der Zielarena.
 // Die letzten drei Tore beider Kurssetzungen liegen schon im Maximum.
@@ -15,6 +50,8 @@ pub(super) fn speaker_pan(x: f32, slope: f32, stands: f32) -> f32 {
     (x / 20.).clamp(-0.54, 0.54) * (0.09 * slope + 0.39 * stands)
 }
 
+// −4,5 dB auf der Planai für Zielmusik, Tribünen und Sprecher.
+pub(super) const PLANAI_GAIN: f32 = 0.595_662_1;
 const FINAL_GAIN: f32 = 1.90;
 
 fn filter(hz: f32, rate: f32) -> f32 {
@@ -29,6 +66,7 @@ pub(super) struct Stadium {
     current: [f32; 5],
     target: [f32; 5],
     finish: Option<f32>,
+    hold: f32,
     direct: [f32; 2],
     reflected: f32,
     wall_filter: f32,
@@ -52,6 +90,7 @@ impl Stadium {
             current: [0.; 5],
             target: [0.; 5],
             finish: None,
+            hold: 1.45,
             direct: [0.; 2],
             reflected: 0.,
             wall_filter: filter(2450., rate),
@@ -69,29 +108,44 @@ impl Stadium {
         self.reflected = 0.;
     }
 
-    pub fn sync(&mut self, planai: Option<(f32, f32)>, scene: MusicScene, reset: bool) {
+    pub fn sync(&mut self, position: Option<Position>, scene: MusicScene, reset: bool) {
         // Beim Pausieren die Anlage mitsamt der Musik ausblenden. Ein Wechsel
         // auf den ungedämpften Menüton würde das Lied oben kurz aufdrehen.
         if scene == MusicScene::Pause {
             return;
         }
-        let Some((s, x)) = planai else {
+        let Some((track, s, x)) = position else {
             self.active = false;
             self.finish = None;
             return;
         };
-        let end = crate::schladming::INFO.length;
-        let progress = (s / end).clamp(0., 1.);
-        let slope = blend(212., 528., s);
-        let stands = blend(451., end, s);
-        // Über dem Rücken dringt nur der dumpfe Puls hinauf. Ab dem
-        // Zielhang wird die Melodie klar, unten trennen sich die Boxen.
-        let gain = (0.11 + 0.54 * progress + 0.43 * slope + 0.87 * stands)
-            * (1. + (FINAL_GAIN - 1.) * final_gates(s));
-        let hz = 340. + 850. * progress + 1650. * slope + 6450. * stands;
+        let progress = (s / track.info().length).clamp(0., 1.);
+        let (slope, stands, gain, hz, reflections) = if let Some(a) = approach(track, s) {
+            self.hold = 2.85;
+            let gain = 0.14 + 0.35 * progress + 0.42 * a.slope + 0.54 * a.stands + 0.48 * a.finale;
+            let hz = 380. + 1040. * progress + 2090. * a.slope + 5500. * a.stands;
+            (
+                a.slope,
+                a.stands,
+                gain,
+                hz,
+                a.reflection * (0.58 + 0.42 * a.stands),
+            )
+        } else {
+            self.hold = 1.45;
+            // Die Musik ist vom Starthaus aus als ferner Puls zu hören. Bis
+            // zum Rücken öffnet sich die Anlage, der Jubel bleibt unten.
+            let upper = blend(0., 126., s);
+            let slope = blend(212., 528., s);
+            let stands = blend(451., track.info().length, s);
+            let gain = PLANAI_GAIN
+                * (0.42 + 0.50 * progress + 0.48 * upper + 0.16 * slope + 0.39 * stands)
+                * (1. + (FINAL_GAIN - 1.) * final_gates(s));
+            let hz = 540. + 1180. * upper + 850. * progress + 1250. * slope + 5470. * stands;
+            (slope, stands, gain, hz, 0.58 + 0.42 * stands)
+        };
         let width = 0.08 + 0.21 * progress + 0.37 * stands;
         let pan = speaker_pan(x, slope, stands);
-        let reflections = 0.58 + 0.42 * stands;
         self.target = [gain, filter(hz, self.rate), width, pan, reflections];
         if !self.active {
             self.silence();
@@ -118,7 +172,7 @@ impl Stadium {
         let [mut gain, cutoff, width, pan, send] = self.current;
         if let Some(t) = &mut self.finish {
             // Im Ergebnis gilt wieder der bisherige, ruhige Pegel.
-            gain *= 1. - (1. - 0.44 / FINAL_GAIN) * blend(1.45, 5., *t);
+            gain *= 1. - (1. - 0.44 / FINAL_GAIN) * blend(self.hold, 5., *t);
             *t = (*t + self.rate.recip()).min(5.);
         }
         for (low, v) in self.direct.iter_mut().zip(input) {
@@ -173,10 +227,55 @@ mod tests {
     }
 
     #[test]
+    fn planai_music_reaches_the_upper_slope_without_the_old_peak() {
+        let mut pa = Stadium::new(48000.);
+        let mut level = |s| {
+            pa.sync(Some((Track::Schladming, s, 0.)), Race, false);
+            pa.target
+        };
+        let start = level(0.);
+        let upper = level(58.);
+        let ridge = level(126.);
+        let end = level(596.);
+        assert!(start[0] > 0.24 && upper[0] > 0.38 && ridge[0] > 0.59);
+        assert!(start[1] < upper[1] && upper[1] < ridge[1] && ridge[1] < end[1]);
+        assert!((end[0] / (1.95 * FINAL_GAIN) - PLANAI_GAIN).abs() < 0.0001);
+    }
+
+    #[test]
+    fn each_slalom_has_a_spatial_pa_with_both_sides_open_at_the_last_gates() {
+        for track in crate::course::SLALOMS {
+            if track == Track::Schladming {
+                continue;
+            }
+            let end = track.info().length;
+            let mut pa = Stadium::new(24000.);
+            let mut at = |s, x| {
+                pa.sync(Some((track, s, x)), Race, false);
+                pa.target
+            };
+            let top = at(0., 0.);
+            let opening = at(end - 140., 0.);
+            let left = at(end - 30., -6.);
+            let right = at(end - 30., 6.);
+            for i in 0..3 {
+                assert!(
+                    top[i] < opening[i] && opening[i] < right[i],
+                    "{track:?} {i}"
+                );
+            }
+            assert!(left[3] < 0. && right[3] == -left[3]);
+            assert_eq!(approach(track, end - 30.).unwrap().finale, 1.);
+            pa.sync(Some((track, end + 16., 0.)), Finish, false);
+            assert!(pa.target[0] >= left[0]);
+        }
+    }
+
+    #[test]
     fn music_rises_and_high_frequencies_arrive_at_the_stands() {
         let level = |s: f32, hz: f32| {
             let mut pa = Stadium::new(48000.);
-            pa.sync(Some((s, 0.)), Race, false);
+            pa.sync(Some((Track::Schladming, s, 0.)), Race, false);
             let mut energy = 0.;
             for i in 0..24000 {
                 let v = (TAU * hz * i as f32 / 48000.).sin();
@@ -204,7 +303,7 @@ mod tests {
             let dry = [0.27, -0.5];
             pa.sync(None, Race, false);
             assert_eq!(pa.sample(dry), dry);
-            pa.sync(Some((590., 9.)), Race, false);
+            pa.sync(Some((Track::Schladming, 590., 9.)), Race, false);
             for _ in 0..(rate * 0.1) as usize {
                 pa.sample([0.; 2]);
             }
@@ -224,7 +323,7 @@ mod tests {
             }
             assert!(left[0] > 0.01 && left[1].abs() < 0.0001);
             assert!(right[1] > 0.01 && right[0].abs() < 0.0001);
-            pa.sync(Some((0., 0.)), Countdown, true);
+            pa.sync(Some((Track::Schladming, 0., 0.)), Countdown, true);
             for _ in 0..(rate * 0.25) as usize {
                 assert!(pa.sample([0.; 2]).iter().all(|v| v.abs() < 0.0001));
             }
@@ -239,9 +338,9 @@ mod tests {
     #[test]
     fn crossing_the_line_keeps_the_music_up_through_the_first_cheers() {
         let mut pa = Stadium::new(24000.);
-        pa.sync(Some((596., 0.)), Race, false);
+        pa.sync(Some((Track::Schladming, 596., 0.)), Race, false);
         let mut hold = |seconds: f32, scene| {
-            pa.sync(Some((596., 0.)), scene, false);
+            pa.sync(Some((Track::Schladming, 596., 0.)), scene, false);
             let mut level = 0.;
             for _ in 0..(24000. * seconds) as usize {
                 level = pa.sample([0.1; 2])[0];

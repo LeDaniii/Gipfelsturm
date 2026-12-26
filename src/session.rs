@@ -49,6 +49,28 @@ impl Player {
         }
     }
 
+    fn step(&mut self, input: Input, lines: [f32; 2]) {
+        let before = self.rider.s;
+        let penalty = self.rider.penalty;
+        self.rider.step(input);
+        self.measure(before, penalty, lines);
+    }
+
+    // Derselbe Takt relativ zum eigenen Start für Einzelrennen und Weltcup.
+    fn bot_step(
+        &mut self,
+        field: Field,
+        run: usize,
+        tick: u32,
+        control: &mut Input,
+        lines: [f32; 2],
+    ) {
+        if tick.is_multiple_of(field.interval()) {
+            *control = field.control(self.id, &self.rider, run);
+        }
+        self.step(*control, lines);
+    }
+
     pub fn on_course(&self) -> bool {
         self.rider.time > 0. && !self.rider.out() && !self.rider.finished()
     }
@@ -234,7 +256,7 @@ impl Session {
             p.name.clone_from(&cup.field[i].name);
         }
         (self.course, self.weather) = cup.event(false);
-        course::set_second_run(cup.slalom && cup.done % 2 == 1);
+        course::set_second_run(cup.slalom() && cup.done % 2 == 1);
         self.cup = Some(cup);
         self.reset_bots();
         self.prepare_grid();
@@ -267,12 +289,15 @@ impl Session {
         self.start()
     }
 
-    // Ein Platz entspricht einer Sekunde. Nach einem Ausfall in Lauf eins
-    // bleibt der Platz im zweiten Slalomlauf leer.
+    // Nur im Einzelrennen entspricht ein Platz einer Sekunde. Im Weltcup
+    // startet der Spieler nach allen qualifizierten KI-Fahrern.
     pub fn start_slots(&self) -> Option<[Option<u8>; MAX_PLAYERS]> {
         let mut slots = [None; MAX_PLAYERS];
-        if let Some(cup) = self.cup.as_ref().filter(|c| c.slalom && c.done % 2 == 1) {
-            let order = cup.start_order(self.players.iter().filter_map(|p| cup.index(&p.name)));
+        if let Some(cup) = &self.cup {
+            let mut order = cup.start_order(self.players.iter().filter_map(|p| cup.index(&p.name)));
+            // Der lokale Fahrer ist im Saisonstand immer der erste Eintrag.
+            // Die umgekehrte Reihenfolge der KI in Lauf zwei bleibt erhalten.
+            order.sort_by_key(|&i| i == 0);
             for p in &self.players {
                 let i = cup.index(&p.name)?;
                 slots[p.id as usize] = order.iter().position(|&idx| idx == i).map(|s| s as u8);
@@ -301,16 +326,53 @@ impl Session {
                 cup.field[i].kit = p.tune.kit;
             }
             let id = p.id as usize;
-            self.start_delay[id] = if let Some(slot) = slots[id] {
-                (slot as f32 / STEP).round() as u32
-            } else {
-                p.rider.fall = 1;
-                0
+            self.start_delay[id] = match slots[id] {
+                Some(_) if self.cup.is_some() => 0,
+                Some(slot) => (slot as f32 / STEP).round() as u32,
+                None => {
+                    p.rider.fall = 1;
+                    0
+                }
             };
+        }
+        if let Some(cup) = &self.cup {
+            let run = cup.done;
+            self.sport
+                .during(|| self.course.during(|| self.run_field_first(slots, run)));
         }
         self.phase = Phase::Countdown;
         self.countdown = COUNTDOWN;
         true
+    }
+
+    // Vollständige Einzelfahrten vor dem Countdown. Die eigene Uhr und die
+    // Saisonwertung bleiben bis zum Start bzw. Zieleinlauf unangetastet.
+    fn run_field_first(&mut self, slots: [Option<u8>; MAX_PLAYERS], run: usize) {
+        let lines = crate::race::splits();
+        for place in 0..self.players.len() {
+            let Some(id) = slots.iter().position(|&s| s == Some(place as u8)) else {
+                break;
+            };
+            if id == self.me as usize {
+                break;
+            }
+            let p = &mut self.players[id];
+            Setup {
+                weather: self.weather,
+                tune: p.tune,
+            }
+            .during(|| {
+                let mut control = Input::default();
+                for tick in 0..(1050. / STEP) as u32 {
+                    p.bot_step(self.computer, run, tick, &mut control, lines);
+                    if p.rider.done() {
+                        return;
+                    }
+                }
+                // Ein steckengebliebener Fahrer darf den Start nicht blockieren.
+                p.rider.fall = 1;
+            });
+        }
     }
 
     pub fn local_clock(&self, id: u8) -> (Phase, f32) {
@@ -324,6 +386,10 @@ impl Session {
     }
 
     pub fn update(&mut self, dt: f32, input: Input) {
+        self.update_player(dt, |_| input);
+    }
+
+    pub fn update_player(&mut self, dt: f32, input: impl FnMut(&Rider) -> Input) {
         self.sport.during(|| {
             self.course.during(|| {
                 self.advance(dt.clamp(0., 0.25), input);
@@ -344,7 +410,7 @@ impl Session {
                     return;
                 }
                 for _ in 0..4200 {
-                    self.advance(0.25, Input::default());
+                    self.advance(0.25, |_| Input::default());
                     if self.phase == Phase::Results {
                         break;
                     }
@@ -353,7 +419,7 @@ impl Session {
         });
     }
 
-    fn advance(&mut self, mut dt: f32, input: Input) {
+    fn advance(&mut self, mut dt: f32, mut input: impl FnMut(&Rider) -> Input) {
         if self.phase == Phase::Countdown {
             self.countdown -= dt;
             if self.countdown > 0.00001 {
@@ -368,7 +434,6 @@ impl Session {
         }
         self.fraction += dt;
         let run = self.cup.as_ref().map_or(0, |c| c.done);
-        let interval = self.computer.interval();
         let lines = crate::race::splits();
         while self.fraction >= STEP {
             self.fraction -= STEP;
@@ -377,24 +442,23 @@ impl Session {
                 if self.ticks < self.start_delay[id] || p.rider.done() {
                     continue;
                 }
-                let before = p.rider.s;
-                let penalty = p.rider.penalty;
                 Setup {
                     weather: self.weather,
                     tune: p.tune,
                 }
                 .during(|| {
                     if p.id == self.me {
-                        p.rider.step(input);
+                        p.step(input(&p.rider), lines);
                     } else {
-                        // Die KI reagiert immer relativ zur eigenen Startzeit.
-                        if (self.ticks - self.start_delay[id]).is_multiple_of(interval) {
-                            self.controls[id] = self.computer.control(p.id, &p.rider, run);
-                        }
-                        p.rider.step(self.controls[id]);
+                        p.bot_step(
+                            self.computer,
+                            run,
+                            self.ticks - self.start_delay[id],
+                            &mut self.controls[id],
+                            lines,
+                        );
                     }
                 });
-                p.measure(before, penalty, lines);
             }
             self.ticks += 1;
         }
@@ -499,6 +563,58 @@ mod tests {
         assert_eq!(point, TimingPoint::Finish);
         assert_eq!(rows[0].time, Some(1000));
         assert_eq!(rows[1].time, None);
+    }
+
+    #[test]
+    fn cup_bots_finish_before_countdown_with_the_same_times_as_a_live_race() {
+        Sport::Schi.during(|| {
+            Track::Streif.during(|| {
+                let field = Field { count: 2, level: 1 };
+                let mut session = Session::computer("Mira", field).unwrap();
+                let mut cup = Cup {
+                    format: crate::cup::CupFormat::Downhill,
+                    computer: Some(field),
+                    ..Cup::draw()
+                };
+                cup.plan[0] = Weather::Sunny;
+                session.prepare_stage(cup, Tune::default()).unwrap();
+                assert!(session.start());
+                assert_eq!(
+                    session.start_slots().unwrap()[..3],
+                    [Some(2), Some(0), Some(1)]
+                );
+                assert_eq!(session.local_clock(0), (Phase::Countdown, COUNTDOWN));
+                assert_eq!(session.players[0].rider.time, 0.);
+                assert_eq!(session.cup.as_ref().unwrap().done, 0);
+                for bot in &session.players[1..] {
+                    assert!(bot.rider.finished() && !bot.on_course());
+                    assert!(bot.splits.iter().all(Option::is_some));
+                }
+
+                let mut live = Session::computer("Mira", field).unwrap();
+                live.configure(
+                    Track::Streif,
+                    Setup {
+                        weather: Weather::Sunny,
+                        ..Setup::default()
+                    },
+                );
+                assert!(live.start());
+                live.players[0].rider.fall = 1;
+                for _ in 0..16 {
+                    live.update(0.25, Input::default());
+                    if live.phase == Phase::Results {
+                        break;
+                    }
+                }
+                assert_eq!(live.phase, Phase::Results);
+                for (p, other) in session.players[1..].iter().zip(&live.players[1..]) {
+                    assert_eq!(p.splits, other.splits);
+                    assert_eq!(p.rider.time, other.rider.time);
+                    assert_eq!(p.rider.penalty, other.rider.penalty);
+                }
+            })
+        });
     }
 
     #[test]

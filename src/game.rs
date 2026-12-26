@@ -25,6 +25,7 @@ use garage::{Garage, Tool};
 mod options;
 use options::{Options, Setting};
 mod screens;
+mod steering;
 use crate::course::{self, Track};
 mod wardrobe;
 use wardrobe::Wardrobe;
@@ -197,6 +198,7 @@ pub struct Game {
     grid: crate::start::Grid,
     time: f32,
     acc: f32,
+    steering: steering::Steering,
     splits: [f32; 2],
     feedback: String,
     ttl: f32,
@@ -269,6 +271,7 @@ impl Game {
             grid: Default::default(),
             time: 0.,
             acc: 0.,
+            steering: Default::default(),
             splits: [0.; 2],
             feedback: String::new(),
             ttl: 0.,
@@ -362,6 +365,7 @@ impl Game {
         self.buttons.clear();
         self.error.clear();
         self.page = page;
+        self.steering = Default::default();
         if !matches!(page, Page::Run | Page::Results | Page::Pause) {
             self.view.runout = None;
         }
@@ -586,8 +590,18 @@ impl Game {
         self.phase = Phase::Countdown;
         self.countdown = self.session.as_ref().map_or(3., |n| n.local_clock(n.me).1);
         self.view.reset_gates();
-        self.grid
-            .set(self.session.as_ref().and_then(Session::start_slots));
+        // Im Weltcup ist das übrige Feld schon im Ziel. Nur der eigene
+        // Start bewegt den Bügel und die Tore der aktuellen Fahrt.
+        self.grid.set(self.session.as_ref().and_then(|n| {
+            let mut slots = n.start_slots()?;
+            if n.cup.is_some() {
+                let me = n.me as usize;
+                let local = slots[me].map(|_| 0);
+                slots.fill(None);
+                slots[me] = local;
+            }
+            Some(slots)
+        }));
         self.splits = [0.; 2];
         self.flight = Flight::default();
         self.ttl = 0.;
@@ -681,7 +695,8 @@ impl Game {
                     | Song::Eisenwind
                     | Song::Stahlkante
                     | Song::EngadinerSturm
-                    | Song::VentDuValais => Some(Song::Mix2),
+                    | Song::VentDuValais
+                    | Song::KitzKocht => Some(Song::Mix2),
                     Song::Mix2 => Some(Song::Mix1),
                     Song::Mix1 => Some(Song::Off),
                     Song::Off => None,
@@ -762,7 +777,11 @@ impl Game {
         if self.page == Page::Pause && self.cpu() {
             // Auch die KI wartet, solange ein lokales Rennen pausiert ist.
         } else if let Some(session) = &mut self.session {
-            session.update(dt, input);
+            if self.interactive {
+                session.update_player(dt, |r| self.steering.apply(self.options.essig, r, input));
+            } else {
+                session.update(dt, input);
+            }
             session.sport.activate();
             if self.page != Page::Courses {
                 session.course.activate();
@@ -801,7 +820,12 @@ impl Game {
                     continue;
                 }
                 let before = self.r;
-                self.setup.during(|| self.r.step(input));
+                let control = if self.interactive {
+                    self.steering.apply(self.options.essig, &self.r, input)
+                } else {
+                    input
+                };
+                self.setup.during(|| self.r.step(control));
                 self.flight.observe(before, self.r);
                 if self.r.out() {
                     if self.r.done() {
@@ -878,11 +902,20 @@ impl Game {
                 self.splits[i] = elapsed;
                 self.feedback = format!("Z{}    {}", i + 1, stamp(elapsed));
                 self.warning = None;
-                if self.session.is_none() {
-                    if let Some(p) = self.records.split(i) {
-                        self.feedback += &format!("    {:+.2} S", elapsed - p).replace('.', ",");
-                        self.warning = (elapsed > p).then_some(Warning::SlowerSplit);
-                    }
+                let reference = match &self.session {
+                    None => self.records.split(i),
+                    Some(n) if n.cup.is_some() => n
+                        .players
+                        .iter()
+                        .filter(|p| p.id != n.me && !p.rider.out())
+                        .filter_map(|p| p.splits[i])
+                        .min()
+                        .map(|t| t as f32 * 0.01),
+                    _ => None,
+                };
+                if let Some(p) = reference {
+                    self.feedback += &format!("    {:+.2} S", elapsed - p).replace('.', ",");
+                    self.warning = (elapsed > p).then_some(Warning::SlowerSplit);
                 }
                 self.ttl = 2.3;
             }
@@ -891,8 +924,7 @@ impl Game {
         // Der Auslauf beginnt mit der lokalen Zielüberquerung, auch im KI-Feld.
         if self.r.finished() && !prev.finished() {
             self.sound(Cue::Finish);
-            if (crate::race::streif::active_ski()
-                || matches!(self.active_course(), Track::Streif | Track::Schladming))
+            if (ski() || self.active_course() == Track::Streif)
                 && matches!(self.page, Page::Run | Page::Results)
             {
                 self.view.runout = Some(Runout::new(&self.r));
@@ -1025,10 +1057,10 @@ impl Game {
                     self.view.scene.eye.truncate(),
                     self.view.scene.daylight.y > 0.5,
                 ),
-                track if !track.is_slalom() => {
-                    crate::geometry::downhill::clock(&mut self.view.mesh, self.r.result())
+                track if track.is_slalom() => {
+                    crate::geometry::slalom_finish::clock(&mut self.view.mesh, self.r.result());
                 }
-                _ => {}
+                _ => crate::geometry::downhill::clock(&mut self.view.mesh, self.r.result()),
             }
         }
     }
@@ -1036,6 +1068,8 @@ impl Game {
         c.v.clear();
         self.buttons.clear();
         let menu = !matches!(self.page, Page::Run | Page::Pause | Page::Results);
+        self.view.start_countdown =
+            (!menu && self.phase == Phase::Countdown).then_some(self.countdown);
         let id = self.session.as_ref().map_or(0, |n| n.me).min(7);
         self.view.looks.fill(self.look);
         if let Some(n) = &self.session {
@@ -1122,8 +1156,6 @@ impl Game {
                 None => glam::vec4(self.r.s, length(), 0., 0.),
             };
         }
-        self.view.start_countdown =
-            (!menu && self.phase == Phase::Countdown).then_some(self.countdown);
         // Nur echte Fahrer bewegen die Torstangen. Die Rennzeit friert bei Pause ein.
         let mut field = [(id, self.r); 8];
         let start = self.grid.delay(id);
@@ -1142,7 +1174,7 @@ impl Game {
             || !matches!(self.phase, Phase::Racing | Phase::Countdown)
         {
             0
-        } else if let Some(session) = &self.session {
+        } else if let Some(session) = self.session.as_ref().filter(|n| n.cup.is_none()) {
             for (slot, p) in field.iter_mut().zip(&session.players) {
                 *slot = (p.id, p.rider);
             }
@@ -1163,7 +1195,7 @@ impl Game {
             if start.is_some() {
                 self.view.model(&self.r, id, self.time, true, true, false);
             }
-            if let Some(n) = &self.session {
+            if let Some(n) = self.session.as_ref().filter(|n| n.cup.is_none()) {
                 // Bevorzugt die nächsten drei sichtbaren Konkurrenten für die feinen Netze.
                 let distance = |r: &Rider| (self.r.s - r.s).hypot(self.r.x - r.x);
                 let mut nearby: Vec<_> = n.players.iter().collect();
@@ -1205,7 +1237,11 @@ impl Game {
                     self.view
                         .model(&p.rider, p.id, self.time, detailed, true, overlap);
                 }
-            } else if self.ghost && !self.r.out() && self.page == Page::Run {
+            } else if self.session.is_none()
+                && self.ghost
+                && !self.r.out()
+                && self.page == Page::Run
+            {
                 if let Some(g) = self.records.ghost(self.r.time) {
                     if ((g.s - self.r.s).abs() > 1.1 || (g.x - self.r.x).abs() > 0.65)
                         && g.s >= self.r.s - 1.
@@ -1236,7 +1272,6 @@ impl Game {
             self.menu(c);
         } else if self.page == Page::Run {
             self.hud(c);
-            self.cup_hud(c);
         } else if self.page == Page::Results {
             self.results(c);
         } else {
@@ -1375,9 +1410,11 @@ impl Game {
                         * if slow { 1.86 } else { 1. };
                     let scene = &mut game.view.scene;
                     scene.eye = (focus + offset).extend(scene.eye.w);
-                    scene.vp =
-                        glam::Mat4::perspective_rh(40_f32.to_radians(), c.w / c.h, 0.15, 16500.)
-                            * glam::Mat4::look_at_rh(Vec3::ZERO, -offset, Vec3::Y);
+                    scene.vp = glam::Mat4::perspective_infinite_reverse_rh(
+                        40_f32.to_radians(),
+                        c.w / c.h,
+                        0.15,
+                    ) * glam::Mat4::look_at_rh(Vec3::ZERO, -offset, Vec3::Y);
                     scene.inv = scene.vp.inverse();
                     c.v.clear();
                 }
@@ -1733,10 +1770,13 @@ mod tests {
     }
 
     #[test]
-    fn enter_skips_downhill_runout_without_changing_result() {
+    fn enter_skips_runout_without_changing_result() {
         for sport in [Sport::Schi, Sport::Rodel] {
             sport.during(|| {
-                for course in course::ALL {
+                for course in course::ALL
+                    .into_iter()
+                    .chain(course::SLALOMS.into_iter().filter(|_| sport == Sport::Schi))
+                {
                     course.during(|| {
                         let mut g = Game::new(false);
                         g.new_run();
@@ -1862,6 +1902,57 @@ mod tests {
         game.draw(&mut canvas);
         assert_eq!(game.view.looks[0], expected);
     }
+    #[test]
+    fn snow_falls_before_the_start_and_pauses_with_the_countdown() {
+        Sport::Schi.during(|| {
+            for (track, weather) in [
+                (Track::Streif, Weather::Snow),
+                (Track::Schladming, Weather::Powder),
+            ] {
+                track.during(|| {
+                    let mut game = Game::new(false);
+                    game.setup.weather = weather;
+                    game.new_run();
+                    let mut canvas = Canvas::new(1280, 720);
+                    let mut flakes = |game: &mut Game| {
+                        game.draw(&mut canvas);
+                        // Je ein Mittelpunkt pro Flocke, unabhängig von der Perspektive.
+                        game.view
+                            .mesh
+                            .v
+                            .iter()
+                            .filter(|v| v.kind == 35. && v.col[..3] == [1.46, 1.39, 1.28])
+                            .step_by(4)
+                            .map(|v| v.p)
+                            .collect::<Vec<_>>()
+                    };
+                    game.update(0.95, Input::default());
+                    let before = flakes(&mut game);
+                    assert!(before.len() > 500);
+                    game.update(0.1, Input::default());
+                    let chase = flakes(&mut game);
+                    assert_ne!(before, chase);
+                    game.select_helmet();
+                    assert_eq!(flakes(&mut game), chase);
+                    game.update(0.1, Input::default());
+                    let helmet = flakes(&mut game);
+                    assert!(
+                        chase.iter().zip(&helmet).filter(|(a, b)| b.y < a.y).count()
+                            > chase.len() * 8 / 10
+                    );
+                    assert_eq!(game.r.time, 0.);
+                    game.key(Key::Escape, None);
+                    game.update(0.2, Input::default());
+                    assert_eq!(flakes(&mut game), helmet);
+                    game.key(Key::Escape, None);
+                    game.update(0.1, Input::default());
+                    assert_ne!(flakes(&mut game), helmet);
+                    assert_eq!(game.r.time, 0.);
+                });
+            }
+        });
+    }
+
     #[test]
     fn full_grid_fits_gpu_buffers() {
         for weather in [Weather::Original, Weather::Snow, Weather::Night] {

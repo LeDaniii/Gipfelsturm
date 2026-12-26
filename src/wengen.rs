@@ -30,10 +30,23 @@ fn sign(m: &mut Mesh, p: Vec3, width: f32, height: f32, row: u8, col: u32) {
         uvs(0., t, 1., t + 0.25),
     );
 }
-fn swiss(m: &mut Mesh, p: Vec3, h: f32) {
+// Fest montierte Plaketten an der Bahn und den Pfeilern. Das Kreuz
+// entspricht dem auf dem Tuch, mit 6 Einheiten Breite und 7 je Arm.
+fn plaque(m: &mut Mesh, p: Vec3, h: f32) {
     m.block(p, vec3(h, h, 0.038), RED);
-    for (x, y) in [(0.64, 0.19), (0.19, 0.64)] {
-        m.block(p + Vec3::Z * 0.024, vec3(h * x, h * y, 0.014), WHITE);
+    let center = p + Vec3::Z * 0.022;
+    let unit = h / 30.;
+    for (x0, x1, y0, y1) in [
+        (-10., 10., -3., 3.),
+        (-3., 3., 3., 10.),
+        (-3., 3., -10., -3.),
+    ] {
+        let at = |x, y| center + vec3(x, y, 0.) * unit;
+        m.face(
+            [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)],
+            rgb(WHITE),
+            0.,
+        );
     }
 }
 fn bridge(m: &mut Mesh) {
@@ -60,7 +73,7 @@ fn bridge(m: &mut Mesh) {
                 WHITE,
             );
         }
-        swiss(m, vec3(x, 3.33, 3.895), 1.46);
+        plaque(m, vec3(x, 3.16, 3.86), 1.46);
         for j in 0..5 {
             let d = j as f32;
             m.block(
@@ -157,7 +170,7 @@ pub fn train(m: &mut Mesh, s: f32, t: f32) {
             );
         }
         sign(m, o + vec3(0., 1.12, 1.21), 1.98, 0.58, 15, 0x126241);
-        swiss(m, o + vec3(1.43, 1.12, 1.22), 0.38);
+        plaque(m, o + vec3(1.43, 1.12, 1.206), 0.38);
         for dir in [-1., 1.] {
             block(m, 0., 1.55, 1.196 * dir, 10.29, 0.082, 0.02, WHITE);
             for j in -3..=3 {
@@ -227,20 +240,12 @@ pub fn landmarks(m: &mut Mesh, start: f32, alps: &Alpen) {
         }
         place(m, first, s);
     }
-    for s in [
-        15., 293., 780., 1330., 1710., 1956., 2312., 2498., 3480., 4020., 4340., 4431., 4457.,
-        4496.,
-    ] {
-        if !here(s) {
-            continue;
+    // Einzelmasten zwischen den Fanblöcken. An Start und Ziel reichen
+    // die Windfahnen der Zuschauer und des Zielbogens.
+    for (s, side) in [(1330., 1.), (1956., -1.), (2312., 1.), (4020., -1.)] {
+        if here(s) {
+            flags::isolated(m, s, side);
         }
-        let first = m.v.len();
-        for side in [-1., 1.] {
-            let x = (half_width(s) + 1.2) * side;
-            m.block(vec3(x, 1.95, 0.), vec3(0.07, 5.86, 0.07), STEEL);
-            swiss(m, vec3(x + side * 0.69, 4.10, 0.), 1.38);
-        }
-        place(m, first, s);
     }
     for i in 0..14 {
         let s = 1456. + i as f32 * 5.2;

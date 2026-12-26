@@ -15,67 +15,90 @@ const PLANT: f32 = 0.12;
 pub(crate) const SKATE_LIMIT: f32 = 40. / 3.6;
 pub(crate) const LAUNCH_END: f32 = 2.64;
 
-// Positionen der engen Kombinationen und der beiden verzögerten Schwünge
-// in Prozent der Torfolge. Steile Hänge öffnen wir zum Beschleunigen,
-// auf den flacheren Passagen folgt die nächste Kante schon nach wenigen Metern.
+// Torindizes ab null. Jede Kombination beginnt mit einem Längstor.
+// Zwei Drehstangen bilden eine Haarnadel, drei eine Vertikale. Die
+// verzögerten Schwünge wiederholen die Seite des vorherigen offenen Tors.
 pub const fn set<const N: usize>(length: f32, course: u32, second: bool) -> [Gate; N] {
-    let (verticals, delays, offset) = match course {
-        1 => ([15, 42, 75], [29, 66], 0.71), // Ganslern, Doppelwelle
-        2 => ([11, 34, 79], [23, 58], 0.76), // Canalone, Ausfahrt aus der Mauer
-        3 => ([24, 39, 84], [16, 73], 0.57), // Levi, Tempo im oberen Flachstück
-        4 => ([18, 50, 64], [34, 81], 0.70), // Adelboden, langer Zug in den Zielhang
-        5 => ([9, 37, 76], [25, 55], 0.73),  // Innerwengen, Einfahrt Steilhang
-        6 => ([14, 53, 82], [38, 71], 0.60), // Flachau, schneller Auslauf
-        _ => ([12, 46, 74], [31, 62], 0.68),
+    let (pairs, triple, delays, offset) = match (course, second) {
+        // Ganslern: vor der Doppelwelle bzw. aus der Stadl-Kurve.
+        (1, false) => ([8, 41], 21, [15, 33], 0.71),
+        (1, true) => ([12, 49], 37, [7, 25], 0.71),
+        // Miramonti: kurze Diagonale, zweite Setzung unterhalb der Mauer.
+        (2, false) => ([6, 40], 19, [11, 29], 0.69),
+        (2, true) => ([9, 24], 35, [17, 44], 0.72),
+        // Levi: Tempostück auf dem Rücken, Wechsel an der Steilkante.
+        (3, false) => ([16, 57], 26, [10, 48], 0.57),
+        (3, true) => ([21, 46], 54, [10, 33], 0.57),
+        // Chuenisbärgli: Einfahrt Chäla und Zug in den Zielhang.
+        (4, false) => ([11, 41], 30, [20, 50], 0.70),
+        (4, true) => ([7, 32], 22, [15, 46], 0.70),
+        // Innerwengen: Kombinationen vor oder nach dem Steilhang.
+        (5, false) => ([6, 48], 22, [15, 35], 0.73),
+        (5, true) => ([17, 54], 40, [9, 27], 0.73),
+        // Flachau: Mittelhang und letzter Rhythmuswechsel zur Arena.
+        (6, false) => ([9, 52], 34, [24, 45], 0.60),
+        (6, true) => ([18, 38], 55, [10, 29], 0.60),
+        _ => panic!("Unbekannter Slalom"),
     };
     let mut list = [gate(0., 1.); N];
     let mut side = if (course % 2 == 0) != second { 1. } else { -1. };
-    let mut total = 0.;
+    let mut weights = [0.; N];
+    let mut fixed = 0.;
+    let mut rhythm = 0.;
     let mut i = 0;
     while i < N {
-        let k = if second { N - 1 - i } else { i };
-        let mut tight = false;
-        let mut j = 0;
-        while j < verticals.len() {
-            let first = verticals[j] * N / 100;
-            if k >= first && k < first + 2 + j % 2 {
-                tight = true;
-            }
-            j += 1;
-        }
-        let delay = k == delays[0] * N / 100 || k == delays[1] * N / 100;
+        let entry = i == pairs[0] || i == pairs[1] || i == triple;
+        let inside = i == pairs[0] + 1 || i == pairs[1] + 1 || i == triple + 1 || i == triple + 2;
+        let exit = i == pairs[0] + 2 || i == pairs[1] + 2 || i == triple + 3;
+        let approach = i + 1 == pairs[0] || i + 1 == pairs[1] || i + 1 == triple;
+        let delay = i == delays[0] || i == delays[1];
         if i > 0 && !delay {
             side = -side;
         }
         let beat = (i + course as usize * 3 + if second { 4 } else { 0 }) % 9;
-        let rhythm = [0.98, 1.07, 1.12, 1.05, 0.98, 0.93, 1.04, 1., 0.96][beat];
-        let span = if tight {
-            0.72
+        // Für den Seitenwechsel zwischen den Stangen den Einlauf öffnen.
+        // Feste Abstände werden beim Verteilen der restlichen Tore nie gestreckt.
+        let step = if i == 0 {
+            0.
+        } else if entry {
+            10.7
+        } else if inside {
+            5.8
+        } else if exit {
+            10.3
         } else if delay {
-            1.19
+            12.
         } else {
-            rhythm
+            let weight = [0.98, 1.07, 1.12, 1.05, 0.98, 0.93, 1.04, 1., 0.96][beat];
+            rhythm += weight;
+            weights[i] = weight;
+            0.
         };
-        if i > 0 {
-            total += span;
-        }
+        fixed += step;
         let pole = if i == 0 {
             0.34
-        } else if tight {
-            0.08 + 0.045 * (i % 3) as f32
+        } else if approach || exit {
+            0.31
         } else if delay {
-            offset + 0.65
+            offset + if course == 2 { 0.39 } else { 0.56 }
+        } else if i == delays[0] + 1 || i == delays[1] + 1 {
+            offset * 0.76
         } else {
             offset + [0.01, 0.12, 0.15, 0., -0.09, -0.17, 0.06, 0.03, -0.08][beat]
         };
-        list[i] = gate(total, side * pole);
+        list[i] = gate(step, side * pole);
+        if entry || inside {
+            // Die Drehstange liegt auf der Achse, die Außenstange bergauf.
+            list[i].x = side * list[i].half;
+        }
         i += 1;
     }
-    let start = if second { 21.5 } else { 20. };
-    let scale = (length - start - 12.) / total;
+    let mut s = if second { 21.5 } else { 20. };
+    let scale = (length - s - 12. - fixed) / rhythm;
     i = 0;
     while i < N {
-        list[i].s = start + list[i].s * scale;
+        s += list[i].s + weights[i] * scale;
+        list[i].s = s;
         i += 1;
     }
     list
@@ -170,7 +193,7 @@ const fn gate(s: f32, pole: f32) -> Gate {
 pub const GATES: [Gate; 65] = planai::FIRST;
 
 pub(crate) fn closed(g: &Gate) -> bool {
-    crate::course::active() == crate::course::Track::Schladming && g.x.abs() == g.half
+    crate::course::slalom() && g.x.abs() == g.half
 }
 
 // Kurz vor der Einfahrt die Kombination des aktuellen Laufs nennen.
@@ -380,6 +403,7 @@ pub fn drive(r: &Rider, pace: f32, bias: f32) -> Input {
         tuck: v < limit - 0.65 && r.s > 9.,
         press: false,
         ease: r.time_to_ease(),
+        ..Default::default()
     }
 }
 
@@ -436,6 +460,50 @@ mod tests {
                 });
             }
         });
+    }
+
+    #[test]
+    fn both_runs_have_distinct_hairpins_and_a_vertical() {
+        for track in crate::course::SLALOMS {
+            track.during(|| {
+                let mut first = Vec::new();
+                for second in [false, true] {
+                    crate::course::set_second_run(second);
+                    let gates = crate::course::gates();
+                    let mut groups = Vec::new();
+                    for group in gates.chunk_by(|a, b| closed(a) == closed(b)) {
+                        if !closed(&group[0]) {
+                            continue;
+                        }
+                        let name = match group.len() {
+                            2 => "Haarnadel",
+                            3 => "Vertikale",
+                            _ => panic!("Ungültige Kombination auf {track:?}"),
+                        };
+                        groups.push((name, group[0].s));
+                        for gate in group {
+                            let side = gate.x.signum();
+                            let upper = post(gate, side);
+                            assert_eq!(upper.x + side * upper.half, 0.);
+                            assert!((gate.s - upper.s - 4.9).abs() < 0.001);
+                            assert_eq!(crate::race::section(gate.s - 2.), name);
+                        }
+                        for pair in group.windows(2) {
+                            assert!(pair[0].x * pair[1].x < 0.);
+                            assert!((pair[1].s - pair[0].s - 5.8).abs() < 0.001);
+                        }
+                    }
+                    assert!(groups.iter().filter(|g| g.0 == "Haarnadel").count() >= 2);
+                    assert_eq!(groups.iter().filter(|g| g.0 == "Vertikale").count(), 1);
+                    if !second {
+                        first = groups;
+                    } else {
+                        assert_ne!(groups, first);
+                    }
+                }
+                crate::course::set_second_run(false);
+            });
+        }
     }
 
     #[test]

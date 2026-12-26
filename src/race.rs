@@ -354,7 +354,7 @@ pub const KANDAHAR_GATES: &[Gate] = &[
     gate(3299., 0.0, 6.00),
 ];
 pub fn section(s: f32) -> &'static str {
-    if crate::course::active() == crate::course::Track::Schladming {
+    if crate::course::slalom() {
         if let Some(name) = crate::slalom::combination(s) {
             return name;
         }
@@ -510,6 +510,8 @@ pub struct Input {
     pub brake: bool,
     pub press: bool,
     pub ease: bool,
+    // Die Tastatur hat drei Radien. Die KI gibt den Kantendruck stufenlos vor.
+    pub downhill_keys: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -581,6 +583,53 @@ fn launch_force(r: &Rider) -> f32 {
         .sum::<f32>()
         * (1. - r.brake)
 }
+
+// Am Boden können die Beine der Kuppe folgen. Nach dem Abheben gibt es
+// keine Korrektur mehr, auch wenn die Piste darunter steiler wird.
+fn crest_absorption(
+    s: f32,
+    speed: f32,
+    f: crate::streif::Frame,
+    fall: f32,
+    flex: f32,
+    press: f32,
+) -> f32 {
+    if !streif::active_ski() {
+        return press;
+    }
+    let track = crate::course::active();
+    let ramps = track.info().ramps;
+    let mut bend = press;
+    // Das Rampenprofil hat am Scheitel die Krümmung 6 * rise / extent².
+    // Ohne Drücken geben die Knie um ein Drittel der Beschleunigung nach.
+    for &(crest, rise, extent) in ramps {
+        if (crest - extent..crest).contains(&s) {
+            bend = bend.max(2. * rise * (speed / extent).powi(2));
+            break;
+        }
+    }
+    if fall <= GRAVITY + bend {
+        return bend;
+    }
+
+    // Nur an einer möglichen Absprungkante die Bodenfreiheit nach einer
+    // Sekunde freiem Flug schätzen. Das erfasst auch unmarkierte Kuppen.
+    let clearance = f.p.y - frame(s + speed).p.y + f.drop * speed - 0.5 * GRAVITY;
+    let mut follow = blend(2.5, 4.6, clearance + 0.4 * flex);
+    if track == crate::course::Track::Streif {
+        let on_ramp = |(crest, _, extent): (f32, f32, f32)| (s - crest).abs() <= extent;
+        if on_ramp(ramps[0]) {
+            // Die Mausefalle behält ihren langen, abgestimmten Flug.
+            return bend;
+        }
+        if on_ramp(ramps[1]) {
+            // Seidlalm: Gegenanstieg vor dem Abbruch, dann sofort die Kurve.
+            follow = blend(0., 1. - 0.65 * flex, clearance);
+        }
+    }
+    bend.max(fall * follow)
+}
+
 // Im Slalom steht pro Seite nur eine Kippstange, ohne Fahnentuch.
 pub fn gate_offsets() -> &'static [f32] {
     if crate::course::slalom() {
@@ -912,6 +961,18 @@ impl Rider {
         }
     }
 
+    // Nur die Seitenführung wechselt die Stufe. S nimmt sofort den
+    // aufrechten Lenkeinschlag, beim Lösen klingt er mit dem Drift ab.
+    fn steering_tuck(&self, input: Input) -> f32 {
+        if !input.downhill_keys {
+            self.tuck
+        } else if input.brake {
+            0.
+        } else {
+            1. - self.brake
+        }
+    }
+
     pub fn step(&mut self, input: Input) {
         if self.done() {
             return;
@@ -929,7 +990,7 @@ impl Rider {
         let edging = if slalom {
             19. - 2. * self.tuck
         } else if ski() {
-            11.5 - 2.6 * self.tuck
+            11.5 - 2.6 * self.steering_tuck(input)
         } else {
             9.
         };
@@ -1055,9 +1116,16 @@ impl Rider {
                     + 0.065 * (self.vx.abs() - 3.8).max(0.).powi(2))
         } else if ski() {
             let drift = slide(s, v, self.tuck, self.brake);
+            // Der engere Bogen erzeugt mehr Querfahrt. Nur der rutschende
+            // Anteil soll beim Andriften zusätzlich Geschwindigkeit kosten.
+            let drift_vx = if input.downhill_keys {
+                self.vx.abs() * (1. - 0.29 * self.brake)
+            } else {
+                self.vx.abs()
+            };
             0.00055 * v * v * self.lean.powi(2)
-                + 0.036 * self.vx.abs()
-                + 0.044 * (self.vx.abs() - 3.).max(0.).powi(2)
+                + 0.036 * drift_vx
+                + 0.044 * (drift_vx - 3.).max(0.).powi(2)
                 + drift_angle.powi(2) * (0.57 + 0.0013 * v * v)
                 + drift * (0.62 + 0.0017 * v * v) * self.lean.abs()
         } else if self.next_gate == 0 {
@@ -1106,12 +1174,16 @@ impl Rider {
             self.rebound = Default::default();
         }
         let side = if grounded {
-            let grip = steering(s, self.tuck, self.brake) * (v / 7.).min(1.);
-            let slip = slide(s, v, self.tuck, self.brake);
+            // A/D übernimmt die bisherige Hockenlenkung. Bei S wird der
+            // Griff bereits über den tatsächlichen Driftwinkel reduziert.
+            let edge = self.steering_tuck(input);
+            let brake = if input.downhill_keys { 0. } else { self.brake };
+            let grip = steering(s, edge, brake) * (v / 7.).min(1.);
+            let slip = slide(s, v, edge, brake);
             let damping = (if slalom {
                 crate::slalom::damping(s, self.tuck, self.brake)
             } else if ski() {
-                3.18 - 1.08 * ice(s) - 0.58 * self.tuck + 0.72 * self.brake
+                3.18 - 1.08 * ice(s) - 0.58 * edge + 0.72 * self.brake
             } else {
                 2.84 - 1.10 * ice(s) - 0.82 * self.tuck
             }) * (1. - slip * 0.68)
@@ -1161,7 +1233,11 @@ impl Rider {
         // Nach dem Abheben bleibt die Flugbahn ballistisch.
         // Die Kompression am Steilhang erhöht den Anpressdruck auf die Kufen.
         let absorb = if grounded {
-            30. * self.flex() * (1. + 0.36 * tune.stability())
+            // Drücken vertieft dieselbe Kniebeuge.
+            let flex = self.flex();
+            let press = 30. * flex * (1. + 0.36 * tune.stability());
+            let fall = (f.drop * v - next.drop * self.speed) / STEP;
+            crest_absorption(s, v, f, fall, flex, press)
                 + 6. * snow.compression
                 + if crate::course::panorama() {
                     0.
@@ -1500,6 +1576,7 @@ pub fn autopilot(r: &Rider) -> Input {
         brake: v > cap,
         ease: r.time_to_ease(),
         press: lips().iter().any(|&at| at > r.s && at - r.s < 0.29 * v),
+        ..Default::default()
     }
 }
 
@@ -1507,6 +1584,114 @@ pub fn autopilot(r: &Rider) -> Input {
 mod tests {
     use super::*;
     use crate::{course::Track, sport::Sport};
+
+    #[test]
+    fn mausefalle_ski_takeoff_in_tuck_with_and_without_press() {
+        Track::Streif.during(|| {
+            Sport::Schi.during(|| {
+                for (press, height, distance) in
+                    [(false, 2.6..3.15, 50. ..58.), (true, 0.3..0.8, 14. ..22.)]
+                {
+                    let mut r = Rider::new(0.);
+                    let mut peak = 0_f32;
+                    let mut takeoff = 0.;
+                    for _ in 0..1800 {
+                        let last = r;
+                        r.step(Input {
+                            tuck: true,
+                            press: press && (145. ..154.).contains(&r.s),
+                            ..Input::default()
+                        });
+                        if last.air == 0. && r.air > 0. {
+                            takeoff = r.s;
+                        }
+                        peak = peak.max(r.air);
+                        if last.air > 0. && r.air == 0. {
+                            break;
+                        }
+                    }
+                    assert!(!r.out() && r.air == 0. && r.vy == 0. && r.impact > 0.);
+                    assert!(height.contains(&peak), "Shift {press}, Höhe {peak}");
+                    assert!(
+                        distance.contains(&(r.s - takeoff)),
+                        "Shift {press}, {takeoff} bis {}",
+                        r.s
+                    );
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn seidlalm_ski_jump_stays_low_at_speed_and_rewards_a_timed_press() {
+        Track::Streif.during(|| {
+            Sport::Schi.during(|| {
+                for speed in [26., 30., 35.] {
+                    let fly = |press| {
+                        let mut r = Rider {
+                            s: 1592.,
+                            speed,
+                            time: 60.,
+                            tuck: 1.,
+                            next_gate: gates().partition_point(|g| g.s < 1592.),
+                            ..Rider::default()
+                        };
+                        let mut peak = 0_f32;
+                        let mut start = 0.;
+                        for i in 0..360 {
+                            let old = r;
+                            r.step(Input {
+                                tuck: true,
+                                press: press && i == 0,
+                                ..Input::default()
+                            });
+                            assert!(!r.out(), "{speed} m/s, Shift {press}, bei {}", r.s);
+                            if old.air == 0. && r.air > 0. {
+                                start = r.s;
+                            }
+                            peak = peak.max(r.air);
+                            if old.air > 0. && r.air == 0. {
+                                return (peak, r.s - start);
+                            }
+                        }
+                        panic!("Keine Landung bei {speed} m/s");
+                    };
+                    let (height, distance) = fly(false);
+                    let (pressed, short) = fly(true);
+                    assert!((0.55..1.35).contains(&height), "{speed} m/s, {height} m");
+                    assert!(pressed > 0.1 && pressed < height * 0.65);
+                    assert!(short > 10. && short + 6. < distance);
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn steep_landings_keep_a_real_jump_without_excess_height() {
+        for (track, jump) in [
+            (Track::Kvitfjell, 0),
+            (Track::Saslong, 2),
+            (Track::Eclipse, 2),
+        ] {
+            track.during(|| {
+                Sport::Schi.during(|| {
+                    let lip = lips()[jump];
+                    let mut r = Rider::new(0.);
+                    let mut peak = 0_f32;
+                    while !r.done() && r.s < lip + 110. && r.time < 180. {
+                        let mut input = autopilot(&r);
+                        if r.s >= lip - 15. {
+                            input.press = false;
+                            peak = peak.max(r.air);
+                        }
+                        r.step(input);
+                    }
+                    assert!(!r.out() && r.s >= lip + 110., "{track:?} bei {}", r.s);
+                    assert!((3.0..4.7).contains(&peak), "{track:?} ohne Shift, {peak} m");
+                });
+            });
+        }
+    }
 
     #[test]
     fn seidlalm_early_tap_stays_loaded_through_the_lip_while_steering_or_drifting() {

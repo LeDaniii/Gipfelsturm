@@ -503,10 +503,11 @@ impl Gpu {
                 depth_stencil: (!(is_ui || is_film)).then_some(DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: !translucent && vs != "sky_v",
-                    depth_compare: if is_ui {
-                        CompareFunction::Always
-                    } else {
+                    // Die orthografischen Schattenkarten bleiben vorwärts gerichtet.
+                    depth_compare: if is_shadow {
                         CompareFunction::LessEqual
+                    } else {
+                        CompareFunction::GreaterEqual
                     },
                     stencil: Default::default(),
                     bias: if is_shadow {
@@ -666,7 +667,7 @@ impl Gpu {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: None,
                 color_attachments: &[],
-                depth_stencil_attachment: Some(depth(map)),
+                depth_stencil_attachment: Some(depth(map, 1.)),
                 ..Default::default()
             });
             p.set_pipeline(pipeline);
@@ -698,7 +699,7 @@ impl Gpu {
                         store: if aa { StoreOp::Discard } else { StoreOp::Store },
                     },
                 })],
-                depth_stencil_attachment: Some(depth(&self.z)),
+                depth_stencil_attachment: Some(depth(&self.z, 0.)),
                 ..Default::default()
             });
             p.set_bind_group(0, &self.group, &[]);
@@ -853,11 +854,11 @@ impl Gpu {
         image::save_buffer(path, &bytes, w, h, image::ColorType::Rgba8).unwrap();
     }
 }
-fn depth(view: &TextureView) -> RenderPassDepthStencilAttachment<'_> {
+fn depth(view: &TextureView, clear: f32) -> RenderPassDepthStencilAttachment<'_> {
     RenderPassDepthStencilAttachment {
         view,
         depth_ops: Some(Operations {
-            load: LoadOp::Clear(1.),
+            load: LoadOp::Clear(clear),
             store: StoreOp::Store,
         }),
         stencil_ops: None,

@@ -235,15 +235,13 @@ impl Records {
                     })
                     .join(crate::course::info().name)
                     // Alte Zeiten und Geister bleiben bei ihrer ursprünglichen Torsetzung.
-                    .join(
-                        if crate::course::active() == crate::course::Track::Schladming {
-                            "Haarnadeln"
-                        } else if crate::race::streif::active_ski() {
-                            "Linienwahl"
-                        } else {
-                            ""
-                        },
-                    )
+                    .join(if crate::course::slalom() {
+                        "Haarnadeln"
+                    } else if crate::race::streif::active_ski() {
+                        "Linienwahl"
+                    } else {
+                        ""
+                    })
                     .join(weather.folder()),
                 )
             })

@@ -238,6 +238,7 @@ impl ApplicationHandler for App {
                     // hinweg darf gehaltenes E die Knie nicht erneut anziehen.
                     ease: p.ease_buffer > 0.,
                     press: p.press_buffer > 0. || down(ShiftLeft) || down(ShiftRight),
+                    ..Default::default()
                 };
                 p.press_buffer = (p.press_buffer - dt).max(0.);
                 p.ease_buffer = (p.ease_buffer - dt).max(0.);

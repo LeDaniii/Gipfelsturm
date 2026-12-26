@@ -3,6 +3,7 @@ use super::*;
 impl Game {
     pub(super) fn music_label(&self) -> &'static str {
         match self.selected_music() {
+            Song::KitzKocht => "B   Ganslern – Kitz kocht",
             Song::VentDuValais => "B   Nationale – Vent du Valais",
             Song::EngadinerSturm => "B   Corviglia – Engadiner Sturm",
             Song::Stahlkante => "B   Kandahar – Stahlkante",
@@ -80,6 +81,8 @@ impl Game {
         );
         let season = if course::slalom() {
             format!("{} Slaloms   ·   Zwei Läufe pro Ort", course::SLALOMS.len())
+        } else if ski() {
+            format!("{} Abfahrten   ·   Ein Lauf pro Ort", course::ALL.len())
         } else {
             format!(
                 "{} Abfahrten   ·   Der bessere Lauf zählt",
@@ -322,11 +325,14 @@ impl Game {
         c.big(title, x, y + 179., 85., WHITE);
         match self.page {
             Page::Help => {
+                let staged = self.options.essig && ski() && !course::slalom();
                 for (i, (key, what)) in [
                     ("T / P", "Strecke / Wetter und Ausrüstung"),
                     (
                         "A / D",
-                        if ski() {
+                        if staged {
+                            "Mittlerer Carvingbogen"
+                        } else if ski() {
                             "Zum Carven die Kante wechseln"
                         } else {
                             "Nach links oder rechts lenken"
@@ -336,13 +342,17 @@ impl Game {
                         "W",
                         if course::slalom() {
                             "Slalomhocke, vor engen Torfolgen lösen"
+                        } else if staged {
+                            "Hocke, mit A oder D weit carven"
                         } else {
                             "Hocke auf Geraden, vor Kurven lösen"
                         },
                     ),
                     (
                         "S",
-                        if ski() && !self.active_course().is_slalom() {
+                        if staged {
+                            "Bremsen, mit A oder D eng andriften"
+                        } else if ski() && !course::slalom() {
                             "Bremsen, mit A oder D andriften"
                         } else if ski() {
                             "Zum Bremsen die Schi querstellen"
@@ -351,7 +361,7 @@ impl Game {
                         },
                     ),
                     if course::slalom() {
-                        ("H", "Tormarkierung oder Torvorschau")
+                        ("H", "Goldene Linie ein- oder ausblenden")
                     } else {
                         ("L", "Zum Slalom, nochmals L zur Streckenwahl")
                     },
@@ -764,11 +774,13 @@ impl Game {
                 c.label(
                     if side < 0. { "LINKS" } else { "RECHTS" },
                     x + 75.,
-                    y + 27.,
+                    if self.cup_session() { y + 36. } else { y + 27. },
                     16.,
                     WHITE,
                 );
-                c.label(&format!("{:.0} m", g.s - r.s), x + 75., y + 47., 16., ICE);
+                if !self.cup_session() {
+                    c.label(&format!("{:.0} m", g.s - r.s), x + 75., y + 47., 16., ICE);
+                }
             }
         }
     }
@@ -871,16 +883,8 @@ impl Game {
             .as_ref()
             .is_some_and(|n| self.grid.delay(n.me).is_none())
         {
-            c.plate(w * 0.5 - 246., h - 129., 492., 83., DARK, 0.96);
-            c.mid(1, "AUS IN LAUF 1", w * 0.5, h - 86., 40., WHITE);
-            c.mid(
-                0,
-                "Die KI fährt Lauf 2 automatisch zu Ende",
-                w * 0.5,
-                h - 60.,
-                17.,
-                GOLD,
-            );
+            c.plate(36., 31., 234., 50., DARK, 0.9);
+            c.label("AUS IN LAUF 1", 56., 63., 21., GOLD);
             return;
         }
         // Die Uhr sitzt am Rand, die Sicht auf Startstab und Piste bleibt frei.
@@ -916,12 +920,12 @@ impl Game {
             );
             let hint = if course::slalom() {
                 match (self.race_view, self.slalom_help) {
-                    (RaceView::Chase, true) => "2× C   Helmkamera     H   Vorschau",
-                    (RaceView::Chase, false) => "2× C   Helmkamera     H   Torhilfe",
-                    (RaceView::Near, true) => "C   Helmkamera     H   Vorschau",
-                    (RaceView::Near, false) => "C   Helmkamera     H   Torhilfe",
-                    (RaceView::Helmet, true) => "C   Verfolger     H   Vorschau",
-                    (RaceView::Helmet, false) => "C   Verfolger     H   Torhilfe",
+                    (RaceView::Chase, true) => "2× C   Helmkamera     H   Linie aus",
+                    (RaceView::Chase, false) => "2× C   Helmkamera     H   Linie ein",
+                    (RaceView::Near, true) => "C   Helmkamera     H   Linie aus",
+                    (RaceView::Near, false) => "C   Helmkamera     H   Linie ein",
+                    (RaceView::Helmet, true) => "C   Verfolger     H   Linie aus",
+                    (RaceView::Helmet, false) => "C   Verfolger     H   Linie ein",
                 }
             } else if self.helmet_available() {
                 match self.race_view {
@@ -937,9 +941,17 @@ impl Game {
             return;
         }
         let timing_color = if r.time < 0.7 { MINT } else { FIRE };
-        // In der Helmsicht bleiben die Schispitzen frei. Im KI-Rennen
-        // zeigen wir auch die gemessenen Zwischenzeiten.
-        if self.helmet() && self.session.is_none() && !r.finished() && self.phase == Phase::Racing {
+        // Freie Sicht im Weltcup, auch in den beiden Außenansichten.
+        // Die vollständige Wertung kommt nach dem Auslauf.
+        if self.cup_session() && r.out() {
+            c.plate(36., 31., 287., 50., DARK, 0.9);
+            c.label("AUSGESCHIEDEN    /    DNF", 54., 63., 19., GOLD);
+            return;
+        }
+        if (self.cup_session() || self.helmet() && self.session.is_none())
+            && !r.finished()
+            && self.phase == Phase::Racing
+        {
             c.plate(36., 31., 202., 56., DARK, 0.78);
             c.plate(36., 31., 5., 56., timing_color, 1.);
             c.big(&stamp(r.time), 57., 70., 36., WHITE);
@@ -1440,7 +1452,7 @@ impl Game {
             } else {
                 ("WELLE    [ E ]", GOLD)
             };
-            let y = if self.helmet() && self.session.is_none() {
+            let y = if self.cup_session() || self.helmet() && self.session.is_none() {
                 94.
             } else if self.r.penalty > 0. {
                 178.
@@ -1460,6 +1472,18 @@ impl Game {
                 count = format!("TOR {:02}   /   {:02}", self.r.next_gate, gates().len());
                 (count.as_str(), false)
             };
+            if self.cup_session() {
+                let color = if warning { 0xff794d } else { MINT };
+                let y = if ski() && (self.r.easing() || self.r.wave_ahead()) {
+                    132.
+                } else {
+                    94.
+                };
+                c.plate(36., y, 275., 36., DARK, 0.86);
+                c.plate(36., y, 5., 36., color, 1.);
+                c.fit(message, 54., y + 25., 19., 239., color);
+                return;
+            }
             c.plate(
                 x - 177.,
                 115.,

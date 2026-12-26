@@ -1,6 +1,6 @@
 //! Ortsfeste Zuschauer. Das Bild liefert nur den Zustand der eigenen Fahrt.
 //! Im Audiothread laufen alle Gruppen mit eigener Abspielposition weiter.
-use super::{mp3, MusicScene};
+use super::{mp3, stadium, MusicScene};
 use crate::{
     audience::{self, Group},
     course::{self, Track},
@@ -51,10 +51,12 @@ pub(super) fn listener(scene: MusicScene, r: &Rider) -> u64 {
 
 // Für die Stadionlautsprecher dieselbe Momentaufnahme wie für die Tribünen
 // verwenden. Der Audiothread hat keine eigene aktive Strecke.
-pub(super) fn planai_position(word: u64) -> Option<(f32, f32)> {
+pub(super) fn stadium_position(word: u64) -> Option<stadium::Position> {
     let [tag, a, b, x, y, ..] = word.to_le_bytes();
-    (tag & 3 != 0 && track_id(tag) == Track::Schladming as u8).then(|| {
+    let track = Track::from_id(track_id(tag))?;
+    (tag & 3 != 0 && track.is_slalom()).then(|| {
         (
+            track,
             u16::from_le_bytes([a, b]) as f32 * 0.1,
             i16::from_le_bytes([x, y]) as f32 * 0.01,
         )
@@ -261,21 +263,23 @@ impl Stands {
                 * (1. + 0.12 * arena + 0.90 * finale);
             let local = 0.23 + 0.38 * progress + 0.33 * arena + 0.42 * finale;
             (progress, arena, finale, gain, local)
+        } else if let Some(a) = stadium::approach(track, s) {
+            let gain = 0.004 + a.crowd * (0.21 * a.slope + 0.35 * a.stands + 0.44 * a.finale);
+            let local = 0.38 + 0.26 * a.slope + 0.27 * a.stands + 0.30 * a.finale;
+            (a.slope, a.stands, a.finale, gain, local)
         } else {
-            let slalom = track.is_slalom();
-            let span = if slalom { 345. } else { 715. };
+            let span = 715.;
             let progress = blend(end - span, end, s);
             let arena = blend(end - span * 0.49, end - span * 0.12, s);
             let finale = blend(end - span * 0.24, end - span * 0.044, s);
             let peak = match track {
                 Track::Streif => 0.132,
-                Track::Lauberhorn | Track::Ganslern => 0.116,
+                Track::Lauberhorn => 0.116,
                 t if t.floodlit() => 0.120,
                 _ => 0.085,
             };
             let gain = peak * (0.17 * progress + 0.38 * arena + 0.45 * finale);
-            let base = if slalom { 0.47 + 0.35 * progress } else { 1. };
-            (progress, arena, finale, gain, base + 0.23 * finale)
+            (progress, arena, finale, gain, 1. + 0.23 * finale)
         };
         let hz = 640. + 4700. * progress * progress + 3600. * arena;
         // Vorderste Reihe dicht am Fahrer, der Gegenhang bleibt in Stereo stehen.
@@ -333,7 +337,7 @@ pub(super) struct Crowd {
     pub(super) speaker: super::announcer::Announcer,
     clips: Sounds,
     stands: Stands,
-    planai_finish: bool,
+    slalom_finish: bool,
     bells: bool,
     voices: Vec<Voice>,
     audible: Vec<usize>,
@@ -364,7 +368,7 @@ impl Crowd {
             speaker: super::announcer::Announcer::new(rate)?,
             stands: Stands::new(rate, &clips),
             clips,
-            planai_finish: false,
+            slalom_finish: false,
             bells: true,
             voices: vec![Voice::default(); n],
             audible: Vec::with_capacity(n),
@@ -387,7 +391,7 @@ impl Crowd {
         let lateral = i16::from_le_bytes([x, y]) as f32 * 0.01;
         let moving = mode == RUN
             || (mode == FINISH
-                && (downhill_ski || matches!(track, Track::Streif | Track::Schladming))
+                && (downhill_ski || track == Track::Streif || track.is_slalom())
                 && s > track.info().length);
         let (speed, drift) = if moving {
             (v as f32 * 0.2, vx as i8 as f32 * 0.2)
@@ -400,7 +404,7 @@ impl Crowd {
         if mode == FINISH && self.mode != FINISH {
             self.finish_time = 0.;
             self.cheer_gain = 0.;
-            self.planai_finish = track == Track::Schladming;
+            self.slalom_finish = track.is_slalom();
         }
         self.speaker.sync(
             track,
@@ -483,9 +487,9 @@ impl Crowd {
             let burst = (time * 8.).min(1.) as f32 * self.cheer_gain;
             let mut voice = time * self.clips.finish.rate;
             let shout = self.clips.finish.sample(&mut voice, self.dt);
-            // In Schladming stehen seitlich bis zum Ende des Auslaufs Fans.
+            // Die Slalomtribünen reichen auf beiden Seiten über die Ziellinie hinaus.
             // Den Zieljubel auf die vollen Ränge legen, ohne sie wegzublenden.
-            let (duck, claps, cheers) = if self.planai_finish {
+            let (duck, claps, cheers) = if self.slalom_finish {
                 (0.04, 0.073, 0.088)
             } else {
                 (0.21, 0.044, 0.051)
@@ -513,7 +517,8 @@ mod tests {
     fn planai_listener_tracks_only_the_current_run_and_runout() {
         let mut r = Rider::new(-3.25);
         Track::Schladming.during(|| {
-            let at = |scene, r: &Rider| planai_position(listener(scene, r));
+            let at =
+                |scene, r: &Rider| stadium_position(listener(scene, r)).map(|(_, s, x)| (s, x));
             assert_eq!(at(MusicScene::Countdown, &r), Some((0., -3.25)));
             r.s = 317.5;
             assert_eq!(at(MusicScene::Race, &r), Some((317.5, -3.25)));
@@ -527,8 +532,36 @@ mod tests {
         });
         r.fall = 0;
         Track::Streif.during(|| {
-            assert_eq!(planai_position(listener(MusicScene::Race, &r)), None);
+            assert_eq!(stadium_position(listener(MusicScene::Race, &r)), None);
         });
+    }
+
+    #[test]
+    fn slalom_stands_follow_the_rider_after_crossing_the_line() {
+        let mut crowd = Crowd::new(24000.).unwrap();
+        for track in course::SLALOMS {
+            let end = track.info().length;
+            let rider = Rider {
+                s: end + 17.,
+                speed: 13.,
+                vx: 4.,
+                ..Rider::new(-2.)
+            };
+            let packet = track.during(|| listener(MusicScene::Finish, &rider));
+            let (id, s, x) = stadium_position(packet).unwrap();
+            assert_eq!((id, x), (track, rider.x));
+            assert!((s - rider.s).abs() < 0.051);
+            crowd.sync(packet);
+            assert!(
+                crowd
+                    .audible
+                    .iter()
+                    .any(|&i| (crowd.voices[i].goal.pitch - 1.).abs() > 0.01),
+                "{track:?}"
+            );
+            assert!(crowd.stands.goal.level[0] > 0.10);
+            crowd.sync(0);
+        }
     }
 
     #[test]
@@ -664,7 +697,7 @@ mod tests {
         c.sync(0);
         for at in [35., 60., 86.] {
             let ski = word(Sport::Schi, at);
-            assert_eq!(planai_position(ski), None);
+            assert_eq!(stadium_position(ski), None);
             c.sync(ski);
             for (i, (stand, side)) in audience::OUTRUN_STANDS.into_iter().enumerate() {
                 let goal = c.voices[base + i].goal;

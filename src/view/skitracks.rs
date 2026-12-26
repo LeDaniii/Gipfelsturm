@@ -1,4 +1,4 @@
-//! Flache Spurrillen auf den Abfahrten und der Planai. Zwei zusammenhängende Bänder im
+//! Flache Spurrillen auf allen Schistrecken. Zwei zusammenhängende Bänder im
 //! transparenten Schneepass lassen die präparierte Piste durchscheinen.
 use super::*;
 use glam::Vec2;
@@ -125,7 +125,7 @@ pub(super) fn draw(mesh: &mut Mesh, trail: &VecDeque<Trace>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{course::Track, sport::Sport};
+    use crate::sport::Sport;
 
     fn sample(j: usize) -> Trace {
         Trace {
@@ -184,25 +184,28 @@ mod tests {
     }
 
     #[test]
-    fn planai_tracks_follow_the_four_lane_mesh_without_extra_relief() {
-        Track::Schladming.during(|| {
-            // Stützpunkte beider Dreiecke am Zielhang und im Auslauf.
-            for s in [81.5, 331., 514.5, 612.] {
-                let a = half_width(s) / 4.;
-                let b = half_width(s + 0.5) / 4.;
-                for (u, v) in [(0.75_f32, 0.25_f32), (0.25, 0.75)] {
-                    let p = vec2(u * (a + v * (b - a)), s + 0.5 * v);
-                    let corner = if u > v {
-                        track(s, a)
-                    } else {
-                        track(s + 0.5, 0.)
-                    };
-                    let expected =
-                        0.25 * (track(s, 0.) + track(s + 0.5, b)) + 0.5 * corner + 0.009 * Vec3::Y;
-                    assert!(snow(p).distance(expected) < 0.00015);
+    fn slalom_tracks_follow_the_four_lane_mesh_without_extra_relief() {
+        for course in crate::course::SLALOMS {
+            course.during(|| {
+                // Stützpunkte beider Dreiecke am Zielhang und im Auslauf.
+                for s in [81.5, 331., length() - 13.5, length() + 16.] {
+                    let a = half_width(s) / 4.;
+                    let b = half_width(s + 0.5) / 4.;
+                    for (u, v) in [(0.75_f32, 0.25_f32), (0.25, 0.75)] {
+                        let p = vec2(u * (a + v * (b - a)), s + 0.5 * v);
+                        let corner = if u > v {
+                            track(s, a)
+                        } else {
+                            track(s + 0.5, 0.)
+                        };
+                        let expected = 0.25 * (track(s, 0.) + track(s + 0.5, b))
+                            + 0.5 * corner
+                            + 0.009 * Vec3::Y;
+                        assert!(snow(p).distance(expected) < 0.00015);
+                    }
                 }
-            }
-        });
+            });
+        }
     }
 
     #[test]

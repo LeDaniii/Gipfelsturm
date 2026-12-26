@@ -9,6 +9,7 @@ pub(crate) mod downhill;
 pub(crate) mod flags;
 mod hahnenkamm;
 pub(crate) mod planai;
+pub(crate) mod slalom_finish;
 pub(crate) mod supporters;
 pub(crate) use hahnenkamm::finish_clock;
 
@@ -182,12 +183,13 @@ fn hill(s: f32, x: f32) -> f32 {
     let natural = terrain_height(p.x, p.z);
     // Das Sommergelände darf auf den letzten Metern nicht in die
     // Zuschauerränge hineinragen, besonders auf der Saslong.
-    let apron =
-        if !crate::course::slalom() && crate::course::active() != crate::course::Track::Streif {
-            smooth((s - length() + 8.) / 31.)
-        } else {
-            0.
-        };
+    let apron = if slalom_finish::active_here() {
+        smooth((s - length() + 130.) / 20.)
+    } else if !crate::course::slalom() && crate::course::active() != crate::course::Track::Streif {
+        smooth((s - length() + 8.) / 31.)
+    } else {
+        0.
+    };
     let blend_in = smooth((margin - 1.6 - 8.4 * apron) / 13.);
     let h = h + (natural - h) * blend_in;
     for (a, sign) in chalets().iter().copied() {
@@ -238,6 +240,7 @@ fn mountains(m: &mut Mesh) {
     };
     let mut carve = vec![0f32; nx * nz];
     let downhill = !crate::course::slalom();
+    let arena = slalom_finish::active_here();
     let extra = if saslong() {
         165.
     } else if downhill {
@@ -256,7 +259,9 @@ fn mountains(m: &mut Mesh) {
                 let edge = (ix as f32 - cx).hypot(iz as f32 - cz) * step_m - width;
                 // Im Tal kann der verlängerte Zielhang tiefer liegen als das Sommergelände.
                 let apron = if saslong() && s > length() { 14. } else { 0. };
-                let depth = if downhill && s > length() && edge < 16. + apron {
+                let depth = if ((downhill && s > length()) || (arena && s >= length() - 130.))
+                    && edge < 16. + apron
+                {
                     let y = terrain_height(ix as f32 * step_m - west, south - iz as f32 * step_m);
                     (y - p.y + 3.).max(18.)
                 } else {
@@ -769,6 +774,12 @@ fn barriers(m: &mut Mesh, start: f32) {
                 }
                 continue;
             }
+            if slalom_finish::active_here() && s >= length() - 120. {
+                if s < length() + slalom_finish::END {
+                    slalom_finish::barrier(m, s, side);
+                }
+                continue;
+            }
             let reinforced = catch_nets::build(m, s, side);
             if streif && hahnenkamm::fenced(s) {
                 hahnenkamm::fence(m, s, side);
@@ -1089,16 +1100,15 @@ fn gate(m: &mut Mesh, g: &Gate, idx: usize) {
 }
 
 fn finish_arch(m: &mut Mesh, s: f32) {
-    let p = track(s, 0.);
     let w = half_width(s) + 0.06;
     if crate::course::active() == crate::course::Track::Streif {
         hahnenkamm::finish_arch(m);
     } else if crate::course::active() == crate::course::Track::Schladming {
         planai::arch(m);
-    } else if !crate::course::slalom() {
-        downhill::arch(m);
+    } else if crate::course::slalom() {
+        slalom_finish::arch(m);
     } else {
-        standard_arch(m, s, p, w);
+        downhill::arch(m);
     }
     for i in -28..28 {
         for j in 0..2 {
@@ -1114,46 +1124,6 @@ fn finish_arch(m: &mut Mesh, s: f32) {
             );
         }
     }
-}
-
-fn standard_arch(m: &mut Mesh, s: f32, p: Vec3, w: f32) {
-    let first = m.v.len();
-    for side in [-1., 1.] {
-        let foot = p + Vec3::X * w * side;
-        m.block(foot + Vec3::Y * 2.77, vec3(0.88, 5.55, 0.82), 0x132d4b);
-        for j in 0..3 {
-            m.block(
-                foot + Vec3::Y * (0.9 + j as f32 * 1.43),
-                vec3(0.9, 0.36, 0.85),
-                0xfc4523,
-            );
-        }
-    }
-    m.block(p + Vec3::Y * 5.13, vec3(2. * w + 1.2, 1.66, 0.88), 0x112740);
-    let c = p + vec3(0., 5.13, 0.46);
-    let a = Vec3::X * 3.85;
-    let b = Vec3::Y * 0.83;
-    m.quad(
-        [c - a + b, c + a + b, c + a - b, c - a - b],
-        Vec3::Z,
-        rgb(0xe63c1c),
-        0.,
-        LOGO,
-        uvs(0., 0.25, 1., 0.5),
-    );
-    for side in [-1., 1.] {
-        let q = c + Vec3::X * side * (w + 3.9) * 0.5;
-        let l = Vec3::X * (w - 4.1) * 0.5;
-        m.quad(
-            [q - l + b, q + l + b, q + l - b, q - l - b],
-            Vec3::Z,
-            rgb(0x102943),
-            0.,
-            LOGO,
-            uvs(0., 0., 1., 0.25),
-        );
-    }
-    rotate_since(m, first, p, s);
 }
 
 pub fn terrace(s: f32, side: f32) -> Vec3 {
@@ -1222,6 +1192,8 @@ impl Course {
             crew::area(&mut mesh, s);
             if crate::course::active() == Track::Streif {
                 hahnenkamm::finish_area(&mut mesh, s);
+            } else if slalom_finish::active_here() {
+                slalom_finish::area(&mut mesh, s);
             } else if !crate::course::slalom() {
                 downhill::area(&mut mesh, s);
             }

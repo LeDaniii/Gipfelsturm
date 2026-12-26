@@ -182,7 +182,7 @@ pub fn frame(s: f32) -> Frame {
     if !(0. ..=length()).contains(&s) {
         let t = s.clamp(0., length());
         let mut a = f[t as usize];
-        if s > t && (!course::slalom() || course::active() == course::Track::Schladming) {
+        if s > t {
             // Im Zielraum läuft der Hang auf einem Kreisbogen in die Ebene aus.
             // Die Rennlinie bis einschließlich der Zeitnahme bleibt unverändert.
             let d = s - t;
@@ -205,7 +205,7 @@ pub fn frame(s: f32) -> Frame {
             a.drop = angle.sin();
             return a;
         }
-        let slope = if s < 0. { a.grade } else { a.grade.max(-0.15) };
+        let slope = a.grade;
         a.p += (a.forward() + Vec3::Y * slope).normalize() * (s - t);
         a.curvature = 0.;
         a.bank = 0.;

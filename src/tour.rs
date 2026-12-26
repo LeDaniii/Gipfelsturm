@@ -310,7 +310,11 @@ pub fn landmarks(m: &mut Mesh, start: f32, v: &Venue) {
     }
     for (i, g) in crate::audience::groups(course::active()).iter().enumerate() {
         if g.stand && here(g.s) && !(course::active() == Track::Schladming && g.s >= 450.) {
-            place(m, g.s, |m| stand(m, g.s, g.side, 32 + i));
+            if crate::geometry::slalom_finish::active_here() && g.s >= length() - 110. {
+                crate::geometry::slalom_finish::stand(m, g.s, g.side, i);
+            } else {
+                place(m, g.s, |m| stand(m, g.s, g.side, 32 + i));
+            }
         }
     }
 }

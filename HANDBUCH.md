@@ -16,9 +16,9 @@ Mit **L** im Hauptmenü zum Slalom wechseln. Ein weiteres **L** oder **T** öffn
 | [Wengen · Lauberhorn Slalom](art/wengen_slalom/DATEN.txt) | 644 m | 64 | `--wengen-slalom` |
 | [Flachau · Hermann-Maier-Weltcupstrecke](art/flachau/DATEN.txt) | 637 m | 65 | `--flachau` |
 
-**W** öffnet den Slalom-Weltcup gegen die KI. Die Saison beginnt in Schladming und endet in Flachau. Auf jedem Hang erwarten dich zwei unterschiedliche Torsetzungen. Die Fahrer starten einzeln im Sekundenabstand. Im zweiten Lauf beginnt der langsamste qualifizierte Fahrer, der schnellste startet zuletzt. Die Uhr läuft erst ab dem eigenen Startsignal. Beide Zeiten samt Strafen zählen. Nach einem Ausfall in Lauf eins geht es für dich am nächsten Ort weiter.
+**W** öffnet den Slalom-Weltcup gegen die KI. Die Saison beginnt in Schladming und endet in Flachau. Auf jedem Hang erwarten dich zwei unterschiedliche Torsetzungen. Mit einer gültigen Zeit im ersten Lauf qualifizierst du dich für den zweiten. Beide Zeiten samt Strafen zählen zusammen. Scheidest du im ersten Lauf aus, steigst du am nächsten Ort wieder ein.
 
-Im Slalom zeigt eine **kurze goldene Markierung** zwischen den Stangen die Durchfahrt am nächsten Tor. Zwischen den Toren siehst du die Kantenschnitte im Schnee. **H** wechselt zwischen dieser Einsteigeransicht und der Minikarte mit Richtungspfeilen. Die Anzeige verändert weder Lenkung noch Zeitwertung.
+Mit **H** wechselst du zwischen der **goldenen Linie** auf dem Schnee und der Minikarte mit Torvorschau. Pfeile auf der Linie zeigen die Fahrtrichtung. Eine gestrichelte Markierung zeigt dir, wo du das Tor durchqueren musst. Unter **Optionen → Kamera & Rennen → Goldene Linie im Slalom** kannst du die Anzeige ebenfalls umschalten. Die Hilfe hat keinen Einfluss auf Lenkung oder Zeitwertung.
 
 Nach einer langsamen Kurve auf der Geraden **Shift halten**. Unter 25 km/h unterstützen beide Stöcke jeden Schlittschuhschritt. Darüber schiebst du mit den Beinen an, bis die Wirkung bei 40 km/h ausläuft. Mit gedrücktem **W** wechselst du dabei zurück in die Slalomhocke. Lenken und Bremsen unterbrechen den Schub. Der Start bleibt automatisch.
 
@@ -26,23 +26,37 @@ Auf der Planai folgen auf 596 m mit 214 Höhenmetern 65 Tore und 63 Richtungswec
 
 Auf allen sieben Slalomhängen federn die Beine bei hohem Druck ein. Beim Entlasten können die Schi nach vorn schnellen. In **Rücklage** greift die Schaufel kurz schwächer. **W** oder **↑** kurz neu drücken, um die Füße unter den Körper zu ziehen. Auch der Wechsel auf die Gegenkante hilft. Gehaltenes W bleibt die Hocke.
 
-Beide Läufe in **Schladming** enthalten je drei Haarnadeln, eine Dreiervertikale und zwei verzögerte Schwünge. Bei längs gesteckten Toren von außen anfahren und mit beiden Schispitzen zwischen den gleichfarbigen Stangen die Seite wechseln. Bei diesen Toren verläuft die Markierung längs zum Hang. Die frühere Setzung behält ihre gespeicherten Zeiten und Geister. Die neue Setzung hat eine eigene Rangliste im Unterordner `Haarnadeln`.
+Auf der **Planai** fährst du pro Lauf durch drei Haarnadeln, auf den übrigen sechs Hängen durch je zwei. Jeder Lauf enthält außerdem eine Dreiervertikale und zwei verzögerte Schwünge. Fahre längs gesteckte Tore von außen an und wechsle mit beiden Schispitzen zwischen den gleichfarbigen Stangen die Seite. Für die neuen Torsetzungen liegen Bestzeiten und Geister je Hang im Unterordner `Haarnadeln`. Die bisherigen Dateien bleiben erhalten.
 
 Höhenraster und kartierte Pisten bilden die Grundlage für die Hangprofile. Start, Ziel, Fahrwege und Rennlängen sind für das Spiel aufeinander abgestimmt. Die Quellen und Abweichungen sind pro Hang dokumentiert. Die beiden Planai-Läufe stehen in `src/slalom/planai.rs`, die übrigen Setzungen und die KI-Linie in `src/slalom.rs`.
 
 ## Schi und Rodel
 
-Auf **allen zwölf Schiabfahrten und sieben Slalomstrecken** wechselt **C** von der Verfolgerkamera zur Nahansicht, dann zur Helmkamera und zurück. Das geht schon im Countdown. Mit `Gipfelsturm.exe --schi --wengen --helmkamera` startest du zum Beispiel in Wengen mit Helmkamera. Auf der Rodel gibt es die Helmkamera auf der Streif. Auf den übrigen Rodelstrecken wechselst du zwischen Verfolgerkamera und Nahansicht. Mit `--schladming --helmkamera` ist die Helmsicht auf der Planai vorausgewählt. Im Slalom schaltet **H** auch in der Helmsicht zwischen Tormarkierung und Torvorschau um. Die Kamerawahl beeinflusst weder Fahrphysik noch Zeiten.
+Auf **allen zwölf Schiabfahrten und sieben Slalomstrecken** wechselt **C** von der Verfolgerkamera zur Nahansicht, dann zur Helmkamera und zurück. Das geht schon im Countdown. Mit `Gipfelsturm.exe --schi --wengen --helmkamera` startest du zum Beispiel in Wengen mit Helmkamera. Auf der Rodel gibt es die Helmkamera auf der Streif. Auf den übrigen Rodelstrecken wechselst du zwischen Verfolgerkamera und Nahansicht. Mit `--schladming --helmkamera` ist die Helmsicht auf der Planai vorausgewählt. Im Slalom schaltet **H** auch in der Helmsicht zwischen goldener Linie und Minikarte mit Torvorschau um. Die Kamerawahl beeinflusst weder Fahrphysik noch Zeiten.
 
 Auf den zwölf Schiabfahrten führen seitlich versetzte Tore auch auf flachen Gleitstücken zu Richtungswechseln. In **Beaver Creek** beschleunigst du auf Schi direkt aus dem Starthaus über die steilere Rampe im Flyway. Früh links zum ersten Tor ziehen und zum zweiten Tor rechts umlegen. Bis zum Steilhang bei The Brink geht die Rampe ins bisherige Profil über. In Kvitfjell vor dem Russisprung die Seite wechseln und die Schi vor dem Absprung gerade stellen.
 
-**Andriften auf allen Schiabfahrten.** Vor einer Rechtskurve wie dem Karussell auf der Streif **W** loslassen und **D** mit **S** kurz gemeinsam drücken. Die Schi stellen sich quer, während du noch auf der alten Linie weiterrutschst. Mit **S** allein bremst du kräftiger als beim Andriften. **S** loslassen und den Bogen mit **D** fertig fahren. Für Linkskurven gilt dasselbe mit **A**. Auf Eis greifen die Kanten später wieder. Die Anzeige über dem Tacho zeigt den Drift an.
+**Lenkung auf den zwölf Schiabfahrten**
+
+Unter **Optionen → Kamera & Rennen** findest du das Kästchen **Essig**. Das Spiel speichert deine Wahl für alle Schiabfahrten. Slalom, Rodel und KI bleiben unverändert.
+
+**Essig aus (Standard)** lässt die klassische Lenkung aktiv. Auf schnellen Geraden **W** für die Hocke halten und **A** oder **D** für eine feine Korrektur kurz antippen. Vor engen Kurven **W** lösen. Zum Andriften kurz **S** mit **A** oder **D** drücken, dann **S** lösen und den Bogen fertig fahren.
+
+Mit einem Häkchen bei **Essig** aktivierst du **drei Lenkstufen**.
+
+| Bogen | Tasten | Fahrweise |
+| --- | --- | --- |
+| Weit | **W** mit **A** oder **D** | Für einen weiten Carvingbogen halten, für eine feine Korrektur die Richtungstaste kurz antippen. |
+| Mittel | **A** oder **D** allein | Ohne **W** oder **S** lenkst du so stark wie in der klassischen Hocke. |
+| Eng | **S** mit **A** oder **D** | Beim Einlenken zum Andriften kurz **S** dazunehmen. **S** hat Vorrang, auch wenn du **W** hältst. |
+
+In beiden Modi entsprechen **↑/↓** den Tasten **W/S** und **←/→** den Tasten **A/D**. Mit **S** allein bremst du wie gewohnt. Auf Eis greifen die Kanten später wieder. Die Anzeige über dem Tacho zeigt den Drift an.
 
 Je nach Linie triffst du auf andere Rillen. Beide Schi federn einzeln, die Beine fangen die Schläge ab. Du hörst die stärker belastete Kante. Beim Carven ziehen die Schi zwei schmale Spuren, beim Driften schaben sie den Schnee breit auf. Gegen Ende der Fahrt wird der Atem schneller.
 
 Die Helmkamera folgt der Blickrichtung mit leichter Verzögerung und beim Absprung der Flugbahn. Auf Schi gleichen die Beine die Schläge aus, der Blick bleibt ruhig. Auf der Rodel federt die Kamera bei der Landung ein. Im Zeitfahren bleiben Zeit, Tempo und Abschnitt am Bildrand. Unter **Optionen → Kamera & Rennen** kannst du **Torzähler** und **Zählton am Tor** einzeln einschalten. Beide sind anfangs aus. Torfehler kosten weiter zwei Sekunden und werden sofort gemeldet. Stangenkontakte bleiben hörbar. Die Streif behält ihre Bodenwellen, Eisstellen und engen Passagen. Auf den übrigen Abfahrten liegen die Wellen vor allem in den Kurven und an den Landestellen. In allen drei Ansichten reagieren Fahrer und Fahrgeräusch auf die Belastung durch Kuppen, Mulden und Landungen.
 
-Auf allen zwölf Schiabfahrten fährst du zwischen den Zuschauertribünen durch den offenen Zielbogen. Die Stadionuhr stoppt an der Ziellinie. Danach schwingst du automatisch aus. Auch beim Nachtslalom in Schladming gibt es einen Auslauf. Auf der Streif bremst die Rodel in einem flacheren Bogen. Mit **Enter** kannst du den Auslauf überspringen.
+Alle zwölf Schiabfahrten und alle sieben Slaloms haben ein eigenes Zielstadion mit Tribünen und Auslauf. Die Stadionuhr stoppt an der Ziellinie. Danach schwingst du automatisch aus. Auf der Streif bremst die Rodel in einem flacheren Bogen. Mit **Enter** kannst du den Auslauf überspringen.
 
 Im Hauptmenü **S** drücken oder oben auf **Schi** bzw. **Rodel** klicken. Beim Doppelklick startet das Spiel mit Rodel, mit `Gipfelsturm.exe --schi` direkt im Schimodus. Für Schi und Rodel stehen jeweils zwölf Abfahrten, verschiedene Wetterlagen, Outfits, Zeitfahren, KI-Rennen und ein eigener KI-Weltcup zur Verfügung.
 
@@ -73,27 +87,35 @@ Mit **W** in die Abfahrtshocke gehen und mit **A/D** aufkanten. Vor engen Toren 
 | L’Éclipse | Courchevel | 3.100 m | 945 m | 40 | 1.050 und 2.140 m |
 | Kälberloch | Zauchensee | 3.005 m | 796 m | 40 | 997 und 1.926 m |
 
-Alle zwölf Abfahrten haben vier präparierte Absprungkanten. Die Platzierung im Ziel ergibt sich aus der Fahrzeit plus zwei Sekunden pro verpasstem Tor. Im KI-Rennen vergleichst du an jeder Zwischenzeit die Fahrzeiten bis zu dieser Messstelle. Erst wenn dort mindestens zwei Zeiten vorliegen, erscheint eine Platzierung. Das Feld fährt ohne gegenseitige Kollisionen.
+Alle zwölf Abfahrten haben vier präparierte Absprungkanten. Die Platzierung im Ziel ergibt sich aus der Fahrzeit plus zwei Sekunden pro verpasstem Tor. Im KI-Einzelrennen vergleichst du an jeder Zwischenzeit die Fahrzeiten bis zu dieser Messstelle. Erst wenn dort mindestens zwei Zeiten vorliegen, erscheint eine Platzierung. Das Feld fährt ohne gegenseitige Kollisionen.
 
 - **KI-Rennen** mit einem bis sieben Gegnern. Du kannst einen einzelnen Hang fahren oder im Weltcup über die gesamte Saison Punkte sammeln.
 - **Zeitfahren** mit lokaler Top 8, persönlichem Geist und Vergleich an den Zwischenzeiten. Für eine Runde am selben Rechner im Menü mit N den Namen wechseln.
 
 ## KI-Rennen und Werkstatt
 
-- **K** öffnet die Gegnerauswahl. Einsteiger, Sport und Profi unterscheiden sich bei Linienwahl, Reaktionszeit, Bremsreserve und Hocke. Alle fahren mit der regulären Physik. **Enter** wählt ein Einzelrennen, **W** den KI-Weltcup. Vor dem Rennen startet **Enter** den Countdown. Im Ziel spult **Enter** die restlichen KI-Fahrten vor.
+- **K** öffnet die Gegnerauswahl. Einsteiger, Sport und Profi unterscheiden sich bei Linienwahl, Reaktionszeit, Bremsreserve und Hocke. Alle fahren mit der regulären Physik. **Enter** wählt ein Einzelrennen, **W** den KI-Weltcup. Vor dem Rennen startet **Enter** den Countdown. Nur im Einzelrennen kannst du mit **Enter** im Ziel die übrigen KI-Fahrten vorspulen.
 - Der lokale KI-Weltcup speichert Teilnehmerzahl, Schwierigkeit und Wertung in einer eigenen `*.ki.cup` je Fahrer. Für eine andere Stufe oder Teilnehmerzahl unter **K** neu wählen, **W** drücken und eine neue Saison beginnen.
 - **R** öffnet im Menü, vor dem Start und beim Abstimmen die Werkstatt. Bei den Rodeln gilt Folgendes. Klassik lenkt direkt, die Tourenrodel stabilisiert Landungen und die Rennrodel gleitet schneller. Universal, Eiskante und Pulver verändern Haftung und Widerstand. **A/D** oder die Maus drehen das Modell. **E** empfiehlt zum Wetter passende Ausrüstung, **Enter** montiert sie und **Esc** verwirft den Entwurf. Die Rodelauswahl liegt je Fahrer unter `Rodel\<Profil>\Werkstatt.cfg`. Die 100 Abstimmungspunkte unter **P** bleiben unabhängig davon.
-- Bei harten seitlichen Einschlägen oder schiefen Landungen können sich Rodel und Fahrer überschlagen und getrennt weiterrutschen. Ein Sturz beendet den Lauf sofort als **DNF**. Die Uhr stoppt beim Einschlag. Der Fahrer rollt über die Schulter ab und bleibt liegen. Ein Rutschen über die Ziellinie bringt keine Zeit. Im Zeitfahren gibt es keinen neuen Geist oder Rekord. **R** startet einen neuen Versuch. Im KI-Rennen simuliert das Spiel die restlichen Fahrten nach dem Sturz bis zum Ergebnis. Im Slalom-Weltcup kostet ein Ausfall die Punkte für diesen Ort. In der Abfahrt genügt ein gültiger Lauf.
+- Bei harten seitlichen Einschlägen oder schiefen Landungen können sich Rodel und Fahrer überschlagen und getrennt weiterrutschen. Ein Sturz beendet den Lauf sofort als **DNF**. Die Uhr stoppt beim Einschlag. Der Fahrer rollt über die Schulter ab und bleibt liegen. Ein Rutschen über die Ziellinie bringt keine Zeit. Im Zeitfahren gibt es keinen neuen Geist oder Rekord. **R** startet einen neuen Versuch. Im KI-Einzelrennen spult das Spiel nach einem Sturz die übrigen Fahrten vor. Im Weltcup kostet dich ein Sturz bei der Schiabfahrt oder im Slalom die Punkte für diesen Ort. Auf der Rodel genügt ein gültiger Lauf.
 
 ## KI-Weltcup
 
 Mit **N** wählst du deinen Fahrernamen. **W** öffnet im Hauptmenü den Kalender der aktuellen Disziplin. Dort startest du eine neue Saison oder setzt eine gespeicherte fort. Zum Wechseln der Gegnerzahl oder Schwierigkeit zuerst unter **K** das Feld zusammenstellen und mit **W** zum Kalender gehen.
 
-Der Kalender umfasst zwölf Abfahrten oder sieben Slalomorte. Die sieben Wettervarianten werden gemischt und der Reihe nach gezogen. Sobald alle sieben vergeben sind, wird ohne direkte Wiederholung neu gemischt. Für beide Läufe eines Ortes gilt dasselbe Wetter. Mit **P** vor dem Start die Abstimmung öffnen und mit **Enter** bestätigen. **G** wechselt zwischen Gesamtwertung und Startfeld oder Laufzeiten.
+Vor dem Start siehst du das Startfeld. Mit **P** öffnest du die Abstimmung und mit **Enter** bestätigst du sie. Die KI hat ihre Fahrten bereits beendet, wenn du startest. Du hast die Piste für dich. Die Rangliste erscheint im Ziel. **G** wechselt in der Vorbereitung und im Ergebnis zur Gesamtwertung und zurück.
 
-In der Abfahrt zählt die bessere Zeit pro Ort. Im Slalom zählt die Summe beider gültigen Läufe. Torstrafen fließen in beide Wertungen ein. Gewertet wird auf Hundertstel. Die Punktefolge ist **100 / 80 / 60 / 50 / 45 / 40 / 36 / 32**. Zeitgleiche teilen sich den Rang und erhalten dieselben Punkte. Bei Punktegleichstand zählen Siege, dann zweite Plätze und die weiteren Platzierungen. Nach dem Finale zeigt das Spiel die drei Bestplatzierten mit ihren eigenen Figuren und ihrer Ausrüstung.
+| Disziplin | Rennen | Wertung pro Ort |
+| --- | ---: | --- |
+| Schiabfahrt | 12 | Ein Lauf. Die Punkte stehen im Ziel fest. |
+| Slalom | 7 | Zwei verschiedene Läufe. Beide gültigen Zeiten werden addiert. |
+| Rodel | 12 | Zwei Läufe. Die bessere gültige Zeit zählt. |
 
-Ältere Abfahrtsspielstände mit fünf, sechs oder sieben Rennen behalten Zeiten, Teilnehmer und Wetter. Das Spiel ergänzt nur fehlende Stationen. Das gilt auch für abgeschlossene Saisons.
+Jeder Ort bekommt eine der sieben Wettervarianten. Nach sieben Orten wird neu gemischt. Zwei aufeinanderfolgende Orte haben immer unterschiedliches Wetter. Im Slalom und auf der Rodel bleibt das Wetter für beide Läufe gleich.
+
+Alle Zeiten enthalten die Torstrafen. Gewertet wird auf Hundertstel. Die Punktefolge ist **100 / 80 / 60 / 50 / 45 / 40 / 36 / 32**. Zeitgleiche teilen sich den Rang und erhalten dieselben Punkte. Bei Punktegleichstand zählen Siege, dann zweite Plätze und die weiteren Platzierungen. Nach dem Finale zeigt das Spiel die drei Bestplatzierten mit ihren eigenen Figuren und ihrer Ausrüstung.
+
+Bei älteren Schi-Weltcups übernimmt das Spiel für jeden abgeschlossenen Ort die bisherige Bestzeit jedes Fahrers. War erst der erste Lauf gespeichert, zählt er beim Laden als vollständige Abfahrt. Du setzt die Saison am nächsten Ort fort. Ältere Kalender mit fünf, sechs oder sieben Abfahrten ergänzt das Spiel um die fehlenden Stationen. Teilnehmer und ausgelostes Wetter bleiben erhalten.
 
 Auf dem Mac liegen die Spielstände standardmäßig in `~/Library/Application Support/Gipfelsturm`.
 
@@ -169,7 +191,7 @@ In Zauchensee im oberen Teil früh auf die Linie zum Hot Air achten. Die Kante m
 
 Die Rennuhr gibt den Start frei. Beim Abstoß hörst du den Startstab und die Spitzen beider Stöcke. Der Druck auf jedem Schi bestimmt, wie laut seine Kante auf Eis rattert oder durch aufgeschobenen Schnee schneidet. Beim Abheben verstummt der Schneekontakt. Im Slalom kommt bei einem kräftigen Treffer nach dem Klack am Handschutz noch der Aufschlag der Stange im Schnee.
 
-Im Starthaus gibt es eine einzelne, mittig ausgerichtete Startspur. Die Uhr steht am Pistenrand. Auf Schi schwenkt beim Losfahren der Startstab zur Seite. Auf der Rodel stößt du dich an zwei Griffen ab. Die KI-Fahrer nutzen dieselbe Spur und starten im Abstand von einer Sekunde. Für die Wertung zählt die persönliche Fahrzeit ab dem jeweiligen Startsignal.
+Im Starthaus gibt es eine einzelne, mittig ausgerichtete Startspur. Die Uhr steht am Pistenrand. Auf Schi schwenkt beim Losfahren der Startstab zur Seite. Auf der Rodel stößt du dich an zwei Griffen ab. Im Einzelrennen nutzen die KI-Fahrer dieselbe Spur und starten im Abstand von einer Sekunde. Für die Wertung zählt die persönliche Fahrzeit ab dem jeweiligen Startsignal.
 
 Auf der **Streif** hörst du bei Schi und Rodel **„Herzschlag am Hahnenkamm“** in der zweiten Suno-Fassung. Der Countdown führt zum kräftigen Einsatz beim Startsignal. Die Musik folgt auch der Streckenvorschau.
 
@@ -195,7 +217,9 @@ In **Courchevel** läuft auf der Abfahrt **L’Éclipse** die vierte Fassung von
 
 Auf der **Kälberloch-Abfahrt in Zauchensee** läuft **„Zauchensee – Eisenwind“** in Fassung 26 aus `assets/zauchensee-eisenwind.mp3`. In der Streckenvorschau hörst du den Titel von Anfang an. Bei Grün setzt der kräftige Schlag nach der kurzen Pause ein.
 
-In **Schladming** erreichen Musik und Tribünenjubel schon an den letzten Toren volle Lautstärke. Wenn das Spiel beim Start die optionale Datei `assets/wer-geht-heit-hoam.mp3` laden kann, wählt es dort automatisch **„Wer geht heit hoam? (Koana!)“** in der ersten Suno-Fassung. Fehlt eine der optionalen MP3-Dateien, läuft auf der jeweiligen Strecke „Gipfelsturm – Hundertvierzig“ in Mix 2.
+Beim **Slalom am Ganslern in Kitzbühel** hörst du in beiden Läufen **„Ganslern – Kitz kocht“** über die Lautsprecher im Ziel. Die erste Fassung liegt im Originalmix in der optionalen Datei `assets/ganslern-kitz-kocht.mp3`. Die Abfahrt auf der Streif behält ihr eigenes Lied.
+
+In **Schladming** hörst du die Stadionmusik schon beim Countdown. Sie wird auf dem Weg ins Tal lauter. Musik, Publikum und Sprecher sind im Ziel etwas leiser abgestimmt. Wenn das Spiel beim Start die optionale Datei `assets/wer-geht-heit-hoam.mp3` laden kann, wählt es dort automatisch **„Wer geht heit hoam? (Koana!)“** in der ersten Suno-Fassung. Fehlt eine der optionalen MP3-Dateien, läuft auf der jeweiligen Strecke „Gipfelsturm – Hundertvierzig“ in Mix 2.
 
 Der Schladminger Stadionsprecher ruft ab dem unteren Streckenteil über die Zielanlage. Pro Fahrt hörst du bis zu vier der sechs Rufe. Die Lautstärke regelst du über die **Effekte**.
 

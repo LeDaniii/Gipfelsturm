@@ -25,6 +25,13 @@ pub(super) fn roadside(m: &mut Mesh, group: &Group, shift: f32) {
     raise(m, foot - Vec3::Y * 0.45, height + 0.45, 1.83);
 }
 
+// Einzelmast ohne Zuschauergruppe, hinter der letzten Fangnetzreihe.
+pub(crate) fn isolated(m: &mut Mesh, s: f32, side: f32) {
+    let shift = super::catch_nets::setback(s, side, 2.);
+    let foot = ground(s, side * (half_width(s) + 2.94 + shift));
+    raise(m, foot - Vec3::Y * 0.55, 4.85, 1.85);
+}
+
 // Masten an Bauwerken reichen durch die Verkleidung bis in den Unterbau.
 pub(crate) fn mast(m: &mut Mesh, foot: Vec3, height: f32) {
     raise(m, foot - Vec3::Y * 2.7, height + 2.7, 2.12);
@@ -98,7 +105,7 @@ mod tests {
                         assert_eq!(edge.p.x, foot.x);
                         assert_eq!(edge.p.z, foot.z);
                         assert!(row.iter().all(|v| v.p == edge.p && v.col == edge.col));
-                        if course == Track::Nationale {
+                        if matches!(course, Track::Lauberhorn | Track::Nationale) {
                             assert_eq!(edge.col[0], edge.col[1]);
                         }
                     }

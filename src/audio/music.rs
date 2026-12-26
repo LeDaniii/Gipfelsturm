@@ -1,6 +1,6 @@
 //! Die MP3-Dateien werden vor dem Öffnen des Ausgabestreams dekodiert.
 //! Der Audiothread benötigt weder Dateizugriffe noch neue Speicherblöcke.
-use super::stadium::Stadium;
+use super::stadium::{Position, Stadium};
 use symphonia::core::errors::Error;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +22,7 @@ pub enum Song {
     Stahlkante,
     EngadinerSturm,
     VentDuValais,
+    KitzKocht,
 }
 
 impl Song {
@@ -65,6 +66,9 @@ impl Song {
             }
             crate::course::Track::Nationale if loaded & Self::VentDuValais.bit() != 0 => {
                 Self::VentDuValais
+            }
+            crate::course::Track::Ganslern if loaded & Self::KitzKocht.bit() != 0 => {
+                Self::KitzKocht
             }
             _ => Self::Mix2,
         }
@@ -181,7 +185,7 @@ impl Track {
     }
 
     // Vollständiges Intro im Menü, Start und Schleife auf demselben Takt.
-    fn local_downhill(song: Song, file: &str, start: f64, expected_secs: f64) -> Option<Self> {
+    fn local_course(song: Song, file: &str, start: f64, expected_secs: f64) -> Option<Self> {
         let track = Self::decode(
             song,
             Self::local_mp3(file)?,
@@ -300,60 +304,68 @@ impl Music {
             )?,
         ];
         tracks.extend(Track::koana());
+        // Ganslern, Fassung 1. Mit dem zweiten B-Teil auf Grün setzt
+        // das Finale bei 70,73 s nach rund 44 s Fahrzeit ein.
+        tracks.extend(Track::local_course(
+            Song::KitzKocht,
+            "ganslern-kitz-kocht.mp3",
+            26.578,
+            89.96,
+        ));
         tracks.extend(Track::ruf_ins_tal());
         tracks.extend(Track::alza_la_voce());
         tracks.extend(Track::trema_la_valle());
         // Beaver Creek, Fassung 5. Erster kräftiger Einsatz samt MP3-Vorlauf.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::AboveTheDivide,
             "beaver-creek-above-the-divide.mp3",
             6.578,
             146.12,
         ));
         // Kvitfjell, Fassung 2. Zweiter kräftiger Einsatz.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::FjelletKaller,
             "kvitfjell-fjellet-kaller.mp3",
             6.638,
             148.16,
         ));
         // Cortina, Fassung 2. Der erste Ruf beginnt beim Startsignal.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::VolaSulleTofane,
             "cortina-vola-sulle-tofane.mp3",
             11.151,
             138.76,
         ));
         // Courchevel, Fassung 4. Kräftiger Takt nach dem leisen Auftakt.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::TamboursEclipse,
             "courchevel-les-tambours-de-leclipse.mp3",
             6.928,
             122.,
         ));
         // Zauchensee, Fassung 26. Kräftiger Einsatz nach dem kurzen Break samt MP3-Vorlauf.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::Eisenwind,
             "zauchensee-eisenwind.mp3",
             24.747,
             142.76,
         ));
         // Garmisch, Rennfassung 10. Kräftiger Takt bei 14,277 s plus MP3-Vorlauf.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::Stahlkante,
             "kandahar-stahlkante.mp3",
             14.300,
             137.60,
         ));
         // St. Moritz, Fassung 5. Takt auf Grün bei 7,651 s plus MP3-Vorlauf.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::EngadinerSturm,
             "corviglia-engadiner-sturm.mp3",
             7.675,
             134.68,
         ));
         // Crans-Montana, Walliser Fassung 4. Takt bei 18,765 s plus MP3-Vorlauf.
-        tracks.extend(Track::local_downhill(
+        tracks.extend(Track::local_course(
             Song::VentDuValais,
             "nationale-vent-du-valais.mp3",
             18.788,
@@ -382,7 +394,7 @@ impl Music {
         self.tracks.iter().position(|t| t.song as u8 == id)
     }
 
-    pub fn sync(&mut self, control: u32, planai: Option<(f32, f32)>) {
+    pub fn sync(&mut self, control: u32, position: Option<Position>) {
         let [mut selected, area, lo, hi] = control.to_le_bytes();
         let mut index = self.index_of(selected);
         if selected != Song::Off as u8 && index.is_none() {
@@ -401,7 +413,7 @@ impl Music {
             && (self.scene != Scene::Countdown
                 || countdown_ms > self.countdown_ms.saturating_add(100));
         self.stadium
-            .sync(planai, scene, entering || selected != self.selected);
+            .sync(position, scene, entering || selected != self.selected);
         self.countdown_ms = countdown_ms;
         if selected != self.selected || entering {
             self.cue_pending = selected == Song::Koana as u8;
@@ -423,7 +435,10 @@ impl Music {
         }
         // Bei stark abweichender Laufzeit einmal vor der Schlusskombination
         // taktgleich überblenden. Bei normalem Tempo läuft der Titel durch.
-        if self.cue_pending && scene == Scene::Race && planai.is_some_and(|(s, _)| s >= 528.) {
+        if self.cue_pending
+            && scene == Scene::Race
+            && matches!(position, Some((crate::course::Track::Schladming, s, _)) if s >= 528.)
+        {
             self.cue_pending = false;
             let rate = self.tracks[self.playing.index].rate;
             let bars = ((KOANA_LEAD_IN - self.playing.pos / rate) / KOANA_BAR).round();
@@ -445,7 +460,7 @@ impl Music {
                 Scene::Countdown => 0.58,
                 Scene::Race => 1.,
                 // Im Stadion lässt erst der Auslauf den Pegel zurückgehen.
-                Scene::Finish if planai.is_some() => 1.,
+                Scene::Finish if position.is_some() => 1.,
                 Scene::Finish => 0.72,
                 Scene::Pause => 0.,
             }
@@ -510,6 +525,7 @@ mod tests {
             Song::Stahlkante,
             Song::EngadinerSturm,
             Song::VentDuValais,
+            Song::KitzKocht,
         ];
         for files in 0..(1 << optional.len()) {
             let mut loaded = 0;
@@ -533,19 +549,20 @@ mod tests {
                     Kandahar if files & 512 != 0 => Song::Stahlkante,
                     Corviglia if files & 1024 != 0 => Song::EngadinerSturm,
                     Nationale if files & 2048 != 0 => Song::VentDuValais,
+                    Ganslern if files & 4096 != 0 => Song::KitzKocht,
                     _ => Song::Mix2,
                 };
                 assert_eq!(
                     Song::for_course(course, loaded),
                     expected,
-                    "{course:?} {files:012b}"
+                    "{course:?} {files:013b}"
                 );
             }
         }
     }
 
     #[test]
-    fn downhill_start_loop_and_missing_file_fallback() {
+    fn course_start_loop_and_missing_file_fallback() {
         let mut m = Music::new(48000).unwrap();
         m.tracks.retain(|t| t.song != Song::Koana);
         for song in [
@@ -560,6 +577,7 @@ mod tests {
             Song::Stahlkante,
             Song::EngadinerSturm,
             Song::VentDuValais,
+            Song::KitzKocht,
         ] {
             let race = control(song, Scene::Race, 0.);
             if m.index_of(song as u8).is_some() {
@@ -617,20 +635,23 @@ mod tests {
         };
         let rate = song.rate;
         let race = control(Song::Koana, Scene::Race, 0.);
-        m.sync(race, Some((530., 0.)));
+        m.sync(race, Some((crate::course::Track::Schladming, 530., 0.)));
         assert_eq!(m.selected, Song::Mix2 as u8);
         assert!(!m.cue_pending);
         m.tracks.push(song);
 
         for elapsed in [39., 45., 53.] {
-            m.sync(control(Song::Koana, Scene::Countdown, 3.), Some((0., 0.)));
+            m.sync(
+                control(Song::Koana, Scene::Countdown, 3.),
+                Some((crate::course::Track::Schladming, 0., 0.)),
+            );
             assert!((m.playing.pos / rate - (KOANA_START - 3.)).abs() < 0.001);
             let before = (KOANA_START + elapsed) * rate;
             m.playing.pos = before;
             m.playing.gain = 1.;
-            m.sync(race, Some((527., 0.)));
+            m.sync(race, Some((crate::course::Track::Schladming, 527., 0.)));
             assert_eq!(m.playing.pos, before);
-            m.sync(race, Some((528., 0.)));
+            m.sync(race, Some((crate::course::Track::Schladming, 528., 0.)));
             let bars = (m.playing.pos - before) / (rate * KOANA_BAR);
             assert!((bars - bars.round()).abs() < 0.001);
             assert!((m.playing.pos / rate - KOANA_LEAD_IN).abs() <= KOANA_BAR / 2.);
@@ -643,9 +664,68 @@ mod tests {
             assert!(m.sample().iter().all(|v| v.is_finite()));
             m.playing.pos += 3. * rate;
             let later = m.playing.pos;
-            m.sync(race, Some((569., 0.)));
+            m.sync(race, Some((crate::course::Track::Schladming, 569., 0.)));
             assert_eq!(m.playing.pos, later);
         }
+    }
+
+    #[test]
+    fn ganslern_plays_the_local_song_through_the_stadium_on_both_runs() {
+        use crate::course::{set_second_run, Track as Hill};
+        if Track::local_mp3("ganslern-kitz-kocht.mp3").is_none() {
+            return;
+        }
+        let mut m = Music::new(24000).unwrap();
+        Hill::Ganslern.during(|| {
+            for second in [false, true] {
+                set_second_run(second);
+                let hill = crate::course::active();
+                let song = Song::for_course(hill, m.loaded_songs());
+                assert_eq!(song, Song::KitzKocht);
+                m.sync(control(song, Scene::Countdown, 3.), Some((hill, 0., 0.)));
+                for _ in 0..72000 {
+                    m.sample();
+                }
+                let t = &m.tracks[m.playing.index];
+                assert_eq!(t.song, song);
+                let (start, rate) = (t.downbeat, t.rate);
+                assert!((m.playing.pos / rate - start).abs() < 0.001);
+                for sec in 0..49 {
+                    let s = hill.info().length * sec as f32 / 49.;
+                    m.sync(control(song, Scene::Race, 0.), Some((hill, s, 0.)));
+                    let power: f32 = (0..24000).map(|_| m.sample()[0].powi(2)).sum();
+                    assert!(power.is_finite() && power > 0.001, "Ganslern bei {s} m");
+                }
+                assert!((m.playing.pos / rate - start - 49.).abs() < 0.001);
+            }
+            set_second_run(false);
+        });
+    }
+
+    #[test]
+    fn schladming_plays_from_the_countdown_into_the_upper_slope_without_seeking() {
+        let mut m = Music::new(24000).unwrap();
+        let hill = crate::course::Track::Schladming;
+        let song = Song::for_course(hill, m.loaded_songs());
+        m.sync(control(song, Scene::Countdown, 3.), Some((hill, 0., 0.)));
+        for _ in 0..72000 {
+            m.sample();
+        }
+        let title = &m.tracks[m.playing.index];
+        assert!((title.downbeat - m.playing.pos / title.rate).abs() < 0.001);
+        let start = m.playing.pos;
+        let rate = title.rate;
+        for meter in 0..=126 {
+            m.sync(
+                control(song, Scene::Race, 0.),
+                Some((hill, meter as f32, 0.)),
+            );
+            let power: f32 = (0..2400).map(|_| m.sample()[0].powi(2)).sum();
+            if meter == 58 || meter == 126 {
+                assert!(power > 0.001, "Oberhang bei {meter} m");
+            }
+        }
+        assert!(((m.playing.pos - start) / rate - 12.7).abs() < 0.001);
     }
 
     #[test]

@@ -707,22 +707,22 @@ mod tests {
                     assert_eq!(g.session.as_ref().unwrap().players[1].rider.s, d);
                     g.key(Key::KeyR, None);
                     assert_eq!(g.phase, Phase::Countdown);
-                    assert!(g
-                        .session
-                        .as_ref()
-                        .unwrap()
-                        .players
-                        .iter()
-                        .all(|p| p.rider.s == 0.));
+                    let racers = &g.session.as_ref().unwrap().players;
+                    assert_eq!(racers[0].rider.s, 0.);
+                    assert!(racers[1..].iter().all(|p| p.rider.done()));
                 }
                 for _ in 0..7000 {
                     let ctrl = g.active_setup().during(|| autopilot(&g.r));
                     g.update(0.05, ctrl);
+                    if g.view.runout.is_some() {
+                        // Das Ergebnis steht mit der eigenen Zielzeit fest.
+                        // Enter überspringt zuerst nur das Ausschwingen.
+                        assert_eq!(g.phase, Phase::Results);
+                        g.key(Key::Enter, None);
+                        assert!(g.view.runout.is_none());
+                    }
                     if g.phase == Phase::Results {
                         break;
-                    }
-                    if g.r.finished() {
-                        g.key(Key::Enter, None);
                     }
                 }
                 assert_eq!(g.phase, Phase::Results);

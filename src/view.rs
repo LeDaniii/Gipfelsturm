@@ -675,16 +675,21 @@ impl View {
             facing * up,
         );
         // Kamerarelative Projektion hält auch am Ziel millimetergroße Details stabil.
-        let proj = Mat4::perspective_rh(
+        // Reverse-Z: Die Nahgrenze liegt bei 1, der Himmel bei 0. So
+        // behalten auch überlagerte Bergrücken im Float-Puffer ihre Tiefe.
+        let proj = Mat4::perspective_infinite_reverse_rh(
             fov.to_radians(),
             aspect,
-            if helmet { 0.14 } else { 0.20 },
-            if nationale() || crate::tour::active().is_some() {
-                61000.
-            } else if crate::course::active() == crate::course::Track::Streif {
-                22000.
+            // Beim Aufrichten aus der Hocke kommen die Griffe dicht ans Visier.
+            if helmet && ski() && slalom {
+                // Im Slalom bleibt der Blick mittiger, der Ärmel kommt näher.
+                0.045
+            } else if helmet && ski() {
+                0.06
+            } else if helmet {
+                0.14
             } else {
-                16500.
+                0.20
             },
         );
         // In der Werkstatt das Modell ohne Weitwinkelverzerrung neben dem Menü zeigen.
@@ -878,8 +883,15 @@ impl View {
         } else {
             188
         };
+        // Bei Startfreigabe geht der Countdown stetig in die Fahrzeit über.
+        // So bleiben die Flocken auch beim Kamerawechsel in Bewegung.
+        let snow_time = match self.start_countdown {
+            Some(remaining) if heavy => -remaining,
+            _ if heavy && racing => r.time,
+            _ => t,
+        };
         for j in 0..particles {
-            let t = if heavy && racing { r.time } else { t };
+            let t = snow_time;
             let hash = |k: i32| {
                 ((j * 31 + k * 6703) as f32 * 3.897)
                     .sin()
@@ -1313,13 +1325,16 @@ impl View {
                     (0., 0.)
                 },
             );
-            if helmet && !ghost && part == Part::Racing && r.time < crate::slalom::LAUNCH_END {
+            if helmet && !ghost && part == Part::Racing {
                 // Die Projektion ist augenrelativ. Den eigenen Augenpunkt erst
                 // nach der Gelenkberechnung im selben Bild nachführen.
                 let eyes = pos + rot * Vec3::from_array(model.eyes);
                 let eye = self.scene.eye.truncate();
                 let t = self.start_countdown.map_or(r.time, |n| -n);
-                self.scene.eye = streif_camera::start_eye(eye, eyes, r, t).extend(self.scene.eye.w);
+                self.scene.eye = self
+                    .motion
+                    .rider_eye(eye, eyes, r, t)
+                    .extend(self.scene.eye.w);
             }
             self.place_model(model, pos, rot, ghost, helmet);
         } else {
@@ -1354,9 +1369,7 @@ impl View {
         } else {
             (0.191, [r.air < 0.03; 2])
         };
-        let ski_track = ski()
-            && (!crate::course::slalom()
-                || crate::course::active() == crate::course::Track::Schladming);
+        let ski_track = ski();
         // Die Rippen unter den Schi sind Teil der Piste, keine Flughöhe.
         let down = if ski_track && (r.air > 0. || r.out()) {
             [false; 2]

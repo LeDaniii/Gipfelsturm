@@ -401,7 +401,8 @@ struct Mixer {
     ski: bool,
     volume: f32,
     levels: volume::Levels,
-    planai: bool,
+    stadium: bool,
+    crowd_gain: f32,
     cues: [sample::Hit; CUES.len()],
     pass_age: f32,
     flag_side: f32,
@@ -437,7 +438,8 @@ impl Mixer {
             ski: false,
             volume: 1.,
             levels: volume::Levels::new(rate),
-            planai: false,
+            stadium: false,
+            crowd_gain: 1.,
             cues: CUES.map(|(data, _, _)| sample::Hit::new(data, rate)),
             pass_age: 1.,
             flag_side: 0.,
@@ -460,10 +462,18 @@ impl Mixer {
         if let Some(c) = &mut self.crowd {
             c.sync(listener);
         }
-        let planai = crowd::planai_position(listener);
-        self.planai = planai.is_some();
+        let stadium = crowd::stadium_position(listener);
+        self.stadium = stadium.is_some();
+        // Bei einer Pause nur die schon ausklingenden Stimmen dämpfen.
+        if listener != 0 {
+            self.crowd_gain = if matches!(stadium, Some((crate::course::Track::Schladming, _, _))) {
+                stadium::PLANAI_GAIN
+            } else {
+                1.
+            };
+        }
         if let Some(m) = &mut self.music {
-            m.sync(controls.music.load(Relaxed), planai);
+            m.sync(controls.music.load(Relaxed), stadium);
         }
         let events = controls.events.swap(0, Relaxed);
         let impact = controls.impact.swap(0, Relaxed) as f32 / 255.;
@@ -590,7 +600,7 @@ impl Mixer {
         };
         let score = score.map(|x| {
             x * (1. - 0.46 * duck * self.levels.effects_gain())
-                * (1. - helmet * if self.planai { 0.09 } else { 0.29 })
+                * (1. - helmet * if self.stadium { 0.09 } else { 0.29 })
         });
         let edge = if self.ski {
             (0.037 + 0.174 * scrape.powf(1.35)) * (1. + 0.2 * ice)
@@ -648,7 +658,7 @@ impl Mixer {
                 + self.hit * (0.16 * bass + 0.046 * grain);
             // Nur der erste Schlag kommt über die Schutzausrüstung ins Ohr.
             // Die Spitze trifft dicht hinter dem Fahrer auf, weit vor der Tribüne.
-            let world = fans[i] * (1. - 0.22 * duck) + speech[i];
+            let world = self.crowd_gain * (fans[i] * (1. - 0.22 * duck) + speech[i]);
             let ear = if i == 0 {
                 -self.flag_side
             } else {

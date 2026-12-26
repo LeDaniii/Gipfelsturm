@@ -15,13 +15,9 @@ impl Runout {
 
     pub fn new(finish: &Rider) -> Self {
         // Der Schwung verkürzt den Vortrieb auf 89,8 % des Gleitwegs.
-        // Auf der Planai bleiben damit über 12 m bis zur Querbande.
+        // Im Slalom bleiben damit über 12 m bis zur Querbande.
         let v = finish.speed.max(1.);
-        let glide = if crate::course::active() == crate::course::Track::Schladming {
-            44.
-        } else {
-            84.
-        };
+        let glide = if crate::course::slalom() { 44. } else { 84. };
         let duration = (1.45 + 0.058 * v).min(2. * glide / v);
         let side = if finish.x.abs() > 1.5 {
             -finish.x.signum()
@@ -186,10 +182,12 @@ mod tests {
         for (course, sport, limit) in crate::course::ALL
             .into_iter()
             .map(|track| (track, Sport::Schi, 84.))
-            .chain([
-                (Track::Streif, Sport::Rodel, 84.),
-                (Track::Schladming, Sport::Schi, 40.),
-            ])
+            .chain([(Track::Streif, Sport::Rodel, 84.)])
+            .chain(
+                crate::course::SLALOMS
+                    .into_iter()
+                    .map(|t| (t, Sport::Schi, 40.)),
+            )
         {
             course.during(|| {
                 assert_eq!(frame(length() + 44.).grade, 0.);

@@ -207,6 +207,14 @@ fn noise(p:vec2f)->f32{
     let id=floor(p);let a=fract(p);let t=a*a*(3.-2.*a);
     return mix(mix(hash(id),hash(id+vec2f(1.,0.)),t.x),mix(hash(id+vec2f(0.,1.)),hash(id+1.),t.x),t.y);
 }
+// Feine Fels- und Waldmuster verlieren oberhalb der Pixelauflösung
+// weich ihren Kontrast. Jede Frequenz wird unabhängig gefiltert.
+fn terrain_noise(uv:vec2f)->f32{
+    let dx=dpdx(uv);
+    let dy=dpdy(uv);
+    let size=max(dot(dx,dx),dot(dy,dy));
+    return mix(noise(uv),0.5,smoothstep(0.25,2.25,size));
+}
 @fragment fn mist_f(i:Pixel)->@location(0) vec4f{
     if i.kind==3u {return catch_net(i);}
     if i.kind==54u {
@@ -281,28 +289,33 @@ fn sun_patch(p:vec3f)->f32{
     return mix(open,1.,scene.daylight.y);
 }
 fn sky_color(d:vec3f)->vec3f{
-    let u=0.513+0.431*sin(atan2(d.x,-d.z));
-    let v=0.388-asin(clamp(d.y,-0.98,0.98))*1.12;
-    let uv=vec2f(clamp(u,0.002,0.998),clamp(v,0.003,0.67));
-    let bg=textureSampleLevel(panorama,linear_s,uv,0.).rgb;
-    // Das Gletschermassiv bleibt in der Ferne, die Wolken bewegen sich am Himmel.
     let cloud=cloud_color(d);
     let cold=vec3f(0.051,0.215,0.456);
     let atmospheric=vec3f(0.782,0.848,0.939);
     let horizon=exp(-max(0.,d.y)*5.35);
     let mist=vec3f(0.989,0.942,0.878);
-    let blue=bg.b-bg.r;
-    let sky=smoothstep(0.084,0.203,blue)*(1.-smoothstep(0.22,0.465,v));
-    let depth=0.23+0.37*smoothstep(0.22,0.52,v);
-    let mountain=mix(bg*vec3f(1.075,1.058,1.02),vec3f(0.65,0.767,0.869),depth);
     let skyDome=mix(cold,vec3f(0.37,0.604,0.847),exp(-max(0.,d.y)*2.12));
     let diffuse=mix(skyDome,cloud*vec3f(0.87,1.,1.16),0.34);
     let silver=smoothstep(0.54,0.968,cloud.r);
     let soft=mix(diffuse,mix(cloud,vec3f(1.09,1.055,1.026),silver*0.78),smoothstep(0.43,0.78,cloud.r));
     let nonblue=mix(soft,atmospheric,0.78*horizon);
-    var c=mix(mountain,nonblue,max(sky,1.-smoothstep(0.112,0.215,v)));
-    c=mix(c,atmospheric,smoothstep(0.402,0.558,v));
-    if scene.sun.w>0.5 {c=mix(nonblue,atmospheric,1.-smoothstep(-0.035,0.154,d.y));}
+    var c=mix(nonblue,atmospheric,1.-smoothstep(-0.035,0.154,d.y));
+    if scene.sun.w==0. {
+        // Nur den fernen Grat hinter das Kitzbüheler Gelände setzen.
+        // Gleiche Winkelabstände erhalten die Proportionen beim Einlenken.
+        let u=0.509+0.67*atan2(d.x,-d.z);
+        let v=0.395-asin(clamp(d.y,-0.98,0.98))*1.71;
+        let edge=1.-smoothstep(0.31,0.43,abs(u-0.5));
+        let band=smoothstep(0.19,0.266,v)*(1.-smoothstep(0.465,0.58,v));
+        if edge*band>0. {
+            let bg=textureSampleLevel(panorama,linear_s,vec2f(u,v),0.).rgb;
+            let haze=1.-smoothstep(0.315,0.351,v);
+            let sky=smoothstep(0.116,0.184,bg.b-bg.r+0.065*haze);
+            let depth=0.46+0.23*smoothstep(0.27,0.53,v);
+            let mountain=mix(bg*vec3f(0.94,1.,1.02),vec3f(0.481,0.593,0.743),depth);
+            c=mix(c,mountain,edge*band*(1.-sky));
+        }
+    }
     if (scene.sun.w==2. && scene.daylight.z<0.5 || scene.sun.w==3. && scene.daylight.z<0.5) {
         c=mix(c*vec3f(1.09,0.997,0.978),vec3f(1.0,0.789,0.666),0.67*exp(-abs(d.y)*5.));
     }
@@ -417,6 +430,41 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
     return gamma(lin(base)*(sky+bounce+sun*(diffuse+0.026)*vis));
 }
 
+// Beide Durchgänge liegen im Schneenetz. Nach der Beleuchtung bleibt die
+// zuschaltbare Spur unter Flutlicht und bei Tag gleich gut erkennbar.
+fn slalom_line(snow_color:vec3f,i:Pixel)->vec3f{
+    var c=snow_color;
+    let uv=i.uv;
+    let guide=scene.slalom_guide;
+    let ahead=uv.y-guide.x;
+    let lateral=abs(uv.x-select(i.col.r,i.col.b,scene.piste.w>0.5));
+    let finish=1.-smoothstep(-0.4,0.,uv.y-scene.jumps.x);
+    let visibility=smoothstep(-0.55,0.65,ahead)*(1.-smoothstep(10.,25.,ahead))*finish;
+    let amber=vec3f(1.,0.715,0.025)*(0.81+0.19*saturate(c.g));
+    let ink=vec3f(0.045,0.115,0.185);
+    // Bei geschlossenen Toren liegt die Linie längs zwischen beiden Stangen.
+    let vertical=guide.w<0.;
+    let across=abs(uv.x-guide.z);
+    let along=uv.y-guide.y;
+    let gate=select(abs(along),across,vertical);
+    let inside=select(across,abs(along-0.5*guide.w),vertical);
+    let span=select(guide.w,-0.5*guide.w,vertical);
+    if inside<span && guide.y-guide.x<25. {
+        let fade=1.-smoothstep(14.,25.,guide.y-guide.x);
+        let dash=fade*(1.-smoothstep(0.28,0.35,abs(fract(inside/0.49+0.5)-0.5)));
+        c=mix(c,ink,0.51*dash*(1.-smoothstep(0.123,0.193,gate)));
+        c=mix(c,amber,0.92*dash*(1.-smoothstep(0.066,0.115,gate)));
+    }
+    let soft=1.-smoothstep(0.32,0.61,lateral);
+    let edge=1.-smoothstep(0.33,0.39,lateral);
+    let middle=1.-smoothstep(0.255,0.295,lateral);
+    let stripe=abs(fract((uv.y+1.08*lateral)/3.3)-0.5)*3.3;
+    let arrow=(1.-smoothstep(0.092,0.146,stripe))*(1.-smoothstep(0.21,0.272,lateral));
+    c=mix(c,amber,0.28*visibility*soft);
+    let stripe_color=mix(mix(ink,amber,middle),ink,0.94*arrow);
+    c=mix(c,stripe_color,visibility*edge*(0.68+0.18*middle));
+    return c;
+}
 @fragment fn fragment(i:Pixel)->@location(0) vec4f{
     if i.kind==46u {discard;} // Eigener Oberkörper in der Helmkamera
     let p=i.p;
@@ -689,15 +737,15 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         c=town_material(i,sun,dist);
     } else if k==36u || k==14u {
         let q=p.xz+vec2f(0.73,-0.52)*p.y;
-        let grain=noise(q*0.08)*0.46+noise(q*0.019)*0.54;
-        let longgrain=noise(vec2f(q.x*0.051,p.y*0.16));
+        let grain=terrain_noise(q*0.08)*0.43+terrain_noise(q*0.019)*0.57;
+        let longgrain=terrain_noise(vec2f(q.x*0.051,p.y*0.16));
         let high=smoothstep(-680.,-205.,p.y);
         let slope=n.y+0.32*(grain-0.52)+0.13*(longgrain-0.5);
         let cover=smoothstep(0.61,0.78,slope);
         let stone=vec3f(0.21,0.259,0.322)*(0.65+0.81*grain);
         let brightness=max(0.,dot(n,sun));
         let faceShade=vec3f(0.486,0.615,0.76)+brightness*vec3f(0.73,0.61,0.452);
-        let woods=(1.-high)*smoothstep(0.48,0.76,grain+noise(q*0.39)*0.22)*smoothstep(116.,250.,dist);
+        let woods=(1.-high)*smoothstep(0.48,0.76,grain+terrain_noise(q*0.39)*0.22)*smoothstep(116.,250.,dist);
         c=mix(stone,faceShade*(0.952+0.083*grain),cover)*(1.-0.51*woods);
         if scene.sun.w==0. {
             // Flanken am Hahnenkamm. UV enthält Grat und Schlagschatten
@@ -718,10 +766,10 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             let rock=stoneAlbedo*(vec3f(0.48,0.595,0.72)+vec3f(1.28,1.12,0.96)*beam);
             let snowTint=vec3f(0.43,0.551,0.71)+vec3f(0.79,0.675,0.501)*beam;
             let slopeSnow=snowTint*(0.932+0.092*veins+0.087*grain+0.18*ridge);
-            let pattern=noise(p.xz*0.0032)*0.55+noise(p.xz*0.018)*0.24+grain*0.21;
+            let pattern=terrain_noise(p.xz*0.0032)*0.55+terrain_noise(p.xz*0.018)*0.24+grain*0.21;
             let timberline=1.-smoothstep(-128.,190.,p.y+grain*103.+ridge*138.);
             let canopy=smoothstep(0.39,0.655,pattern+0.06*(1.-n.y))*timberline;
-            let needles=noise(p.xz*0.18+vec2f(p.y*0.05,0.));
+            let needles=terrain_noise(p.xz*0.18+vec2f(p.y*0.05,0.));
             let forest=canopy*smoothstep(-890.,-791.,p.y)*smoothstep(79.,189.,dist)*smoothstep(0.38,0.75,slope);
             let tops=smoothstep(0.24,0.85,0.13*longgrain+0.68*needles+0.27*grain);
             let fir=mix(vec3f(0.054,0.113,0.142),vec3f(0.286,0.36,0.413),tops)*(0.71+0.81*beam);
@@ -729,15 +777,15 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             c=town_ground(c,p,i.col.a,dist);
         }
         if (scene.sun.w==2. && scene.daylight.z<0.5 || scene.sun.w==3. && scene.daylight.z<0.5) {
-            let strata=noise(vec2f(q.x*0.009,p.y*0.092+q.x*0.003));
+            let strata=terrain_noise(vec2f(q.x*0.009,p.y*0.092+q.x*0.003));
             let limestone=vec3f(0.265,0.221,0.237)*(0.71+0.52*strata+0.46*grain);
             let light=vec3f(0.47,0.56,0.72)+vec3f(0.996,0.587,0.355)*brightness;
-            let forestTint=vec3f(0.56,0.58,0.6)*(1.-high)*smoothstep(0.35,0.70,grain+noise(q*0.45)*0.29)*smoothstep(136.,275.,dist);
+            let forestTint=vec3f(0.56,0.58,0.6)*(1.-high)*smoothstep(0.35,0.70,grain+terrain_noise(q*0.45)*0.29)*smoothstep(136.,275.,dist);
             c=mix(limestone*(0.89+0.87*brightness),light*(0.92+0.12*grain),smoothstep(0.58,0.815,slope))*(1.-forestTint);
         }
         if scene.sun.w==4. {
             let winter=smoothstep(-345.,45.,p.y+grain*94.);
-            let pine=0.39*noise(p.xz*0.0028)+0.26*noise(p.xz*0.013)+0.2*grain+0.15*noise(q*0.28);
+            let pine=0.39*terrain_noise(p.xz*0.0028)+0.26*terrain_noise(p.xz*0.013)+0.2*grain+0.15*terrain_noise(q*0.28);
             let timber=smoothstep(0.28,0.64,pine+0.073);
             let woodsColor=mix(vec3f(0.115,0.201,0.276),vec3f(0.38,0.482,0.55),longgrain)*(.58+brightness);
             let trees=timber*(1.-winter)*(0.48+0.52*smoothstep(-943.,-832.,p.y))*smoothstep(80.,290.,dist);
@@ -745,7 +793,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         }
         if scene.sun.w==5. {
             let sunlit=select(vec3f(1.),vec3f(1.21,0.997,0.794),scene.daylight.z<0.5);
-            let firs=(1.-smoothstep(-751.,-568.,p.y+55.*grain))*smoothstep(0.47,0.72,grain+noise(q*0.13)*0.28);
+            let firs=(1.-smoothstep(-751.,-568.,p.y+55.*grain))*smoothstep(0.47,0.72,grain+terrain_noise(q*0.13)*0.28);
             let shade=vec3f(0.375,0.535,0.739)+sunlit*brightness*0.85;
             c=mix(stone*(0.48+brightness),shade*(0.91+0.15*grain),smoothstep(0.58,0.79,slope))*(1.-0.51*firs);
             if p.y < -1068. && p.y > -1074. && p.x>2100. && p.z>555. && p.z<1650. && p.x<3620. {
@@ -753,7 +801,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             }
         }
         if scene.sun.w==6. {
-            let fir=smoothstep(0.36,0.66,grain+0.12*noise(q*0.25))*(1.-smoothstep(-545.,-345.,p.y+grain*79.));
+            let fir=smoothstep(0.36,0.66,grain+0.12*terrain_noise(q*0.25))*(1.-smoothstep(-545.,-345.,p.y+grain*79.));
             let sunSlope=vec3f(0.398,0.538,0.74)+brightness*vec3f(0.934,0.776,0.563);
             let lowland=1.-smoothstep(-1580.,-1090.,p.y);
             let hillside=mix(stone*(0.66+brightness),sunSlope*(0.9+0.171*grain),cover);
@@ -771,7 +819,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             if scene.sun.w==10. {pineLine=-311.;ambient=vec3f(0.305,0.457,0.649);}
             if scene.sun.w==11. {pineLine=-205.;}
             let rockFace=rock*(0.62+0.7*brightness)*(0.73+0.38*longgrain+0.29*grain);
-            let firs=(1.-smoothstep(pineLine-205.,pineLine+42.,p.y+grain*79.))*smoothstep(0.33,0.705,grain+0.132*noise(q*0.19));
+            let firs=(1.-smoothstep(pineLine-205.,pineLine+42.,p.y+grain*79.))*smoothstep(0.33,0.705,grain+0.132*terrain_noise(q*0.19));
             let sunFace=(ambient+brightness*direct)*(0.93+0.139*grain);
             let woodland=mix(vec3f(0.057,0.117,0.134),vec3f(0.313,0.411,0.502),grain)*(0.86+brightness*0.78);
             let coverSlope=smoothstep(0.543,0.821,slope+0.084*(longgrain-0.5));
@@ -965,32 +1013,13 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         if k==8u {factor=vec3f(0.91,0.94,1.);}
         if k==47u && c.r>0.87 && c.r>c.g*1.21 {factor=vec3f(0.94,0.895,0.811);}
         c=c*factor+reflection*vec3f(0.115,0.145,0.155);
-        // Nur das nächste Tor markieren. Der Schnee zwischen den Toren
-        // bleibt für die natürlichen Kantenschnitte frei.
-        if k==1u && scene.slalom_guide.y>0. && scene.slalom_guide.w!=0. {
-            let guide=scene.slalom_guide;
-            let amber=vec3f(1.,0.715,0.025)*(0.81+0.19*saturate(c.g));
-            let ink=vec3f(0.045,0.115,0.185);
-            // Bei geschlossenen Toren liegt die Linie längs zwischen beiden Stangen.
-            let vertical=guide.w<0.;
-            let across=abs(uv.x-guide.z);
-            let along=uv.y-guide.y;
-            let gate=select(abs(along),across,vertical);
-            let inside=select(across,abs(along-0.5*guide.w),vertical);
-            let span=select(guide.w,-0.5*guide.w,vertical);
-            if inside<span {
-                let dash=1.-smoothstep(0.28,0.35,abs(fract(inside/0.49+0.5)-0.5));
-                let fade=1.-smoothstep(14.,25.,guide.y-guide.x);
-                c=mix(c,ink,0.39*dash*fade*(1.-smoothstep(0.078,0.14,gate)));
-                c=mix(c,amber,0.82*dash*fade*(1.-smoothstep(0.036,0.084,gate)));
-            }
-        }
         if k==42u {
             let bounce=max(dot(n,normalize(vec3f(0.46,0.78,0.31))),0.);
             let stucco=noise((p.xz+vec2f(0.,p.y))*2.5);
             let warm=vec3f(0.21,0.103,0.042)*lux;
             c=base*(vec3f(0.225,0.255,0.382)*(0.69+bounce*0.77+stucco*0.18)+warm);
         }
+        if k==1u && scene.slalom_guide.y>0. {c=slalom_line(c,i);}
         let fog=select(1.-(1.-0.25*(1.-exp(-dist*0.0045)))*(1.-smoothstep(175.,283.,dist)),0.74*(1.-exp(-dist*0.00016)),k==42u || k==44u || k==45u || (k>=47u && k<=49u));
         var lit=mix(c,select(mist,vec3f(0.046,0.059,0.107),scene.daylight.w>0.5),fog);
         if scene.daylight.w>0.5 && dist<285. {
@@ -1012,6 +1041,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         }
         return vec4f(lit,depth);
     }
+    if k==1u && scene.slalom_guide.y>0. {c=slalom_line(c,i);}
     let atmo=1.-exp(-dist*0.00155);
     let valley=smoothstep(186.,298.,dist);
     let glow=pow(max(0.,dot(-view,sun)),9.);
@@ -1027,12 +1057,13 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             c=mix(c,vec3f(0.862,0.924,0.984),hazeBand);
         }
     } else if k==14u || k==36u || k==44u || (k>=47u && k<=49u) {
-        // Ort und Berge bleiben hinter dem kurzen Korridor der Rennpiste sichtbar.
+        // Im Tal hängt etwas mehr Dunst. Auch nach mehreren Kilometern
+        // sollen die bewaldeten Flanken noch vom Schnee zu trennen sein.
         let band=exp(-abs(p.y+784.)*0.006);
-        let haze=1.-exp(-dist*(0.00036+band*0.00036));
-        let blueAir=mix(vec3f(0.507,0.639,0.79),air,smoothstep(500.,4080.,dist));
-        c=mix(c,blueAir,haze);
-        c=mix(c,vec3f(0.845,0.865,0.893),band*0.27*smoothstep(500.,1810.,dist));
+        let haze=1.-exp(-dist*(0.000087+band*0.000059));
+        let blueAir=mix(vec3f(0.312,0.425,0.565),vec3f(0.446,0.568,0.70),smoothstep(1000.,12200.,dist));
+        c=mix(c,blueAir+glow*vec3f(0.12,0.09,0.055),haze);
+        c=mix(c,vec3f(0.692,0.766,0.858),band*0.16*smoothstep(500.,1810.,dist));
     } else if k==2u || k==12u {
         // Die Kronen gehen in die Waldtextur über.
         c=mix(c,vec3f(0.35,0.451,0.538),0.79*max(atmo,valley));
@@ -1057,8 +1088,8 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
 struct Sky { @builtin(position) clip: vec4f, @location(0) ray: vec3f }
 @vertex fn sky_v(@builtin(vertex_index) ix:u32)->Sky{
     let pt=vec2f(f32((ix<<1u)&2u),f32(ix&2u))*2.-1.;
-    let ray=scene.inv*vec4f(pt,1.,1.);
-    return Sky(vec4f(pt,1.,1.),ray.xyz);
+    let clip=vec4f(pt,0.,1.);
+    return Sky(clip,(scene.inv*clip).xyz);
 }
 @fragment fn sky_f(i:Sky)->@location(0) vec4f{
     return vec4f(sky_color(normalize(i.ray)),1.);

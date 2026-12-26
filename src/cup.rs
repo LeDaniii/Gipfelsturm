@@ -1,4 +1,4 @@
-//! Eine Saison mit zwei Läufen je Abfahrt. Zeiten enthalten die Torstrafen.
+//! Schiabfahrt mit einem Lauf, Slalom und Rodel mit je zwei Läufen. Zeiten enthalten die Torstrafen.
 //! Hundertstel sind die kleinste sichtbare und gewertete Zeiteinheit.
 use crate::{
     course::{Track, ALL},
@@ -19,9 +19,19 @@ pub struct Entry {
     pub look: Look,
     pub times: [u32; RUNS],
 }
+// Das Kalenderbyte älterer Spielstände kennzeichnete nur den Slalom.
+// Schi und Rodel lagen schon damals in getrennten Profilordnern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CupFormat {
+    Sled = 0,
+    Downhill = 0x40,
+    Slalom = 0x80,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cup {
-    pub slalom: bool,
+    pub format: CupFormat,
     pub computer: Option<crate::bots::Field>,
     pub plan: [Weather; ALL.len()],
     pub done: usize,
@@ -54,15 +64,56 @@ impl Cup {
             previous
         });
         Self {
-            slalom: false,
+            format: CupFormat::Sled,
             plan,
             done: 0,
             computer: None,
             field: Vec::new(),
         }
     }
+    pub fn slalom(&self) -> bool {
+        self.format == CupFormat::Slalom
+    }
+    pub fn runs_per_race(&self) -> usize {
+        if self.format == CupFormat::Downhill {
+            1
+        } else {
+            2
+        }
+    }
+    pub fn runs(&self) -> usize {
+        self.tracks().len() * self.runs_per_race()
+    }
+    pub fn completed_races(&self) -> usize {
+        self.done / self.runs_per_race()
+    }
+    pub fn second_run(&self) -> bool {
+        self.runs_per_race() == 2 && self.done % 2 == 1
+    }
+    // Nur beim Laden aus Weltcup-Schi. Alte Paare behalten ihre gewertete
+    // Zeit. Ein schon gefahrener erster Lauf schließt auch sein Rennen ab.
+    pub fn migrate_downhill(&mut self) {
+        if self.format != CupFormat::Sled {
+            return;
+        }
+        let races = self.done.div_ceil(2);
+        for f in &mut self.field {
+            for r in 0..races {
+                f.times[r] = f.best(r).unwrap_or_else(|| {
+                    if f.times[2 * r..2 * r + 2].contains(&DNF) {
+                        DNF
+                    } else {
+                        0
+                    }
+                });
+            }
+            f.times[races..].fill(0);
+        }
+        self.done = races;
+        self.format = CupFormat::Downhill;
+    }
     pub fn tracks(&self) -> &'static [Track] {
-        if self.slalom {
+        if self.slalom() {
             &crate::course::SLALOMS
         } else {
             &ALL
@@ -71,8 +122,13 @@ impl Cup {
 
     pub fn race_time(&self, i: usize, race: usize) -> Option<u32> {
         let f = &self.field[i];
-        if !self.slalom {
-            return f.best(race);
+        match self.format {
+            CupFormat::Downhill => {
+                let t = f.times[race];
+                return (t != 0 && t != DNF).then_some(t);
+            }
+            CupFormat::Sled => return f.best(race),
+            CupFormat::Slalom => {}
         }
         let first = f.times[2 * race];
         if first == 0 || first == DNF {
@@ -87,23 +143,23 @@ impl Cup {
 
     pub fn start_order(&self, names: impl Iterator<Item = usize>) -> Vec<usize> {
         let mut order: Vec<_> = names.collect();
-        if self.slalom && self.done % 2 == 1 {
-            order.retain(|&i| self.race_time(i, self.done / 2).is_some());
+        if self.slalom() && self.done % 2 == 1 {
+            order.retain(|&i| self.race_time(i, self.completed_races()).is_some());
             order.sort_by_key(|&i| Reverse(self.field[i].times[self.done - 1]));
         }
         order
     }
 
     pub fn finished(&self) -> bool {
-        self.done == self.tracks().len() * 2
+        self.done == self.runs()
     }
     pub fn current(&self, results: bool) -> usize {
         self.done
             .saturating_sub(results as usize)
-            .min(self.tracks().len() * 2 - 1)
+            .min(self.runs() - 1)
     }
     pub fn event(&self, results: bool) -> (Track, Weather) {
-        let n = self.current(results) / 2;
+        let n = self.current(results) / self.runs_per_race();
         (self.tracks()[n], self.plan[n])
     }
     pub fn index(&self, name: &str) -> Option<usize> {
@@ -149,18 +205,20 @@ impl Cup {
         )
     }
     pub fn points(&self, i: usize, race: usize) -> u16 {
-        if race >= self.done / 2 {
+        if race >= self.completed_races() {
             return 0;
         }
         self.place(i, race).map_or(0, |p| POINTS[p - 1])
     }
     pub fn total(&self, i: usize) -> u16 {
-        (0..self.done / 2).map(|race| self.points(i, race)).sum()
+        (0..self.completed_races())
+            .map(|race| self.points(i, race))
+            .sum()
     }
     // Bei Punktegleichstand entscheiden Siege, dann die weiteren Platzierungen.
     fn key(&self, i: usize) -> (u16, [u8; 8]) {
         let mut places = [0; 8];
-        for r in 0..self.done / 2 {
+        for r in 0..self.completed_races() {
             if let Some(p) = self.place(i, r) {
                 places[p - 1] += 1;
             }
@@ -181,7 +239,7 @@ impl Cup {
         let mut out = vec![
             self.done as u8 | 0xc0,
             0x80 | self.field.len() as u8,
-            ALL.len() as u8 | if self.slalom { 0x80 } else { 0 },
+            ALL.len() as u8 | self.format as u8,
         ];
         out.extend(
             self.computer
@@ -214,9 +272,17 @@ impl Cup {
         } else {
             legacy_races
         };
-        let slalom = calendar & 0x80 != 0;
-        let races = calendar & 0x7f;
-        if slalom && (races != ALL.len() || done > crate::course::SLALOMS.len() * 2) {
+        let format = match calendar & 0xc0 {
+            0 => CupFormat::Sled,
+            0x40 => CupFormat::Downhill,
+            0x80 => CupFormat::Slalom,
+            _ => return None,
+        };
+        let races = calendar & 0x3f;
+        if format == CupFormat::Slalom
+            && (races != ALL.len() || done > crate::course::SLALOMS.len() * 2)
+            || format == CupFormat::Downhill && done > races
+        {
             return None;
         }
         if !(5..=ALL.len()).contains(&races) || done > races * 2 || !(1..=8).contains(&count) {
@@ -253,7 +319,7 @@ impl Cup {
                 .find(|w| !plan[first..i].contains(w) && plan[i - 1] != **w)?;
         }
         let mut cup = Self {
-            slalom,
+            format,
             computer,
             done,
             plan,
@@ -335,6 +401,50 @@ mod tests {
             cup.register(name, Look::default()).unwrap();
         }
         cup
+    }
+    #[test]
+    fn downhill_scores_each_finish_once_and_advances_even_on_dnf() {
+        let mut cup = season();
+        cup.format = CupFormat::Downhill;
+        assert_eq!(cup.runs(), ALL.len());
+        for (r, track) in ALL.into_iter().enumerate() {
+            assert_eq!(cup.event(false).0, track);
+            assert!(!cup.second_run());
+            assert!(!cup.finished());
+            cup.finish([12100, 12100, DNF, 12500, 0, 0, 0, 0]);
+            assert_eq!(cup.points(0, r), 100);
+            assert_eq!(cup.points(1, r), 100);
+            assert_eq!(cup.points(2, r), 0);
+            assert_eq!(cup.points(3, r), 60);
+            assert_eq!(cup.event(true).0, track);
+            assert_eq!(cup.completed_races(), r + 1);
+            assert_eq!(Cup::decode(&cup.encode()).as_ref(), Some(&cup));
+        }
+        assert!(cup.finished());
+        assert_eq!(cup.total(0), 1200);
+        assert_eq!(cup.event(false).0, *ALL.last().unwrap());
+        let mut bytes = cup.encode();
+        bytes[2] |= 0x80;
+        assert!(Cup::decode(&bytes).is_none());
+    }
+    #[test]
+    fn old_downhill_results_and_unpaired_start_survive_conversion() {
+        let mut old = season();
+        old.finish([12200, 11900, DNF, 0, 0, 0, 0, 0]);
+        old.finish([12100, DNF, DNF, 0, 0, 0, 0, 0]);
+        old.finish([DNF, 13200, 14100, 0, 0, 0, 0, 0]);
+        let mut cup = Cup::decode(&old.encode()).unwrap();
+        cup.migrate_downhill();
+        assert_eq!(cup.done, 2);
+        assert_eq!(cup.event(false).0, ALL[2]);
+        assert_eq!(&cup.field[0].times[..3], &[12100, DNF, 0]);
+        assert_eq!(&cup.field[1].times[..3], &[11900, 13200, 0]);
+        assert_eq!(&cup.field[2].times[..3], &[DNF, 14100, 0]);
+        assert_eq!(&cup.field[3].times[..3], &[0; 3]);
+        assert_eq!(cup.total(1), 200);
+        let mut restored = Cup::decode(&cup.encode()).unwrap();
+        restored.migrate_downhill();
+        assert_eq!(restored, cup);
     }
     #[test]
     fn points_only_after_both_runs_and_equal_times_share_place() {

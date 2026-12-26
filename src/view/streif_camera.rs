@@ -2,12 +2,17 @@
 //! unter den Schiern wegbricht. Die Filter laufen mit der Rennzeit.
 use crate::race::{blend, frame, Rider, STEP};
 use crate::sport::ski;
-use glam::{vec3, Quat, Vec3};
+use glam::{vec2, vec3, Quat, Vec2, Vec3};
+
+// Übergang vom Doppelstockschub zur normalen Rennhaltung.
+fn racing_weight(t: f32) -> f32 {
+    blend(1.82, crate::slalom::LAUNCH_END, t)
+}
 
 // Beim ersten Doppelstockschub ist der Kopf zeitweise mehr als einen
 // Meter vor den Bindungen. Nur den Vorlauf übernehmen. Weder der Blick
 // noch die Kamerahöhe sollen beim Abfedern den Schultern nachspringen.
-pub(super) fn start_eye(eye: Vec3, eyes: Vec3, r: &Rider, t: f32) -> Vec3 {
+fn start_eye(eye: Vec3, eyes: Vec3, r: &Rider, t: f32) -> Vec3 {
     let forward = frame(r.s).forward();
     let lead = (eyes - eye).dot(forward);
     // Beim Aufrichten laufen die Schi unter den Kopf. Den Vorlauf über
@@ -18,8 +23,16 @@ pub(super) fn start_eye(eye: Vec3, eyes: Vec3, r: &Rider, t: f32) -> Vec3 {
         * (1. - blend(peak, crate::race::SKI_TOUCHDOWN + 0.28, t))
         * (1. - r.brake)
         * (1. - 0.64 * r.lean.abs());
-    let weight = 1. - blend(1.82, crate::slalom::LAUNCH_END, t);
+    let weight = 1. - racing_weight(t);
     eye + forward * lead.max(carry) * weight
+}
+
+const NEAR: f32 = 8.;
+
+// Nur der Blick wandert weiter talwärts. Die Kopfposition und die Außenkamera
+// folgen weiterhin dem lokalen Hang. Keine Orientierung an Toren oder Ideallinie.
+fn look_distance(speed: f32) -> f32 {
+    (speed * 0.9).clamp(NEAR, 36.)
 }
 
 #[derive(Default)]
@@ -28,6 +41,7 @@ pub(super) struct Motion {
     last: Option<(f32, f32, f32, bool)>,
     pub pitch: f32,
     yaw: f32,
+    gaze_offset: Vec2,
     pub roll: f32,
     pub compression: f32,
     spring_speed: f32,
@@ -50,10 +64,27 @@ impl Motion {
         } else {
             f.grade.atan()
         };
-        let next = frame(r.s + 8.);
-        let average = ((next.p.y - frame(r.s - 4.).p.y) / 12.)
-            .clamp(-0.94, 0.94)
-            .asin();
+        let next = frame(r.s + NEAR);
+        let back_y = frame(r.s - 4.).p.y;
+        let slope = |y: f32, ahead: f32| ((y - back_y) / (ahead + 4.)).clamp(-0.94, 0.94).asin();
+        let average = slope(next.p.y, NEAR);
+        let ahead = look_distance(r.speed);
+        let weight = racing_weight(r.time) * blend(0., 36., crate::course::length() - r.s);
+        let gaze_offset = if ski() && ahead > NEAR && weight > 0. {
+            let far = frame(r.s + ahead);
+            // Die Verbindungsgerade über den ganzen Bogen glättet kurze
+            // Richtungswechsel. In engen Kurven bleibt die Einfahrt im Bild.
+            let bearing = |d: Vec3| d.x.atan2(-d.z);
+            let bend = bearing(far.p - f.p) - bearing(next.p - f.p);
+            let pan = (0.7 * bend.sin()).clamp(-0.18, 0.18);
+            // Ein fester Meter Augenhöhe verhindert, dass die Beinarbeit
+            // oder die Hocke den Blickwinkel beim Umkanten verändert.
+            let lift = (1. / NEAR).atan() - (1. / ahead).atan();
+            let rise = lift + 0.23 * (slope(far.p.y, ahead) - average);
+            vec2(pan, rise) * weight
+        } else {
+            Vec2::ZERO
+        };
         let pitch = self.travel * 0.77 + average * 0.23;
         let bend = (next.angle - f.angle).sin();
         // In kurzen Torfolgen bleibt der Blick talwärts, während die
@@ -85,9 +116,12 @@ impl Motion {
                 if dt == 0. {
                     return;
                 }
-                self.pitch += (pitch - self.pitch) * (1. - (-6.0 * dt).exp());
+                let pitch_mix = 1. - (-6.0 * dt).exp();
+                let yaw_mix = 1. - (-12. * dt).exp();
+                self.pitch += (pitch - self.pitch) * pitch_mix;
                 let delta = yaw - self.yaw;
-                self.yaw += delta.sin().atan2(delta.cos()) * (1. - (-12. * dt).exp());
+                self.yaw += delta.sin().atan2(delta.cos()) * yaw_mix;
+                self.gaze_offset += (gaze_offset - self.gaze_offset) * vec2(yaw_mix, pitch_mix);
                 self.roll += (roll - self.roll) * (1. - (-7. * dt).exp());
                 if ski() {
                     return;
@@ -110,24 +144,58 @@ impl Motion {
         // Neustart, Streckenwechsel oder Zeitsprung in einer Vorschau.
         self.pitch = pitch;
         self.yaw = yaw;
+        self.gaze_offset = gaze_offset;
         self.roll = roll;
         self.compression = sink;
         self.spring_speed = 0.;
+    }
+
+    // Beim schnellen Umkanten bleibt der gefilterte Blick kurz auf der
+    // alten Seite. Nur quer zur Blickrichtung mit dem Kopf mitgehen, bevor
+    // die Kamera in den Ärmel gerät. Kleine Bewegungen der Pose auslassen.
+    pub(super) fn rider_eye(&self, eye: Vec3, eyes: Vec3, r: &Rider, t: f32) -> Vec3 {
+        let eye = if t < crate::slalom::LAUNCH_END {
+            start_eye(eye, eyes, r, t)
+        } else {
+            eye
+        };
+        let (sin, cos) = (self.yaw + self.gaze_offset.x).sin_cos();
+        let right = vec3(cos, 0., sin);
+        let offset = (eyes - eye).dot(right);
+        let mut shift = offset - offset.clamp(-0.04, 0.04);
+        if crate::course::slalom() {
+            // Zwischen engen Toren den kürzeren Weg des Blicks beibehalten.
+            shift *= 0.25 * r.tuck;
+        }
+        let finish = crate::course::length();
+        let weight = racing_weight(t) * (1. - blend(finish, finish + 6., r.s));
+        eye + right * (shift * weight)
     }
 
     pub fn helmet(&self, r: &Rider, base: Vec3) -> (Vec3, Vec3, Vec3, f32) {
         let moving = blend(0., 8., r.s);
         let jump = blend(0., 0.62, r.air);
         let slalom = ski() && crate::course::slalom();
+        // Nur der geglätteten Hocke folgen. Der animierte Augenpunkt
+        // enthält auch Schläge und die Beinarbeit beim Landen. Beim
+        // Doppelstockschub übernimmt start_eye noch die Vorlage.
+        let fold = r.tuck * racing_weight(r.time);
         let (height, forward, sideways, tilt, fov) = if slalom {
             // Über die Hände hinwegsehen, auch beim Wegdrücken der Stange.
-            (1.43 - 0.28 * r.tuck, 0.21 + 0.06 * r.tuck, 0.82, 0.20, 76.)
+            (
+                1.43 - (0.28 + 0.09 * fold) * r.tuck,
+                0.21 + 0.06 * r.tuck + 0.13 * fold,
+                0.82,
+                0.20,
+                76.,
+            )
         } else if ski() {
-            // In Schräglage blickt der Fahrer über den vorgestreckten Außenarm.
+            // In der Kurve steckt ein Teil der Vorlage bereits im Vorgriff
+            // über den Außenarm. Abstand zu Handschuhen und Griffen lassen.
             let turn = r.lean.abs() * (1. - 0.65 * jump);
             (
-                1.34 - 0.33 * r.tuck - 0.045 * turn + 0.024 * jump,
-                0.145 + 0.057 * r.tuck + 0.154 * turn,
+                1.34 - (0.33 + 0.15 * fold) * r.tuck - 0.045 * turn + 0.024 * jump,
+                0.145 + 0.057 * r.tuck + 0.154 * turn + (0.14 - 0.115 * turn) * fold,
                 1.44,
                 0.218,
                 79.,
@@ -149,7 +217,10 @@ impl Motion {
         let aim = (self.pitch - tilt + self.compression * 0.09) * moving
             + (self.pitch * 0.76 - 0.255) * (1. - moving);
         let roll = if slalom { self.roll * 0.32 } else { self.roll };
-        let look = yaw * Quat::from_rotation_x(aim) * Quat::from_rotation_z(-roll);
+        let look = yaw
+            * Quat::from_rotation_y(-self.gaze_offset.x)
+            * Quat::from_rotation_x(aim + self.gaze_offset.y)
+            * Quat::from_rotation_z(-roll);
         (eye, eye + look * Vec3::NEG_Z, look * Vec3::Y, fov)
     }
 }
@@ -162,6 +233,69 @@ mod tests {
         sport::Sport,
         view::{Camera, View},
     };
+
+    #[test]
+    fn camera_separates_distant_slopes_from_each_other_and_the_sky() {
+        Sport::Schi.during(|| {
+            for course in [Track::Lauberhorn, Track::Nationale, Track::Beaver] {
+                course.during(|| {
+                    let mut view = View::new();
+                    for camera in [Camera::Helmet(0), Camera::Race { near: false }] {
+                        view.camera(&Rider::new(0.), 0., 16. / 9., camera);
+                        let scene = &view.scene;
+                        let ray = (scene.inv * glam::vec4(0., 0., 0., 1.))
+                            .truncate()
+                            .normalize();
+                        let depth = |d| scene.vp.project_point3(ray * d).z;
+                        for d in [2_000., 8_000., 36_000.] {
+                            // Ein Meter Abstand muss auch im entfernten Bergraster
+                            // zwei verschiedene, vor dem Himmel liegende Tiefen liefern.
+                            assert!(
+                                depth(d) > depth(d + 1.) && depth(d + 1.) > 0.,
+                                "{course:?} {d}"
+                            );
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn only_the_helmet_gaze_reaches_farther_at_speed() {
+        assert_eq!(look_distance(0.), 8.);
+        assert!((look_distance(120. / 3.6) - 30.).abs() < 0.001);
+        assert_eq!(look_distance(50.), 36.);
+        Track::Streif.during(|| {
+            let mut r = Rider {
+                speed: 120. / 3.6,
+                s: 365.,
+                time: 12.,
+                ..Rider::new(0.)
+            };
+            let mut motion = Motion::default();
+            Sport::Schi.during(|| {
+                motion.update(&r);
+                let (eye, far, _, fov) = motion.helmet(&r, Vec3::ZERO);
+                let shift = motion.gaze_offset;
+                assert!(shift.x.abs() > 0.01 && shift.x.abs() <= 0.18);
+                motion.gaze_offset = Vec2::ZERO;
+                let (fixed, near, _, old_fov) = motion.helmet(&r, Vec3::ZERO);
+                assert_eq!((eye, fov), (fixed, old_fov));
+                assert!(far.distance(near) > 0.01);
+                r.s = 0.;
+                r.time = 0.;
+                motion.update(&r);
+                assert_eq!(motion.gaze_offset, Vec2::ZERO);
+            });
+            Sport::Rodel.during(|| {
+                r.s = 365.;
+                r.time = 12.;
+                motion.update(&r);
+                assert_eq!(motion.gaze_offset, Vec2::ZERO);
+            });
+        });
+    }
 
     #[test]
     fn helmet_follows_the_local_skiers_launch_without_a_head_dip() {
@@ -229,10 +363,103 @@ mod tests {
                             let clip =
                                 helmet.scene.vp * (v.p - helmet.scene.eye.truncate()).extend(1.);
                             assert!(clip.is_finite());
+                            if v.kind == 31. && clip.w > clip.x.abs().max(clip.y.abs()) {
+                                assert!(
+                                    (0. ..=clip.w).contains(&clip.z),
+                                    "{course:?} {lean}: Handschuh angeschnitten"
+                                );
+                            }
                             assert_eq!(v.p, w.p, "{course:?} {lean}");
                             assert_eq!(v.n, w.n, "{course:?} {lean}");
                         }
                     }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn fast_edge_changes_keep_sleeves_clear_of_the_helmet() {
+        Sport::Schi.during(|| {
+            for (course, start, interval, racer) in
+                [(Track::Streif, 560., 22, 0), (Track::Levi, 180., 7, 2)]
+            {
+                course.during(|| {
+                    let mut view = View::new();
+                    view.looks[0].racer = racer;
+                    let mut r = Rider::new(0.);
+                    while r.s < start && !r.done() {
+                        r.step(crate::race::autopilot(&r));
+                    }
+                    // Blickfilter durchlaufen lassen. Gerade während des
+                    // Gegenlenkens dreht der Körper schneller als die Kamera.
+                    for i in 0..66 {
+                        let input = crate::race::Input {
+                            steer: if i / interval % 2 == 1 { 1. } else { -1. },
+                            tuck: true,
+                            ..Default::default()
+                        };
+                        r.step(input);
+                        r.step(input);
+                        assert!(!r.out());
+                        view.camera(&r, r.time, 16. / 9., Camera::Helmet(0));
+                        let before = view.scene.eye;
+                        let vp = view.scene.vp;
+                        let first = view.mesh.v.len();
+                        view.model(&r, 0, r.time, true, true, false);
+                        let eye = view.scene.eye;
+                        assert_eq!(eye.y, before.y);
+                        assert_eq!(view.scene.vp, vp);
+                        assert!((vp * (eye - before)).w.abs() < 0.001);
+                        for v in &view.mesh.v[first..] {
+                            if v.kind == 46. {
+                                continue;
+                            }
+                            let clip = vp * (v.p - eye.truncate()).extend(1.);
+                            if clip.w > clip.x.abs().max(clip.y.abs()) {
+                                assert!(
+                                    (0. ..=clip.w).contains(&clip.z),
+                                    "{course:?} Bild {i}, Material {}, Tiefe {}",
+                                    v.kind,
+                                    clip.w
+                                );
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn helmet_follows_the_tuck_down_and_forward_without_tipping() {
+        Sport::Schi.during(|| {
+            for course in crate::course::ALL.into_iter().chain(crate::course::SLALOMS) {
+                course.during(|| {
+                    let mut r = Rider {
+                        time: 16.,
+                        s: 216.,
+                        ..Rider::default()
+                    };
+                    // Im lokalen Bezugssystem des Hangs messen.
+                    let motion = Motion {
+                        yaw: frame(r.s).angle,
+                        ..Motion::default()
+                    };
+                    let (upright, look, up, fov) = motion.helmet(&r, Vec3::ZERO);
+                    let mut prev = upright;
+                    for tuck in [0.25, 0.5, 0.75, 1.] {
+                        r.tuck = tuck;
+                        let (eye, target, vertical, angle) = motion.helmet(&r, Vec3::ZERO);
+                        assert!(eye.y < prev.y && eye.z < prev.z, "{course:?} {tuck}");
+                        assert!((target - eye).distance(look - upright) < 1e-5);
+                        assert_eq!((vertical, angle), (up, fov));
+                        prev = eye;
+                    }
+                    let travel = upright - prev;
+                    let drop = if course.is_slalom() { 0.37 } else { 0.48 };
+                    assert!((travel.y - drop).abs() < 0.025, "{course:?} {travel:?}");
+                    assert!((0.17..0.22).contains(&travel.z), "{course:?} {travel:?}");
                 });
             }
         });
@@ -256,6 +483,7 @@ mod tests {
                             speed: 30.,
                             lean: -0.75,
                             time: 90. + dt,
+                            tuck: blend(0.35, 0.95, dt),
                             ..Default::default()
                         };
                         let hit = Rider {

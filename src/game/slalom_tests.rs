@@ -58,11 +58,11 @@ fn slalom_cup_plays_fourteen_runs_from_the_keyboard() {
                         }
                     }
                     assert_eq!(game.phase, Phase::Results);
-                    assert_eq!(saw_runout, t == Track::Schladming);
+                    assert!(saw_runout, "{t:?} Lauf {} ohne Auslauf", run + 1);
                     assert!(game.view.runout.is_none());
                     let cup = game.session.as_ref().unwrap().cup.as_ref().unwrap();
                     assert_eq!(cup.done, i * 2 + run + 1);
-                    assert!(cup.slalom);
+                    assert!(cup.slalom());
                     assert!(game.r.finished(), "{t:?} {run} {:?}", game.r);
                     if run == 1 {
                         let f = &cup.field[0];
@@ -469,4 +469,39 @@ fn schladming_shift_releases_immediately_and_w_resumes() {
             assert!(fast.tuck > 0.9);
         })
     });
+}
+
+#[test]
+fn golden_line_tracks_both_sets_in_every_slalom() {
+    Sport::Schi.during(|| {
+        let mut canvas = Canvas::new(1024, 576);
+        for track in course::SLALOMS {
+            track.during(|| {
+                let mut game = Game::new(false);
+                game.new_run();
+                game.phase = Phase::Racing;
+                for second in [false, true] {
+                    course::set_second_run(second);
+                    let gates = gates();
+                    let index = gates.iter().position(crate::slalom::closed).unwrap();
+                    let gate = &gates[index];
+                    game.r.s = gate.s - 6.;
+                    game.r.next_gate = index;
+                    for camera in [RaceView::Chase, RaceView::Near, RaceView::Helmet] {
+                        game.race_view = camera;
+                        game.draw(&mut canvas);
+                        let scene = game.view.scene;
+                        assert_eq!(scene.piste.w, second as u8 as f32);
+                        assert_eq!(scene.slalom_guide.y, gate.s);
+                        assert!(scene.slalom_guide.w < 0.);
+                        game.key(Key::KeyH, None);
+                        game.draw(&mut canvas);
+                        assert_eq!(game.view.scene.slalom_guide, glam::Vec4::ZERO);
+                        game.key(Key::KeyH, None);
+                    }
+                }
+                course::set_second_run(false);
+            });
+        }
+    })
 }
