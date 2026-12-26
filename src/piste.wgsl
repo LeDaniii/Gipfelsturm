@@ -39,39 +39,59 @@ fn edge_mist(i:Pixel,q:vec2f)->vec4f{
     return vec4f(i.col.rgb*tint*mix(1.,0.71,scene.daylight.y),saturate(opacity*i.col.a));
 }
 
-// Doppelspur eines Schipaars. Der glatte Einschnitt ist von einem
-// seitlich aufgeworfenen, hellen Schneewall eingefasst.
-fn edge_marks(p:vec2f,grain:vec2f)->vec3f {
+// Neun versetzte Schwünge um die Fahrlinie. Unterschiedliche Radien,
+// Kantenwechsel und Schistellungen lassen sich am Scheitel überlagern.
+// Die geschlossene Doppelrille der Fahrphysik wird nicht eingezeichnet.
+fn edge_marks(p:vec2f, bend:f32, footprint:vec2f, grain:vec2f)->vec3f {
+    let sl=scene.piste.w>=0.;
+    let load=abs(bend);
     var cut=vec3f(0.);
-    for(var k=0;k<5;k++) {
+    if load<0.003 || abs(p.x)>select(3.6,1.65,sl) {return cut;}
+    let inside=sign(bend);
+    let at=p.y*select(1.,3.8,sl);
+    let scale=select(1.71,0.51,sl);
+    let bias=select(0.54,-0.23,sl);
+    // Die Pixelbreite wurde vor der Verzweigung bestimmt. Quer zur Rille
+    // zählt neben der Torsetzung die kleine Richtungsabweichung des Schis.
+    let aa=max(0.002,0.65*footprint.x+select(0.022,0.030,sl)*footprint.y);
+    for(var k=0;k<9;k++) {
         let j=f32(k);
-        let seed=j*14.64;
-        let bend=p.y*(0.063+0.0083*j)+seed;
-        let wave=sin(bend)*1.17+0.79*sin(bend*0.57+seed);
-        let path=p.x+wave+1.09*(j-2.);
-        let y=abs(path)-(0.21+0.06*cos(0.041*p.y+seed));
-        let aa=max(0.003,fwidth(y));
-        let width=(0.036+0.023*abs(cos(bend)))*(0.97+0.12*grain.x);
-        let groove=1.-smoothstep(width*0.16,width+aa,abs(y));
-        let crest=1.-smoothstep(0.002,0.061+aa,abs(y-0.049));
-        let strength=width/(width+aa)*(0.64+0.35*cos(0.33*bend+seed));
-        cut+=vec3f(groove,crest,sign(path)*clamp(y/width,-1.,1.)*groove)*strength;
+        let seed=j*(2.39996+0.219*j)+scene.sun.w*1.73;
+        let phase=at*(0.048+0.0037*j)+seed;
+        let arc=sin(phase);
+        let rhythm=cos(1.61*phase+seed);
+        // Die schnellen Linien kreuzen sich nahe der Innenstange.
+        // Manche Fahrer lösen vorher, andere tragen den Bogen länger.
+        let lane=(j-4.)*0.194+0.412*arc+0.127*rhythm;
+        let path=p.x-inside*(bias+scale*lane);
+        let stance=0.218+0.041*rhythm+0.024*arc;
+        let d=path-select(-stance,stance,path>0.)+0.008*grain.y;
+        let engage=0.19+0.17*rhythm;
+        let flex=sin(phase*2.73-1.42*seed);
+        let bite=smoothstep(-0.88,0.31,flex+grain.y*0.14);
+        let pressure=smoothstep(engage,0.59+engage,load)*(0.16+0.84*bite);
+        // Der Außenschi trägt mehr. Die belastete Kante schiebt einen
+        // schmalen, hellen Grat zur Kurvenaußenseite.
+        let outside=-inside*sign(path);
+        let width=(0.036+0.006*arc+0.004*outside)*(1.+0.18*grain.x);
+        let groove=1.-smoothstep(0.003,width+aa,abs(d));
+        let crest=1.-smoothstep(0.,0.033+aa,abs(d+inside*width*1.19));
+        let strength=pressure*(0.69+0.22*outside)*(0.76+0.17*rhythm+0.07*grain.x)*width/(width+aa);
+        let wall=clamp(d/(width+aa),-1.,1.)*groove;
+        cut+=vec3f(groove,crest,-wall)*strength;
     }
     return clamp(cut,vec3f(0.,0.,-1.),vec3f(1.));
 }
 
-// Maßgleich zu race/surface.rs. Berechnet im unverzerrten Koordinatensystem
-// der Strecke, auf der im Schneenetz gespeicherten Linie des gewählten Laufs.
-// Die Steigungen der Wellen und Rillen sind analytisch. Eine zusätzliche
-// Textur oder ein dichteres Schneenetz ist dafür nicht nötig.
+// Die Querwellen liegen maßgleich zu race/surface.rs. Politur und
+// Schiebewülste werden nur unter Kantendruck sichtbar.
 struct SnowWear {
     polish: f32,
     bank: f32,
-    groove: f32,
     wave: f32,
     gradient: vec2f,
 }
-fn race_wear(uv:vec2f, axis:f32, dist:f32, pixel:f32)->SnowWear {
+fn race_wear(uv:vec2f, axis:f32, dist:f32, load:f32)->SnowWear {
     var wear:SnowWear;
     if scene.daylight.w<0. || dist>=95. || abs(axis)>5.5 {
         return wear;
@@ -88,25 +108,16 @@ fn race_wear(uv:vec2f, axis:f32, dist:f32, pixel:f32)->SnowWear {
     let turn=sin(phase);
     let pressure=sin(phase*1.82+seed);
     let weight=sin(phase*0.47-seed);
-    let channel=axis-scale*(0.28*turn+0.14*pressure);
-    let wall=abs(channel)-0.244-0.04*weight;
-    let radius=select(0.173,0.127,sl);
-    let u=wall/radius;
-    let cut=worn*(0.71+0.18*weight+0.11*pressure*sign(channel))
-            *(1.-smoothstep(0.4*radius,1.6*radius,pixel));
-    let trench=max(0.,1.-u*u);
-    wear.groove=cut*trench*trench;
     let side=axis/scale-0.21*turn;
     let lane=abs(side);
     let rim=1.66+0.25*pressure+0.19*weight;
     let v=(lane-rim)/0.66;
     let rise=max(0.,1.-v*v);
-    let loose=worn*(0.69+0.31*turn*sign(axis));
+    let loose=0.62*worn*load*(0.69+0.31*turn*sign(axis));
     wear.bank=loose*rise*rise;
-    wear.polish=worn*(0.64+0.24*pressure+0.12*weight)
+    wear.polish=0.68*worn*load*(0.64+0.24*pressure+0.12*weight)
             *(1.-smoothstep(0.25,rim-0.12,lane));
-    let slope=cut*2.598*sign(channel)*u*trench;
-    wear.gradient.x=0.25*slope-0.22*loose*sign(side)*v*rise;
+    wear.gradient.x=-0.22*loose*sign(side)*v*rise;
 
     let interval=select(96.,46.,sl);
     let cell=floor(s/interval);

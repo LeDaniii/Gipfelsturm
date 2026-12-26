@@ -2,7 +2,7 @@
 use crate::{
     geometry::*,
     race::*,
-    saslong::{flag, panel, place, stand},
+    saslong::{panel, place, stand},
 };
 use glam::{vec3, Vec3};
 
@@ -84,43 +84,6 @@ pub fn valley(m: &mut Mesh) {
     }
 }
 
-// Das markante Schweizerkreuz besteht aus denselben bewegten Stoffbahnen wie die Fahne.
-pub(super) fn swiss_flag(m: &mut Mesh, p: Vec3, side: f32, h: f32) {
-    let top = p + Vec3::Y * h;
-    m.block(
-        p + Vec3::Y * (h * 0.5 - 1.6),
-        vec3(0.073, h + 3.2, 0.073),
-        METAL,
-    );
-    m.block(top, Vec3::splat(0.11), WHITE);
-    let at = |x: f32, y: f32| top + vec3(side * 1.82 * x, -0.06 - 1.82 * y, 0.28 * x);
-    for j in 0..18 {
-        let a = j as f32 / 18.;
-        let b = (j + 1) as f32 / 18.;
-        for (row, [u, v]) in [
-            [0., 0.17],
-            [0.17, 0.39],
-            [0.39, 0.61],
-            [0.61, 0.83],
-            [0.83, 1.],
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let cross =
-                row == 2 && (3..15).contains(&j) || (1..=3).contains(&row) && (7..11).contains(&j);
-            m.quad(
-                [at(a, u), at(b, u), at(b, v), at(a, v)],
-                Vec3::Z,
-                rgb(if cross { WHITE } else { RED }),
-                0.,
-                37.,
-                uvs(a, u, b, v),
-            );
-        }
-    }
-}
-
 fn portal(m: &mut Mesh, s: f32, row: u8) {
     let w = half_width(s) + 1.62;
     for side in [-1., 1.] {
@@ -135,7 +98,7 @@ fn portal(m: &mut Mesh, s: f32, row: u8) {
                 WHITE,
             );
         }
-        flag(m, p + Vec3::Y * 7.92, side, 3.8);
+        flags::mast(m, p + Vec3::Y * 7.92, 3.8);
     }
     m.block(vec3(0., 7.14, 0.), vec3(2. * w + 1.86, 2.13, 1.56), BLUE);
     panel(m, vec3(0., 7.15, 0.8), Vec3::X * 8.6, 2.1, row, RED);
@@ -188,17 +151,6 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
                 }
             }
         });
-    }
-    for i in 0..49 {
-        let s = 19. + i as f32 * 63.;
-        if here(s) {
-            place(m, s, |m| {
-                for side in [-1., 1.] {
-                    let x = side * (half_width(s) + 1.);
-                    flag(m, vec3(x, x * frame(s).bank, 0.), side, 4.35);
-                }
-            });
-        }
     }
     for (i, s) in [
         412., 1250., 1290., 1345., 1431., 1444., 1457., 2010., 2023., 2571., 2932., 2945., 2958.,

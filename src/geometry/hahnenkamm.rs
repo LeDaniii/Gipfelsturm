@@ -50,7 +50,7 @@ fn padded(s: f32, side: f32) -> bool {
     }
 }
 
-fn net_height(s: f32) -> f32 {
+pub(super) fn net_height(s: f32) -> f32 {
     let jump = zone(s, 147., 209., 32.)
         .max(zone(s, 1595., 1640., 29.))
         .max(zone(s, 2495., 2580., 36.))
@@ -138,32 +138,6 @@ pub(super) fn fence(m: &mut Mesh, s: f32, side: f32) {
             }
         }
         a = b;
-    }
-}
-
-// Die Fahne weht vom Hang weg. Der Mast steht hinter der Zuschauerreihe.
-pub(super) fn flag(m: &mut Mesh, s: f32, side: f32) {
-    let p = ground(s, side * (half_width(s) + 2.92));
-    let top = p + Vec3::Y * (3.45 + 0.32 * (s * 0.33).sin());
-    m.beam(p - Vec3::Y * 0.3, top, 0.052, 0x586776);
-    let f = frame(s);
-    let span = f.right() * side * 1.44 - f.forward() * 0.52;
-    for (row, col) in [0xd41b32, 0xf6faff, 0xd41b32].into_iter().enumerate() {
-        let origin = top - Vec3::Y * (0.06 + row as f32 * 0.32);
-        for i in 0..12 {
-            let u = i as f32 / 12.;
-            let v = (i + 1) as f32 / 12.;
-            let (a, b) = (origin + span * u, origin + span * v);
-            let down = Vec3::Y * 0.32;
-            m.quad(
-                [a, b, b - down, a - down],
-                -f.forward(),
-                rgb(col),
-                0.,
-                37.,
-                uvs(u, 0., v, 1.),
-            );
-        }
     }
 }
 

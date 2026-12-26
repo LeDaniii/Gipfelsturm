@@ -7,7 +7,7 @@ use super::{
     },
     *,
 };
-use crate::{saslong::panel, tour::flag};
+use crate::saslong::panel;
 
 const RED: u32 = 0xe31b30;
 const DARK: u32 = 0x101f35;
@@ -271,15 +271,10 @@ fn block(m: &mut Mesh, width: f32, rows: usize, seed: usize) {
         );
     }
     // Keine Fahne vor der Zeitanzeige.
-    if rows > 4 && seed != CLOCK_SECTOR {
+    if rows > 4 && seed != CLOCK_SECTOR && seed % 3 != 1 {
         let pole = rise * (rows - 2) as f32
             + X * width * if seed.is_multiple_of(2) { 0.22 } else { -0.21 };
-        flag(
-            m,
-            pole,
-            if seed.is_multiple_of(2) { -1. } else { 1. },
-            if seed.is_multiple_of(3) { 4.28 } else { 3.71 },
-        );
+        flags::mast(m, pole, if seed.is_multiple_of(3) { 4.28 } else { 3.71 });
     }
 }
 
@@ -340,7 +335,7 @@ fn house(m: &mut Mesh) {
     panel(m, vec3(0., 13.67, 4.52), X * 15.3, 2.11, SCHLADMING, RED);
     m.block(vec3(0., 13.67, 4.38), vec3(15.52, 2.17, 0.22), RED);
     for side in [-1., 1.] {
-        flag(m, vec3(side * 19., 15.77, 3.), side, 4.45);
+        flags::mast(m, vec3(side * 19., 15.77, 3.), 4.45);
     }
 }
 
@@ -392,7 +387,7 @@ fn wall(m: &mut Mesh) {
             WHITE,
             LIGHT,
         );
-        flag(m, mid + vec3(10.43 * side, -4., 0.), side, 8.35);
+        flags::mast(m, mid + vec3(10.43 * side, -4., 0.), 8.35);
         m.block(
             mid + vec3(10.43 * side, -10., 0.),
             vec3(0.17, 13., 0.18),
@@ -486,7 +481,7 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
             }
             m.block(vec3(0., 11.04, 0.86), vec3(24., 0.07, 0.07), STEEL);
             for side in [-1., 1.] {
-                flag(m, vec3(side * 11.54, 10.03, -1.21), side, 4.08);
+                flags::mast(m, vec3(side * 11.54, 10.03, -1.21), 4.08);
             }
         });
     }

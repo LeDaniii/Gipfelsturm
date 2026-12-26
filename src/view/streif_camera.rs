@@ -4,6 +4,24 @@ use crate::race::{blend, frame, Rider, STEP};
 use crate::sport::ski;
 use glam::{vec3, Quat, Vec3};
 
+// Beim ersten Doppelstockschub ist der Kopf zeitweise mehr als einen
+// Meter vor den Bindungen. Nur den Vorlauf übernehmen. Weder der Blick
+// noch die Kamerahöhe sollen beim Abfedern den Schultern nachspringen.
+pub(super) fn start_eye(eye: Vec3, eyes: Vec3, r: &Rider, t: f32) -> Vec3 {
+    let forward = frame(r.s).forward();
+    let lead = (eyes - eye).dot(forward);
+    // Beim Aufrichten laufen die Schi unter den Kopf. Den Vorlauf über
+    // das Aufsetzen hinweg abbauen, damit die Kamera nicht zurückschnellt.
+    let peak = 0.5 * crate::race::SKI_TOUCHDOWN;
+    let carry = 1.16
+        * blend(0., peak, t)
+        * (1. - blend(peak, crate::race::SKI_TOUCHDOWN + 0.28, t))
+        * (1. - r.brake)
+        * (1. - 0.64 * r.lean.abs());
+    let weight = 1. - blend(1.82, crate::slalom::LAUNCH_END, t);
+    eye + forward * lead.max(carry) * weight
+}
+
 #[derive(Default)]
 pub(super) struct Motion {
     course: Option<(crate::course::Track, crate::sport::Sport)>,
@@ -144,6 +162,81 @@ mod tests {
         sport::Sport,
         view::{Camera, View},
     };
+
+    #[test]
+    fn helmet_follows_the_local_skiers_launch_without_a_head_dip() {
+        Sport::Schi.during(|| {
+            for course in crate::course::ALL.into_iter().chain(crate::course::SLALOMS) {
+                course.during(|| {
+                    let mut view = View::new();
+                    let mut rider = Rider::new(0.);
+                    let mut travel = 0_f32;
+                    for tick in 0..=72 {
+                        if tick % 6 == 0 {
+                            view.camera(&rider, rider.time, 16. / 9., Camera::Helmet(0));
+                            let fixed = view.scene.eye;
+                            let axes = view.scene.vp;
+                            view.model(&rider, 0, rider.time, false, true, false);
+                            let (pos, rot) = rider.model_transform(rider.racing_yaw());
+                            let eyes = pos + rot * Vec3::from_array(view.scratch.eyes);
+                            let eye = view.scene.eye;
+                            let ahead = (eyes - eye.truncate()).dot(frame(rider.s).forward());
+                            assert!(ahead < 0.002, "{course:?} tick {tick}: {ahead}");
+                            assert_eq!(eye.y, fixed.y);
+                            assert_eq!(view.scene.vp, axes);
+                            travel = travel.max((eye - fixed).length());
+                            view.model(&rider, 1, rider.time, false, true, false);
+                            assert_eq!(view.scene.eye, eye);
+                        }
+                        rider.step(Default::default());
+                    }
+                    assert!(travel > 0.6, "{course:?}: {travel}");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn switching_to_helmet_keeps_the_riders_entire_pose() {
+        Sport::Schi.during(|| {
+            for course in crate::course::ALL.into_iter().chain(crate::course::SLALOMS) {
+                course.during(|| {
+                    for lean in [-0.95, 0., 0.95] {
+                        let r = Rider {
+                            time: 19.,
+                            speed: 30.,
+                            s: 477_f32.min(crate::course::length() * 0.72),
+                            lean,
+                            tuck: if lean == 0. { 1. } else { 0. },
+                            ..Rider::default()
+                        };
+                        let draw = |camera| {
+                            let mut view = View::new();
+                            view.camera(&r, r.time, 16. / 9., camera);
+                            // camera() zeichnet auch die Umgebung, z.B. die
+                            // blickabhängigen Lichtkegel in Bormio. Hier
+                            // ausschließlich das nachfolgende Fahrermodell prüfen.
+                            view.mesh.v.clear();
+                            view.mesh.i.clear();
+                            view.model(&r, 0, r.time, true, true, false);
+                            view
+                        };
+                        let helmet = draw(Camera::Helmet(0));
+                        let chase = draw(Camera::Race { near: true });
+                        assert!(helmet.mesh.v.iter().any(|v| v.kind == 31.));
+                        assert_eq!(helmet.mesh.v.len(), chase.mesh.v.len());
+                        for (v, w) in helmet.mesh.v.iter().zip(&chase.mesh.v) {
+                            let clip =
+                                helmet.scene.vp * (v.p - helmet.scene.eye.truncate()).extend(1.);
+                            assert!(clip.is_finite());
+                            assert_eq!(v.p, w.p, "{course:?} {lean}");
+                            assert_eq!(v.n, w.n, "{course:?} {lean}");
+                        }
+                    }
+                });
+            }
+        });
+    }
 
     #[test]
     fn ski_cameras_follow_the_same_line_despite_impacts_and_edge_changes() {

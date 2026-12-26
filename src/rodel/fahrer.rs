@@ -73,6 +73,13 @@ struct Weighted {
     blend: f32,
     dye: bool,
 }
+impl Weighted {
+    // Im Blender-Rig hängen Gauntlet und Cinch starr am Unterarm.
+    // Die Ärmel selbst sind zwischen Ober- und Unterarm gewichtet.
+    fn is_glove(&self) -> bool {
+        matches!(self.a, 5 | 11) || (matches!(self.a, 4 | 10) && self.a == self.b)
+    }
+}
 struct Part {
     points: std::ops::Range<usize>,
     triangles: std::ops::Range<usize>,
@@ -83,6 +90,8 @@ struct Outfit {
     indices: Vec<u32>,
     // Shared body, followed by eight interchangeable race number transfers.
     parts: [Part; 9],
+    // Für den Stockgriff ersetzt ein eigenes Netz beide Rodelhandschuhe.
+    sleeved_body: Vec<std::ops::Range<usize>>,
 }
 struct Reader<'a>(&'a [u8]);
 impl Reader<'_> {
@@ -123,11 +132,11 @@ impl Outfit {
             },
             length: f32::from_le_bytes(r.take()),
         });
-        let parts = std::array::from_fn(|_| Part {
+        let parts: [Part; 9] = std::array::from_fn(|_| Part {
             points: r.range(),
             triangles: r.range(),
         });
-        let points = (0..nv)
+        let points: Vec<_> = (0..nv)
             .map(|_| {
                 let pos = r.packed(20000.);
                 let normal = r.packed(32767.);
@@ -166,13 +175,31 @@ impl Outfit {
                 }
             })
             .collect();
-        let indices = (0..ni).map(|_| u32::from_le_bytes(r.take())).collect();
+        let indices: Vec<_> = (0..ni).map(|_| u32::from_le_bytes(r.take())).collect();
+        // Die Handschuhe sind im Blender-Export getrennte, starre Teile.
+        // Einmal die Bereiche bis zu den Ärmelenden ermitteln, damit beim
+        // Zeichnen keine Dreiecke gefiltert werden müssen.
+        let body = parts[0].triangles.clone();
+        let mut start = body.start;
+        let mut sleeved_body = Vec::new();
+        for i in body.clone().step_by(3) {
+            if points[indices[i] as usize].is_glove() {
+                if start < i {
+                    sleeved_body.push(start..i);
+                }
+                start = i + 3;
+            }
+        }
+        if start < body.end {
+            sleeved_body.push(start..body.end);
+        }
         assert!(r.0.is_empty());
         Self {
             bind,
             points,
             indices,
             parts,
+            sleeved_body,
         }
     }
     // Beim Abwurf bleiben die Segmentlängen des jeweiligen Blender-Rigs erhalten.
@@ -267,13 +294,24 @@ impl Outfit {
         }
     }
 
-    fn pose(&self, joint: [Joint; JOINTS], model: &mut Model, id: u8, look: Look, movement: V) {
+    fn pose(
+        &self,
+        joint: [Joint; JOINTS],
+        model: &mut Model,
+        id: u8,
+        look: Look,
+        movement: V,
+        pole_grip: bool,
+    ) {
+        // Zwischen Halsgelenk und der in Blender modellierten Brille.
+        model.eyes = joint[2].frame.at(0., -0.012, -0.088);
         let [speed, lean, time] = movement;
         let flow = (speed / 34.).clamp(0., 1.);
         let color = rgb(look.paint(id)).to_array();
         let tint = rgb(LENSES[look.lens as usize].1).to_array();
         let t: [Transform; JOINTS] = std::array::from_fn(|j| joint[j].delta(self.bind[j]));
-        for part in [&self.parts[0], &self.parts[1 + (id % 8) as usize]] {
+        for section in [0, 1 + (id % 8) as usize] {
+            let part = &self.parts[section];
             let base = model.vertices.len() as u32;
             for p in &self.points[part.points.clone()] {
                 let mut v = p.vertex;
@@ -323,11 +361,18 @@ impl Outfit {
                 }
                 model.vertices.push(v);
             }
-            model.indices.extend(
-                self.indices[part.triangles.clone()]
-                    .iter()
-                    .map(|&index| base + (index - part.points.start as u32)),
-            );
+            let ranges = if section == 0 && pole_grip {
+                self.sleeved_body.as_slice()
+            } else {
+                std::slice::from_ref(&part.triangles)
+            };
+            for range in ranges {
+                model.indices.extend(
+                    self.indices[range.clone()]
+                        .iter()
+                        .map(|&index| base + (index - part.points.start as u32)),
+                );
+            }
         }
     }
 }
@@ -436,7 +481,7 @@ pub(super) fn rider(
     if fall_side != 0. {
         outfit.fall_pose(&mut joints, time, fall_side);
     }
-    outfit.pose(joints, &mut m.m, id, look, [speed, lean, time]);
+    outfit.pose(joints, &mut m.m, id, look, [speed, lean, time], false);
     hands
 }
 

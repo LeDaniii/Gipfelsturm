@@ -116,10 +116,27 @@ fn express(m: &mut Mesh) {
         let p = bottom.lerp(top, i as f32 / 48.);
         m.beam(p - side * 1.45, p + side * 1.45, 0.21, STEEL);
         if i % 4 == 0 {
-            m.block(p - Vec3::Y * 4.65, vec3(1., 9., 1.), 0x81919b);
+            let foot = p.with_y(crate::streif::lidar(p.x, p.z).min(p.y) - 4.);
+            m.beam(foot, p, 1., 0x81919b);
         }
     }
     let car = bottom.lerp(top, 0.75) + Vec3::Y * 2.68;
+    // Das waagrechte Abteil sitzt über zwei geneigten Fahrwerken.
+    let rail = (top - bottom).normalize();
+    for sign in [-1., 1.] {
+        let bed = car + side * (sign * 1.12);
+        for offset in [-1.91, 1.91] {
+            let shoe = bed + rail * offset - Vec3::Y * 2.46;
+            m.beam(shoe - rail * 0.64, shoe + rail * 0.64, 0.38, 0x323d48);
+            m.beam(shoe, shoe.with_y(car.y - 0.42), 0.31, STEEL);
+        }
+        m.beam(
+            bed - back * 2.44 - Vec3::Y * 0.67,
+            bed + back * 2.44 - Vec3::Y * 0.67,
+            0.26,
+            STEEL,
+        );
+    }
     for (dy, height, color) in [
         (0., 1.2, RED),
         (1.38, 1.56, GLASS),

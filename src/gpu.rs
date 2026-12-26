@@ -25,6 +25,7 @@ pub struct Scene {
     pub slalom_guide: Vec4,
     pub piste: Vec4,
     pub jumps: Vec4,
+    pub wind: Vec4,
 }
 pub struct Gpu {
     dev: Device,
@@ -432,7 +433,7 @@ impl Gpu {
                 },
             ),
         ]);
-        let film_pipeline_layout = make_layout(&[&film_layout]);
+        let film_pipeline_layout = make_layout(&[&film_layout, &light]);
         let (picture, film_group) = develop(&dev, width, height, &film_layout, &uni);
         let film_shader = dev.create_shader_module(include_wgsl!("film.wgsl"));
         let world_shader = dev.create_shader_module(ShaderModuleDescriptor {
@@ -670,6 +671,15 @@ impl Gpu {
             });
             p.set_pipeline(pipeline);
             p.set_bind_group(0, &self.group, &[]);
+            // Bei der Querung werfen die sonst im Panorama gezeichneten
+            // Seile, Stützen und Kabinen weiterhin Schatten auf die Piste.
+            for (crossing, range) in &self.course.lifts {
+                if (s - crossing).abs() < reach + 65. {
+                    p.set_vertex_buffer(0, self.course_v.slice(..));
+                    p.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
+                    p.draw_indexed(range.clone(), 0, 0..1);
+                }
+            }
             self.draw(
                 &mut p,
                 self.course.range(s, reach * 0.55, reach),
@@ -728,6 +738,7 @@ impl Gpu {
             });
             p.set_pipeline(&self.film);
             p.set_bind_group(0, &self.film_group, &[]);
+            p.set_bind_group(1, &self.shadow_group, &[]);
             p.draw(0..3, 0..1);
             p.set_pipeline(&self.hud);
             p.set_bind_group(0, &self.font, &[]);

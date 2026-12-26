@@ -1,8 +1,79 @@
 //! Aus Blender ausgewertete Netze, in der Szene mehrfach verwendet.
 mod fels;
+mod gondel;
+mod sessel;
+mod station;
 
-use crate::geometry::{track, Mesh, Vertex};
+pub(crate) use sessel::lift_line;
+pub(crate) use station::terminal;
+
+use crate::geometry::{rgb, Mesh, Vertex};
 use glam::{vec2, vec3, Quat, Vec2, Vec3};
+
+// Das Seil und die Spannklemme benutzen dieselbe Parabel. Die Längsachse der
+// Klemme folgt der lokalen Steigung, der darunterliegende Bügel bleibt im Lot.
+#[derive(Clone, Copy)]
+pub(super) struct Cable {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub sag: f32,
+}
+
+impl Cable {
+    pub fn at(self, t: f32) -> Vec3 {
+        self.a.lerp(self.b, t) - Vec3::Y * (4. * self.sag * t * (1. - t))
+    }
+
+    fn tangent(self, t: f32) -> Vec3 {
+        (self.b - self.a - Vec3::Y * (4. * self.sag * (1. - 2. * t))).normalize()
+    }
+
+    pub fn grip(self, m: &mut Mesh, t: f32) -> Vec3 {
+        let p = self.at(t);
+        let along = self.tangent(t);
+        let right = along.cross(Vec3::Y).normalize();
+        let up = right.cross(along);
+        m.prism(p, right * 0.28, up * 0.21, -along * 0.94, rgb(0x263344));
+        m.prism(
+            p - up * 0.11,
+            right * 0.35,
+            up * 0.13,
+            -along * 0.38,
+            rgb(0x909aa4),
+        );
+        p
+    }
+
+    pub fn draw(self, m: &mut Mesh) {
+        // Höchstens 8 mm zwischen Parabel und Polygonzug, auch auf langen
+        // Spannfeldern. Geteilte Ringe vermeiden Lücken zwischen Einzelbalken.
+        let steps = (self.sag / 0.008).sqrt().ceil().max(1.) as u32;
+        let right = (self.b - self.a).cross(Vec3::Y).normalize();
+        let color = rgb(0x202935).extend(0.24).to_array();
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            let p = self.at(t);
+            let up = right.cross(self.tangent(t));
+            let ring = m.v.len() as u32;
+            for k in 0..6 {
+                let (s, c) = (k as f32 * std::f32::consts::FRAC_PI_3).sin_cos();
+                let n = right * c + up * s;
+                m.v.push(Vertex {
+                    p: p + n * 0.061,
+                    n,
+                    col: color,
+                    uv: Vec2::ZERO,
+                    kind: 0.,
+                });
+                if i > 0 {
+                    let a = ring + k;
+                    let b = ring + (k + 1) % 6;
+                    m.i.extend([a - 6, a, b, a - 6, b, b - 6]);
+                }
+            }
+        }
+    }
+}
 
 pub struct Alpen([Mesh; 5]);
 
@@ -69,35 +140,32 @@ impl Alpen {
     pub fn rock(&self, m: &mut Mesh, idx: usize, pos: Vec3, scale: Vec3, angle: f32) {
         fels::outcrop(m, idx, pos, scale, angle);
     }
+}
 
-    pub fn lift(&self, m: &mut Mesh, s: f32, angle: f32) {
-        let base = track(s, 0.) + Vec3::Y * 15.25;
-        let rot = Quat::from_rotation_y(angle);
-        let point = |u: f32, side: f32| {
-            let t = (u / 64. + 0.5).rem_euclid(1.);
-            let sag = 7.6 * t * (1. - t);
-            base + rot * vec3(u, 0.038 * u - sag, side * 2.56)
-        };
-        for u in [-96., -32., 32., 96.] {
-            self.append(m, 4, point(u, 0.), Vec3::ONE, angle, None);
-        }
-        for side in [-1., 1.] {
-            for j in -96..96 {
-                let a = point(j as f32, side);
-                let b = point(j as f32 + 1., side);
-                m.beam(a, b, 0.056, 0x353639);
-            }
-            // Die Kabinen gleiten auf demselben Seilprofil wie die Rollenbatterien.
-            for j in 0..4 {
-                let t = (j as f32 * 0.25 + if side < 0. { 0.215 } else { 0.08 }) * side;
-                self.append(
-                    m,
-                    3,
-                    base + rot * vec3(0., 0., 2.56 * side),
-                    Vec3::ONE,
-                    angle,
-                    Some(vec2(t, angle)),
-                );
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lift_cable_matches_the_moving_grip_between_towers() {
+        for (len, sag) in [(64., 1.9), (610., 18.), (661., 13.)] {
+            let cable = Cable {
+                a: vec3(78., 31., -36.),
+                b: vec3(78. - len, 31. - 0.31 * len, -36. - len * 0.27),
+                sag,
+            };
+            let mut mesh = Mesh::default();
+            cable.draw(&mut mesh);
+            assert!(mesh.i.iter().all(|i| (*i as usize) < mesh.v.len()));
+            let centers: Vec<_> = mesh
+                .v
+                .chunks_exact(6)
+                .map(|r| (r[0].p + r[3].p) * 0.5)
+                .collect();
+            for (i, section) in centers.windows(2).enumerate() {
+                let u = (i as f32 + 0.5) / (centers.len() - 1) as f32;
+                let pin = cable.grip(&mut mesh, u);
+                assert!(section[0].lerp(section[1], 0.5).distance(pin) < 0.0082);
             }
         }
     }

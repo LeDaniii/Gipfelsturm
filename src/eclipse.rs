@@ -93,9 +93,6 @@ fn ground(x: f32, z: f32) -> Vec3 {
 
 pub fn landmarks(m: &mut Mesh, start: f32) {
     let here = |s: f32| (start..start + 50.).contains(&s);
-    if here(1195.) {
-        foret(m);
-    }
     if here(2875.) {
         // Die beiden Anläufe links der Abfahrt folgen den Achsen der HS 132 und HS 96.
         tremplin(m, ground(-13., -1188.6), ground(63.9, -1251.6));
@@ -105,11 +102,11 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
 }
 
 // Bergstation Forêt oberhalb der letzten Welle vor dem Saut des Jockeys.
-fn foret(m: &mut Mesh) {
+pub(crate) fn foret(m: &mut Mesh) {
     let base = ground(-192., 201.);
     let d = vec3(22., 0., -50.).normalize();
     let right = d.cross(Vec3::Y);
-    let roof = base + Vec3::Y * 7.;
+    let roof = base + Vec3::Y * 8.33;
     for sign in [-1., 1.] {
         m.block(base + d * sign * 6., vec3(2.4, 12., 2.4), STEEL);
     }
@@ -131,33 +128,25 @@ fn foret(m: &mut Mesh) {
             );
         }
     }
-    // Masten und die ersten beiden Spannfelder talwärts.
-    let mut previous = roof - Vec3::Y * 1.53;
-    for along in [53., 121.] {
-        let p = base + d * along;
-        let foot = ground(p.x, p.z);
-        let top = foot + Vec3::Y * 13.5;
-        m.beam(foot - Vec3::Y * 2., top, 0.8, STEEL);
-        m.beam(top - right * 4.5, top + right * 4.5, 0.7, STEEL);
-        for side in [-1., 1.] {
-            let offset = right * side * 3.4;
-            let a = previous + offset;
-            let b = top + offset;
-            m.beam(a, b, 0.1, STEEL);
-            let hook = a.lerp(b, 0.53 + 0.13 * side);
-            let chair = hook - Vec3::Y * 3.;
-            m.beam(hook, chair, 0.15, STEEL);
-            m.prism(chair, right * 4.3, Vec3::Y * 1.18, -d * 0.22, rgb(RED));
-            m.prism(
-                chair + d * side * 0.42 - Vec3::Y * 0.55,
-                right * 4.3,
-                Vec3::Y * 0.18,
-                -d,
-                rgb(GLASS),
-            );
-        }
-        previous = top;
-    }
+    let axle = roof - Vec3::Y * 1.53;
+    m.prism(axle, right * 8., Vec3::Y * 0.66, -d * 1.5, rgb(STEEL));
+    crate::alpen::lift_line(
+        m,
+        axle,
+        d,
+        3.4,
+        &[
+            (53., 13.5),
+            (121., 13.5),
+            (193., 14.),
+            (272., 16.),
+            (353., 16.),
+            (434., 18.),
+            (525., 18.),
+            (603., 10.),
+        ],
+        crate::nationale::chair,
+    );
 }
 
 fn tremplin(m: &mut Mesh, start: Vec3, end: Vec3) {

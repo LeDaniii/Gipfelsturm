@@ -43,14 +43,6 @@ fn finish() -> Finish {
     Finish { row, base, accent }
 }
 
-fn flag(m: &mut Mesh, p: Vec3, side: f32, h: f32) {
-    if active() == Track::Lauberhorn {
-        crate::corviglia::swiss_flag(m, p, side, h);
-    } else {
-        crate::saslong::flag(m, p, side, h);
-    }
-}
-
 // Einige importierte Ortspläne enthalten Gebäude auf dem verlängerten
 // Zielhang. Der freie Streifen umfasst auch die beiden Tribünenreihen.
 pub(crate) fn in_runout(p: Vec3, radius: f32) -> bool {
@@ -73,7 +65,7 @@ pub(super) fn arch(m: &mut Mesh) {
             m.block(foot + Y * 1.13, vec3(1.79, 3.8, 1.87), accent);
             m.block(foot + Y * 7.95, vec3(1.98, 0.93, 1.82), accent);
             m.block(foot + Y * 8.46, vec3(2.07, 0.14, 1.91), SNOWCAP);
-            flag(m, foot + Y * 8.5, side, 3.4);
+            flags::mast(m, foot + Y * 8.5, 3.4);
             for k in 0..3 {
                 m.prism(
                     foot + vec3(0., 3.38 + 0.46 * k as f32, 0.79),
@@ -203,8 +195,8 @@ fn stand(m: &mut Mesh, i: usize, style: Finish) {
             m.block(pillar + Y * 2., vec3(0.22, 10., 0.23), STEEL);
             m.beam(pillar + Y * 4.22, post + Y * 6.82, 0.17, STEEL);
             m.beam(pillar + Y * 6.83, post + Y * 6.83, 0.18, STEEL);
-        } else {
-            flag(m, post - Z * 3.8 + Y * 2.12, -side, 4.55);
+        } else if (side > 0.) == i.is_multiple_of(2) {
+            flags::mast(m, post - Z * 3.8 + Y * 2.12, 4.55);
         }
     }
     if covered {
@@ -243,11 +235,10 @@ fn backdrop(m: &mut Mesh, style: Finish) {
             let side = if active() == Track::Cortina { 1. } else { -1. };
             lodge(m, vec3(side * 12.44, 4.55, -12.15), 11.7, town);
             // Platz für das Bergpanorama auf der gegenüberliegenden Seite.
-            for j in 0..3 {
-                flag(
+            for j in 0..2 {
+                flags::mast(
                     m,
-                    vec3(-side * (13. + 2.67 * j as f32), 0., -8.6),
-                    -side,
+                    vec3(-side * (13. + 4.34 * j as f32), 0., -8.6),
                     8.48 - j as f32 * 0.86,
                 );
             }
@@ -327,7 +318,7 @@ fn board(m: &mut Mesh, style: Finish) {
             0.33,
             STEEL,
         );
-        flag(m, vec3(side * 10., 0., -3.79), side, 9.72);
+        flags::mast(m, vec3(side * 10., 0., -3.79), 9.72);
     }
     lattice(
         m,

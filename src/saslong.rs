@@ -1,6 +1,6 @@
 //! Wettkampfbauten auf der Saslong. Lokale Achsen rechts, oben, bergauf.
 use crate::{geometry::*, race::*};
-use glam::{vec2, vec3, Quat, Vec3};
+use glam::{vec3, Quat, Vec3};
 
 mod fans;
 pub(super) use fans::spectator;
@@ -35,58 +35,6 @@ pub(super) fn panel(m: &mut Mesh, p: Vec3, span: Vec3, h: f32, row: u8, color: u
         uvs(0., t, 1., t + 0.25),
     );
 }
-pub(super) fn flag(m: &mut Mesh, p: Vec3, side: f32, h: f32) {
-    if crate::tour::active().is_some() {
-        crate::tour::flag(m, p, side, h);
-        return;
-    }
-    if corviglia() || nationale() {
-        crate::corviglia::swiss_flag(m, p, side, h);
-        return;
-    }
-    let top = p + Vec3::Y * h;
-    m.block(
-        p + Vec3::Y * (h - 2.7) * 0.5,
-        vec3(0.066, h + 2.7, 0.066),
-        METAL,
-    );
-    m.block(top, Vec3::splat(0.115), WHITE);
-    for j in 0..18 {
-        let a = j as f32 / 18.;
-        let b = (j + 1) as f32 / 18.;
-        let point = |u: f32| top + vec3(side * u * 2.08, -0.13, u * 0.28);
-        let y = Vec3::Y * 1.35;
-        if kandahar() {
-            for (row, col) in [0x101524, 0xdb1c2a, 0xffc521].into_iter().enumerate() {
-                let upper = y * (row as f32 / 3.);
-                let lower = upper + y / 3.;
-                m.quad(
-                    [
-                        point(a) - upper,
-                        point(b) - upper,
-                        point(b) - lower,
-                        point(a) - lower,
-                    ],
-                    Vec3::Z,
-                    rgb(col),
-                    0.,
-                    37.,
-                    [vec2(a, 0.), vec2(b, 0.), vec2(b, 1.), vec2(a, 1.)],
-                );
-            }
-            continue;
-        }
-        let color = NATIONAL[if side > 0. { j / 6 } else { 2 - j / 6 }];
-        m.quad(
-            [point(a), point(b), point(b) - y, point(a) - y],
-            Vec3::Z,
-            rgb(color),
-            0.,
-            37.,
-            [vec2(a, 0.), vec2(b, 0.), vec2(b, 1.), vec2(a, 1.)],
-        );
-    }
-}
 // Fachwerkträger mit gepolsterten Stützen vor dem ersten Buckel.
 fn arch(m: &mut Mesh, s: f32) {
     let x = half_width(s) + 1.62;
@@ -117,7 +65,7 @@ fn arch(m: &mut Mesh, s: f32) {
                 WHITE,
             );
         }
-        flag(m, p + Vec3::Y * 7.4, side, 3.3);
+        flags::mast(m, p + Vec3::Y * 7.4, 3.3);
     }
     let beam = x + 1.;
     m.block(Vec3::Y * 6.86, vec3(2. * beam, 2.1, 1.38), INK);
@@ -269,12 +217,11 @@ fn village(m: &mut Mesh) {
         m.block(p + Vec3::Y * 1.93, vec3(7.06, 0.12, 0.79), WHITE);
     }
     for sign in [-1., 1.] {
-        for j in 0..4 {
-            flag(
+        for j in 0..2 {
+            flags::mast(
                 m,
-                vec3(sign * (6.35 + 3.05 * j as f32), 0., -39.),
-                sign,
-                5.1 + 0.61 * j as f32,
+                vec3(sign * (7.4 + 5.9 * j as f32), 0., -39.),
+                5.1 + 0.91 * j as f32,
             );
         }
     }
@@ -382,7 +329,9 @@ pub(super) fn stand(m: &mut Mesh, s: f32, side: f32, seed: usize) {
             METAL,
         );
     }
-    flag(m, p + vec3(side * 3.72, 1.3, 4.7), side, 4.30);
+    if s < length() - 112. || seed.is_multiple_of(3) {
+        flags::mast(m, p + vec3(side * 3.72, 1.3, 4.7), 4.30);
+    }
 }
 
 pub fn landmarks(m: &mut Mesh, start: f32) {
@@ -439,21 +388,6 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
                         METAL,
                     );
                 }
-            }
-        });
-    }
-    for s in [
-        23., 140., 466., 521., 903., 1033., 1190., 1398., 1540., 1650., 1683., 1702., 1743., 1765.,
-        1819., 1840., 1860., 1944., 2075., 2198., 2430., 2580., 2779., 2952., 3120., 3160., 3270.,
-        3350., 3372., 3442., 3462.,
-    ] {
-        if !here(s) {
-            continue;
-        }
-        place(m, s, |m| {
-            for side in [-1., 1.] {
-                let x = (half_width(s) + 1.06) * side;
-                flag(m, vec3(x, x * frame(s).bank, 0.), side, 4.98);
             }
         });
     }

@@ -42,30 +42,6 @@ pub(in crate::geometry) fn surface(m: &mut Mesh, p: Vec3, w: f32, h: f32, col: u
     );
 }
 
-// Rot-Weiß-Rot, am Mast fest und zum freien Ende hin im Wind.
-fn flag(m: &mut Mesh, base: Vec3, high: f32, size: f32, sign: f32) {
-    let top = base + Y * high;
-    m.beam(base, top, 0.036 * size, STEEL);
-    m.block(top, Vec3::splat(0.06 * size), SNOWCAP);
-    let step = 0.22 * size;
-    for (j, col) in [RED, SNOWCAP, RED].into_iter().enumerate() {
-        let a = top - Y * (0.07 + step * j as f32);
-        let point = |u: f32| a + vec3(sign * u, -0.05 * u, 0.18 * u + 0.07 * (u * 7.).sin()) * size;
-        for i in 0..10 {
-            let u = i as f32 / 10.;
-            let v = (i + 1) as f32 / 10.;
-            m.quad(
-                [point(u), point(v), point(v) - Y * step, point(u) - Y * step],
-                Z,
-                rgb(col),
-                0.,
-                37.,
-                uvs(u, 0., v, 1.),
-            );
-        }
-    }
-}
-
 // Durchbrochene Fachwerkträger. Je zwei Stege teilen sich einen Knoten.
 pub(in crate::geometry) fn lattice(
     m: &mut Mesh,
@@ -117,7 +93,7 @@ pub(in crate::geometry) fn finish_arch(m: &mut Mesh) {
             }
             m.block(foot + vec3(0., 8.27, 0.), vec3(2.18, 0.99, 1.93), RED);
             m.block(foot + vec3(0., 8.8, 0.), vec3(2.24, 0.12, 2.01), SNOWCAP);
-            flag(m, foot + Y * 8.83, 3.6, 2.61, side);
+            flags::raise(m, foot + Y * 8.83, 3.6, 2.61);
             for j in 0..4 {
                 surface(
                     m,
@@ -429,10 +405,13 @@ fn stand(m: &mut Mesh, width: f32, rows: usize, seed: usize, covered: bool) {
     } else {
         rows - 2
     };
-    for (row, k, dir) in [(2, -0.32, 1.), (upper, 0.14, -1.)] {
-        let mast = vec3(width * k, 0.56 * row as f32, -0.86 * row as f32 - 0.11);
-        flag(m, mast, 3.36 + 0.19 * (seed % 3) as f32, 1.34, dir);
-    }
+    let (row, k) = if seed.is_multiple_of(2) {
+        (2, -0.32)
+    } else {
+        (upper, 0.14)
+    };
+    let mast = vec3(width * k, 0.56 * row as f32, -0.86 * row as f32 - 0.11);
+    flags::raise(m, mast, 3.36 + 0.19 * (seed % 3) as f32, 1.34);
 }
 
 // Auf den Boden abgestützte Videowand über dem Mittelblock.
@@ -452,7 +431,7 @@ fn board(m: &mut Mesh) {
         let post = mid + X * side * 5.4 - Z * 0.78;
         m.block(post - Y * 10., vec3(0.54, 21., 0.72), STEEL);
         let point = mid + X * side * 8.98;
-        flag(m, point - Y * 5.6, 9.21, 2.56, side);
+        flags::raise(m, point - Y * 5.6, 9.21, 2.56);
         m.block(point - Y * 11., vec3(0.105, 13., 0.105), STEEL);
     }
     m.block(mid + Y * 0.68 - Z * 0.42, vec3(14.86, 5.61, 0.78), INK);
@@ -643,15 +622,6 @@ pub(in crate::geometry) fn finish_area(m: &mut Mesh, start: f32) {
                     covered,
                 );
             });
-            if !covered {
-                let face = -f.forward();
-                for k in [-1., 1.] {
-                    let foot = p + f.forward() * 6.64 * k - front * 9.1;
-                    place(m, foot + Y * 6.37, face, |m| {
-                        flag(m, Vec3::ZERO, 4.52, 2.38, side)
-                    });
-                }
-            }
         }
         // Die schräg gestellten Endblöcke schließen den Zuschauerbogen.
         if here(length() + 96.) {

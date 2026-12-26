@@ -1,5 +1,7 @@
 //! Rennschi, Bindung und gebogene Abfahrtsstöcke am vorhandenen Blender-Rig.
 //! X nach rechts, Y über dem Schnee, die Spitzen zeigen nach -Z.
+#[path = "handschuh.rs"]
+mod handschuh;
 use super::*;
 use crate::race::piste::SkiResponse;
 use crate::race::{blend, Rider, SkiStance as Stance, SKI_PUSHES, SKI_TOUCHDOWN};
@@ -736,9 +738,9 @@ fn pole(m: &mut Sculpt, hand: V, side: f32, dir: V, tuck: f32, pressure: f32) {
     let curve = if slalom { 0. } else { 1. };
     let path = [
         hand,
-        at(0.13, bend * 0.16, 0.),
-        at(0.28, bend * 0.79, 0.014 * curve),
-        at(0.42, bend, 0.045 * curve),
+        at(0.13, 0., 0.),
+        at(0.28, bend * 0.44, 0.011 * curve),
+        at(0.42, bend * 0.94, 0.038 * curve),
         at(0.62, bend * 0.74, 0.041 * curve),
         at(0.85, bend * 0.25, 0.009 * curve),
         at(SHAFT - 0.073, 0., 0.),
@@ -760,58 +762,74 @@ fn pole(m: &mut Sculpt, hand: V, side: f32, dir: V, tuck: f32, pressure: f32) {
             n,
         );
     }
-    let shaft = if slalom { [0.69, 0.99, 0.03] } else { RED };
-    m.pipe(&path, 0.0105, shaft, 0.72, n);
-    m.pipe(&path[3..5], 0.0114, SNOW, 0.65, n);
-    m.pipe(
-        &[at(-0.078, 0., 0.), at(0.114, 0., 0.)],
-        0.021,
-        GRAPHITE,
-        0.15,
-        n,
-    );
+    // Der Stock steckt mittig im gummierten Griff. Erst nach der gelben
+    // Hülse beginnt die Kröpfung, auch bei maximaler Hocke.
+    let yellow = [0.98, 0.91, 0.065];
+    let shaft = if slalom {
+        [0.69, 0.99, 0.03]
+    } else {
+        [0.85, 0.033, 0.111]
+    };
+    m.pipe(&path, 0.0092, shaft, 0.58, n);
+    if !slalom {
+        m.pipe(&path[3..6], 0.0097, GRAPHITE, 0.34, n);
+        m.pipe(
+            &[mix(path[2], path[3], 0.87), path[3]],
+            0.0102,
+            yellow,
+            0.33,
+            n,
+        );
+    }
     if m.hi {
-        // Der Griff liegt bei tiefer Hocke direkt vor der Helmkamera.
         let grip = Frame::new(hand, dir, X);
-        let start = m.start();
         m.loft(
             grip,
-            24,
+            18,
             &[
-                (-0.097, 0.001, 0.001, 0.),
-                (-0.096, 0.018, 0.018, 0.),
-                (-0.093, 0.024, 0.024, 0.),
-                (-0.089, 0.026, 0.026, 0.),
-                (-0.077, 0.026, 0.026, 0.),
-                (-0.073, 0.023, 0.023, 0.),
-                (-0.071, 0.020, 0.020, 0.),
+                (-0.068, 0.006, 0.006, 0.),
+                (-0.066, 0.018, 0.018, 0.),
+                (-0.062, 0.024, 0.024, 0.),
+                (-0.056, 0.024, 0.024, 0.),
+                (-0.050, 0.020, 0.020, 0.),
+                (0., 0.020, 0.020, 0.),
+                (0.046, 0.021, 0.021, 0.),
+                (0.061, 0.022, 0.022, 0.),
+                (0.071, 0.020, 0.020, 0.),
+                (0.088, 0.018, 0.018, 0.),
+                (0.091, 0.016, 0.016, 0.),
             ],
-            GOLD,
-            0.24,
+            [0.122, 0.133, 0.146],
+            0.14,
         );
-        for v in &mut m.m.vertices[start as usize..] {
-            v.material = 3;
+        m.loft(
+            grip,
+            18,
+            &[
+                (0.089, 0.016, 0.016, 0.),
+                (0.091, 0.017, 0.017, 0.),
+                (0.096, 0.017, 0.017, 0.),
+                (0.100, 0.012, 0.012, 0.),
+                (0.101, 0.009, 0.009, 0.),
+            ],
+            yellow,
+            0.32,
+        );
+        for d in [0.057, 0.063, 0.069] {
+            m.pipe(
+                &[at(d, 0., 0.), at(d + 0.002, 0., 0.)],
+                0.0222,
+                GRAPHITE,
+                0.11,
+                18,
+            );
         }
-        m.pipe(
-            &[at(-0.081, 0., 0.), at(-0.0785, 0., 0.)],
-            0.0263,
-            GRAPHITE,
-            0.1,
-            24,
-        );
-        m.pipe(
-            &[at(-0.067, 0., 0.), at(-0.064, 0., 0.)],
-            0.022,
-            METAL,
-            0.36,
-            24,
-        );
     } else {
         m.pipe(
-            &[at(-0.095, 0., 0.), at(-0.071, 0., 0.)],
-            0.026,
-            GOLD,
-            0.24,
+            &[at(-0.066, 0., 0.), at(0.113, 0., 0.)],
+            0.021,
+            GRAPHITE,
+            0.15,
             n,
         );
     }
@@ -1530,7 +1548,13 @@ pub fn build(
             );
         }
     }
-    rig.pose(joints, &mut m.m, id, look, [r.speed, lean, time]);
+    let pole_grip = detail && matches!(part, Part::Racing | Part::Display);
+    if pole_grip {
+        for (j, side) in [(5, -1.), (11, 1.)] {
+            handschuh::fit(&mut m, joints[j].frame, joints[j - 1], side);
+        }
+    }
+    rig.pose(joints, &mut m.m, id, look, [r.speed, lean, time], pole_grip);
     m.m
 }
 

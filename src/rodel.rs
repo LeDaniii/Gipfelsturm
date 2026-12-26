@@ -24,6 +24,8 @@ pub struct Vertex {
 pub struct Model {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    // Augenpunkt des zuletzt eingepassten Fahrers, im Raum des Modells.
+    pub(crate) eyes: [f32; 3],
 }
 
 fn add(a: V, b: V) -> V {

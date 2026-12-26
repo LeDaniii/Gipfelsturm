@@ -55,6 +55,7 @@ impl Trace {
     }
 }
 mod skitracks;
+mod spindrift;
 mod spray;
 pub(crate) fn sun_direction(
     weather: crate::weather::Weather,
@@ -765,6 +766,7 @@ impl View {
                     -length()
                 },
             ),
+            wind: flags::wind(t).extend(0.),
             jumps: if slalom {
                 Vec4::new(length(), 0., 0., 0.)
             } else {
@@ -830,7 +832,18 @@ impl View {
                 },
             );
         }
-        // Die Rauchfahnen steigen aus der Haube und werden nach rechts verweht.
+        let on_course = racing
+            || matches!(
+                camera,
+                Camera::Flyover(_) | Camera::Start(_) | Camera::Wreck
+            );
+        broadcast::draw(&mut self.mesh, s, t, if racing { r.x } else { 0. });
+        if ski() && on_course {
+            supporters::draw(&mut self.mesh, s, t);
+            spindrift::draw(&mut self.mesh, s, t, surface);
+        }
+        // Auch die Rauchfahnen der Hütten folgen dem Wind der Strecke.
+        let wind = self.scene.wind.truncate();
         for (variant, (a, side)) in crate::course::info().huts.iter().copied().enumerate() {
             if !(s - 6. ..s + 168.).contains(&a) {
                 continue;
@@ -841,11 +854,9 @@ impl View {
                 let phase = j as f32 / 18.;
                 let u = (phase + t * 0.117).fract();
                 let spread = u * u;
-                let drift = vec3(
-                    6.7 * spread + u * (8. * u - t).sin(),
-                    5.9 * u,
-                    0.68 * u * (u * 11. + t).cos(),
-                );
+                let drift = wind * (6.7 * spread + u * (8. * u - t).sin())
+                    + Vec3::Y * (5.9 * u)
+                    + wind.cross(Vec3::Y) * (0.68 * u * (u * 11. + t).cos());
                 let size = 0.43 + 2.61 * u;
                 self.mesh.mist(
                     origin + drift,
@@ -1281,6 +1292,7 @@ impl View {
             } else {
                 Part::Racing
             };
+            let helmet = self.helmet_id == Some(id);
             let model = schi::build(
                 std::mem::take(&mut self.scratch),
                 kit,
@@ -1301,7 +1313,15 @@ impl View {
                     (0., 0.)
                 },
             );
-            self.place_model(model, pos, rot, ghost, self.helmet_id == Some(id));
+            if helmet && !ghost && part == Part::Racing && r.time < crate::slalom::LAUNCH_END {
+                // Die Projektion ist augenrelativ. Den eigenen Augenpunkt erst
+                // nach der Gelenkberechnung im selben Bild nachführen.
+                let eyes = pos + rot * Vec3::from_array(model.eyes);
+                let eye = self.scene.eye.truncate();
+                let t = self.start_countdown.map_or(r.time, |n| -n);
+                self.scene.eye = streif_camera::start_eye(eye, eyes, r, t).extend(self.scene.eye.w);
+            }
+            self.place_model(model, pos, rot, ghost, helmet);
         } else {
             let model = rodel::build(
                 std::mem::take(&mut self.scratch),

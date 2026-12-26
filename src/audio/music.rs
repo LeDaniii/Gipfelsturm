@@ -11,13 +11,61 @@ pub enum Song {
     Mix2,
     Herzschlag,
     Koana,
+    RufInsTal,
+    AlzaLaVoce,
+    TremaLaValle,
+    AboveTheDivide,
+    FjelletKaller,
+    VolaSulleTofane,
+    TamboursEclipse,
+    Eisenwind,
+    Stahlkante,
+    EngadinerSturm,
+    VentDuValais,
 }
 
 impl Song {
-    pub fn for_course(course: crate::course::Track, koana: bool) -> Self {
+    fn bit(self) -> u32 {
+        1 << (self as u8)
+    }
+
+    pub fn for_course(course: crate::course::Track, loaded: u32) -> Self {
         match course {
             crate::course::Track::Streif => Self::Herzschlag,
-            crate::course::Track::Schladming if koana => Self::Koana,
+            crate::course::Track::Schladming if loaded & Self::Koana.bit() != 0 => Self::Koana,
+            crate::course::Track::Lauberhorn if loaded & Self::RufInsTal.bit() != 0 => {
+                Self::RufInsTal
+            }
+            crate::course::Track::Saslong if loaded & Self::AlzaLaVoce.bit() != 0 => {
+                Self::AlzaLaVoce
+            }
+            crate::course::Track::Stelvio if loaded & Self::TremaLaValle.bit() != 0 => {
+                Self::TremaLaValle
+            }
+            crate::course::Track::Beaver if loaded & Self::AboveTheDivide.bit() != 0 => {
+                Self::AboveTheDivide
+            }
+            crate::course::Track::Kvitfjell if loaded & Self::FjelletKaller.bit() != 0 => {
+                Self::FjelletKaller
+            }
+            crate::course::Track::Cortina if loaded & Self::VolaSulleTofane.bit() != 0 => {
+                Self::VolaSulleTofane
+            }
+            crate::course::Track::Eclipse if loaded & Self::TamboursEclipse.bit() != 0 => {
+                Self::TamboursEclipse
+            }
+            crate::course::Track::Zauchensee if loaded & Self::Eisenwind.bit() != 0 => {
+                Self::Eisenwind
+            }
+            crate::course::Track::Kandahar if loaded & Self::Stahlkante.bit() != 0 => {
+                Self::Stahlkante
+            }
+            crate::course::Track::Corviglia if loaded & Self::EngadinerSturm.bit() != 0 => {
+                Self::EngadinerSturm
+            }
+            crate::course::Track::Nationale if loaded & Self::VentDuValais.bit() != 0 => {
+                Self::VentDuValais
+            }
             _ => Self::Mix2,
         }
     }
@@ -44,6 +92,7 @@ pub enum Scene {
 const CROSSFADE_SECS: f64 = 1.6;
 
 struct Track {
+    song: Song,
     audio: Vec<[i16; 2]>,
     rate: f64,
     scale: f32,
@@ -58,7 +107,7 @@ const KOANA_LEAD_IN: f64 = 74.024;
 const KOANA_BAR: f64 = 1.645;
 
 impl Track {
-    fn koana() -> Option<Self> {
+    fn local_mp3(name: &str) -> Option<Vec<u8>> {
         // Im Cargo-Projekt neben src, bei einer ausgelieferten Version
         // neben der ausführbaren Datei. Keine Suche im Arbeitsverzeichnis.
         let exe = std::env::current_exe().ok()?;
@@ -68,13 +117,88 @@ impl Track {
         } else {
             exe.parent()?
         };
-        let path = root.join("assets/wer-geht-heit-hoam.mp3");
+        let path = root.join("assets").join(name);
         let meta = path.metadata().ok()?;
         if !meta.is_file() || meta.len() > 16 * 1024 * 1024 {
             return None;
         }
+        std::fs::read(path).ok()
+    }
+
+    fn ruf_ins_tal() -> Option<Self> {
+        // Erster kräftiger Takt auf Grün, letzter voller Takt vor dem Ausklang.
+        const START: f64 = 3.433;
         let track = Self::decode(
-            std::fs::read(path).ok()?,
+            Song::RufInsTal,
+            Self::local_mp3("lauberhorn-ruf-ins-tal.mp3")?,
+            0.,
+            START,
+            START - CROSSFADE_SECS,
+            Some(138.440),
+        )
+        .ok()?;
+        // Kein vorzeitiger Loop bei einer abgebrochenen Datei.
+        (track.audio.len() as f64 >= 138.4 * track.rate).then_some(track)
+    }
+
+    fn alza_la_voce() -> Option<Self> {
+        // Fassung 2: Der Sänger fragt im Countdown, die Fans antworten auf Grün.
+        // Für die Schleife unter dem letzten Gesang das instrumentale Intro einblenden.
+        let track = Self::decode(
+            Song::AlzaLaVoce,
+            Self::local_mp3("saslong-alza-la-voce.mp3")?,
+            0.,
+            12.486,
+            0.197,
+            None,
+        )
+        .ok()?;
+        let duration = track.audio.len() as f64 / track.rate;
+        ((duration - 146.76).abs() < 1.).then_some(track)
+    }
+
+    fn trema_la_valle() -> Option<Self> {
+        // Fassung 2, inklusive MP3-Vorlauf. Der Ruf endet auf dem Startschlag.
+        const START: f64 = 14.521;
+        let mut track = Self::decode(
+            Song::TremaLaValle,
+            Self::local_mp3("stelvio-trema-la-valle.mp3")?,
+            6.522,
+            START,
+            START - CROSSFADE_SECS,
+            None,
+        )
+        .ok()?;
+        let duration = track.audio.len() as f64 / track.rate;
+        if (duration - 144.).abs() >= 1. {
+            return None;
+        }
+        // Beim Wiederholen vor dem leisen Ausklang auf den Starttakt überblenden.
+        track
+            .audio
+            .truncate((140.212 * track.rate).round() as usize);
+        Some(track)
+    }
+
+    // Vollständiges Intro im Menü, Start und Schleife auf demselben Takt.
+    fn local_downhill(song: Song, file: &str, start: f64, expected_secs: f64) -> Option<Self> {
+        let track = Self::decode(
+            song,
+            Self::local_mp3(file)?,
+            0.,
+            start,
+            start - CROSSFADE_SECS,
+            None,
+        )
+        .ok()?;
+        let duration = track.audio.len() as f64 / track.rate;
+        ((duration - expected_secs).abs() < 1.).then_some(track)
+    }
+
+    fn koana() -> Option<Self> {
+        let track = Self::decode(
+            Song::Koana,
+            Self::local_mp3("wer-geht-heit-hoam.mp3")?,
             6.233,
             KOANA_START,
             KOANA_START - CROSSFADE_SECS,
@@ -88,6 +212,7 @@ impl Track {
 
     // Alle Einsätze in Sekunden. Das optionale Ende spart das leise Outro aus.
     fn decode(
+        song: Song,
         bytes: impl AsRef<[u8]> + Send + Sync + 'static,
         menu: f64,
         downbeat: f64,
@@ -107,6 +232,7 @@ impl Track {
         let rms = (energy / (2. * audio.len() as f64)).sqrt() as f32;
         // Gleicher mittlerer Pegel für alle Titel.
         Ok(Self {
+            song,
             audio,
             rate,
             scale: 0.038 / rms.max(2000.),
@@ -148,6 +274,7 @@ impl Music {
         const HERZSCHLAG_START: f64 = 32.521;
         let mut tracks = vec![
             Track::decode(
+                Song::Mix1,
                 include_bytes!("../../assets/hundertvierzig-1.mp3"),
                 8.,
                 8.,
@@ -155,6 +282,7 @@ impl Music {
                 None,
             )?,
             Track::decode(
+                Song::Mix2,
                 include_bytes!("../../assets/hundertvierzig-2.mp3"),
                 25.,
                 5.,
@@ -163,6 +291,7 @@ impl Music {
             )?,
             // Der letzte Takt geht wieder in den Einsatz am Start über.
             Track::decode(
+                Song::Herzschlag,
                 include_bytes!("../../assets/herzschlag-am-hahnenkamm.mp3"),
                 8.339,
                 HERZSCHLAG_START,
@@ -170,9 +299,66 @@ impl Music {
                 Some(147.939),
             )?,
         ];
-        if let Some(song) = Track::koana() {
-            tracks.push(song);
-        }
+        tracks.extend(Track::koana());
+        tracks.extend(Track::ruf_ins_tal());
+        tracks.extend(Track::alza_la_voce());
+        tracks.extend(Track::trema_la_valle());
+        // Beaver Creek, Fassung 5. Erster kräftiger Einsatz samt MP3-Vorlauf.
+        tracks.extend(Track::local_downhill(
+            Song::AboveTheDivide,
+            "beaver-creek-above-the-divide.mp3",
+            6.578,
+            146.12,
+        ));
+        // Kvitfjell, Fassung 2. Zweiter kräftiger Einsatz.
+        tracks.extend(Track::local_downhill(
+            Song::FjelletKaller,
+            "kvitfjell-fjellet-kaller.mp3",
+            6.638,
+            148.16,
+        ));
+        // Cortina, Fassung 2. Der erste Ruf beginnt beim Startsignal.
+        tracks.extend(Track::local_downhill(
+            Song::VolaSulleTofane,
+            "cortina-vola-sulle-tofane.mp3",
+            11.151,
+            138.76,
+        ));
+        // Courchevel, Fassung 4. Kräftiger Takt nach dem leisen Auftakt.
+        tracks.extend(Track::local_downhill(
+            Song::TamboursEclipse,
+            "courchevel-les-tambours-de-leclipse.mp3",
+            6.928,
+            122.,
+        ));
+        // Zauchensee, Fassung 26. Kräftiger Einsatz nach dem kurzen Break samt MP3-Vorlauf.
+        tracks.extend(Track::local_downhill(
+            Song::Eisenwind,
+            "zauchensee-eisenwind.mp3",
+            24.747,
+            142.76,
+        ));
+        // Garmisch, Rennfassung 10. Kräftiger Takt bei 14,277 s plus MP3-Vorlauf.
+        tracks.extend(Track::local_downhill(
+            Song::Stahlkante,
+            "kandahar-stahlkante.mp3",
+            14.300,
+            137.60,
+        ));
+        // St. Moritz, Fassung 5. Takt auf Grün bei 7,651 s plus MP3-Vorlauf.
+        tracks.extend(Track::local_downhill(
+            Song::EngadinerSturm,
+            "corviglia-engadiner-sturm.mp3",
+            7.675,
+            134.68,
+        ));
+        // Crans-Montana, Walliser Fassung 4. Takt bei 18,765 s plus MP3-Vorlauf.
+        tracks.extend(Track::local_downhill(
+            Song::VentDuValais,
+            "nationale-vent-du-valais.mp3",
+            18.788,
+            135.,
+        ));
         Ok(Self {
             tracks,
             cue_pending: false,
@@ -187,14 +373,21 @@ impl Music {
         })
     }
 
-    pub fn has_koana(&self) -> bool {
-        self.tracks.len() >= Song::Koana as usize
+    pub fn loaded_songs(&self) -> u32 {
+        self.tracks.iter().fold(0, |mask, t| mask | t.song.bit())
+    }
+
+    // Optionale Dateien können unabhängig fehlen. Die Song-ID ist kein Index.
+    fn index_of(&self, id: u8) -> Option<usize> {
+        self.tracks.iter().position(|t| t.song as u8 == id)
     }
 
     pub fn sync(&mut self, control: u32, planai: Option<(f32, f32)>) {
         let [mut selected, area, lo, hi] = control.to_le_bytes();
-        if selected == Song::Koana as u8 && !self.has_koana() {
+        let mut index = self.index_of(selected);
+        if selected != Song::Off as u8 && index.is_none() {
             selected = Song::Mix2 as u8;
+            index = self.index_of(selected);
         }
         let countdown_ms = u16::from_le_bytes([lo, hi]);
         let scene = match area {
@@ -214,8 +407,7 @@ impl Music {
             self.cue_pending = selected == Song::Koana as u8;
             self.tail = self.playing;
             self.playing = Voice::default();
-            if selected != 0 {
-                let index = usize::from(selected - 1);
+            if let Some(index) = index {
                 let track = &self.tracks[index];
                 let start = match scene {
                     Scene::Countdown => (track.downbeat - f64::from(countdown_ms) / 1000.).max(0.),
@@ -303,23 +495,120 @@ mod tests {
     use super::*;
 
     #[test]
-    fn koana_is_optional_and_only_selected_for_schladming() {
-        use crate::course::Track::*;
-        assert_eq!(Song::for_course(Schladming, false), Song::Mix2);
-        assert_eq!(Song::for_course(Schladming, true), Song::Koana);
-        assert_eq!(Song::for_course(Streif, true), Song::Herzschlag);
-        assert_eq!(Song::for_course(Flachau, true), Song::Mix2);
+    fn course_music_respects_each_optional_file_independently() {
+        use crate::course::{Track::*, ALL, SLALOMS};
+        let optional = [
+            Song::Koana,
+            Song::RufInsTal,
+            Song::AlzaLaVoce,
+            Song::TremaLaValle,
+            Song::AboveTheDivide,
+            Song::FjelletKaller,
+            Song::VolaSulleTofane,
+            Song::TamboursEclipse,
+            Song::Eisenwind,
+            Song::Stahlkante,
+            Song::EngadinerSturm,
+            Song::VentDuValais,
+        ];
+        for files in 0..(1 << optional.len()) {
+            let mut loaded = 0;
+            for (slot, song) in optional.iter().enumerate() {
+                if files & (1 << slot) != 0 {
+                    loaded |= song.bit();
+                }
+            }
+            for course in ALL.into_iter().chain(SLALOMS) {
+                let expected = match course {
+                    Streif => Song::Herzschlag,
+                    Schladming if files & 1 != 0 => Song::Koana,
+                    Lauberhorn if files & 2 != 0 => Song::RufInsTal,
+                    Saslong if files & 4 != 0 => Song::AlzaLaVoce,
+                    Stelvio if files & 8 != 0 => Song::TremaLaValle,
+                    Beaver if files & 16 != 0 => Song::AboveTheDivide,
+                    Kvitfjell if files & 32 != 0 => Song::FjelletKaller,
+                    Cortina if files & 64 != 0 => Song::VolaSulleTofane,
+                    Eclipse if files & 128 != 0 => Song::TamboursEclipse,
+                    Zauchensee if files & 256 != 0 => Song::Eisenwind,
+                    Kandahar if files & 512 != 0 => Song::Stahlkante,
+                    Corviglia if files & 1024 != 0 => Song::EngadinerSturm,
+                    Nationale if files & 2048 != 0 => Song::VentDuValais,
+                    _ => Song::Mix2,
+                };
+                assert_eq!(
+                    Song::for_course(course, loaded),
+                    expected,
+                    "{course:?} {files:012b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn downhill_start_loop_and_missing_file_fallback() {
+        let mut m = Music::new(48000).unwrap();
+        m.tracks.retain(|t| t.song != Song::Koana);
+        for song in [
+            Song::RufInsTal,
+            Song::AlzaLaVoce,
+            Song::TremaLaValle,
+            Song::AboveTheDivide,
+            Song::FjelletKaller,
+            Song::VolaSulleTofane,
+            Song::TamboursEclipse,
+            Song::Eisenwind,
+            Song::Stahlkante,
+            Song::EngadinerSturm,
+            Song::VentDuValais,
+        ] {
+            let race = control(song, Scene::Race, 0.);
+            if m.index_of(song as u8).is_some() {
+                m.sync(control(song, Scene::Menu, 0.), None);
+                let preview = &m.tracks[m.playing.index];
+                assert_eq!(preview.song, song);
+                assert_eq!(m.playing.pos, preview.menu * preview.rate);
+                m.sync(control(song, Scene::Countdown, 3.), None);
+                let t = &m.tracks[m.playing.index];
+                assert_eq!(t.song, song);
+                let (start, rate, end) = (t.downbeat, t.rate, t.audio.len() as f64);
+                let loop_start = t.repeat + CROSSFADE_SECS;
+                assert!((m.playing.pos / rate + 3. - start).abs() < 0.001);
+                for _ in 0..144000 {
+                    m.sample();
+                }
+                m.sync(race, None);
+                assert!(!m.cue_pending);
+                assert!((m.playing.pos / rate - start).abs() < 0.001);
+                assert!((0..48000).map(|_| m.sample()[0].powi(2)).sum::<f32>() > 1.);
+                m.playing.pos = end - 2. * rate;
+                for _ in 0..144000 {
+                    assert!(m.sample().iter().all(|v| v.is_finite()));
+                }
+                assert!((m.playing.pos / rate - loop_start - 1.).abs() < 0.001);
+                m.sync(control(Song::Koana, Scene::Race, 0.), None);
+                assert_eq!(m.selected, Song::Mix2 as u8);
+                // Vor dem Entfernen die ausklingende Stimme ausblenden.
+                for _ in 0..16000 {
+                    m.sample();
+                }
+                m.tracks.retain(|t| t.song != song);
+            }
+            m.sync(race, None);
+            assert_eq!(m.tracks[m.playing.index].song, Song::Mix2);
+            assert!(!m.cue_pending);
+        }
     }
 
     #[test]
     fn koana_corrects_fast_and_slow_runs_once_on_whole_bars() {
         let mut m = Music::new(48000).unwrap();
-        let song = if m.has_koana() {
-            m.tracks.pop().unwrap()
+        let song = if let Some(index) = m.index_of(Song::Koana as u8) {
+            m.tracks.remove(index)
         } else {
             // Für die Positionsprüfung genügt ein Teil des dekodierten Mix 1.
             let t = &mut m.tracks[0];
             Track {
+                song: Song::Koana,
                 audio: t.audio.split_off((40. * t.rate) as usize),
                 downbeat: KOANA_START,
                 repeat: KOANA_START - CROSSFADE_SECS,

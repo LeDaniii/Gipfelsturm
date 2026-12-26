@@ -3,6 +3,17 @@ use super::*;
 impl Game {
     pub(super) fn music_label(&self) -> &'static str {
         match self.selected_music() {
+            Song::VentDuValais => "B   Nationale – Vent du Valais",
+            Song::EngadinerSturm => "B   Corviglia – Engadiner Sturm",
+            Song::Stahlkante => "B   Kandahar – Stahlkante",
+            Song::Eisenwind => "B   Zauchensee – Eisenwind",
+            Song::TamboursEclipse => "B   Les Tambours de l’Éclipse",
+            Song::VolaSulleTofane => "B   Cortina – Vola sulle Tofane",
+            Song::FjelletKaller => "B   Kvitfjell – Fjellet kaller",
+            Song::AboveTheDivide => "B   Birds of Prey – Above the Divide",
+            Song::TremaLaValle => "B   Stelvio – Trema la valle",
+            Song::AlzaLaVoce => "B   Saslong – Alza la voce",
+            Song::RufInsTal => "B   Lauberhorn – Ruf ins Tal",
             Song::Koana => "B   Wer geht heit hoam? (Koana!)",
             Song::Herzschlag => "B   Herzschlag am Hahnenkamm",
             Song::Mix1 => "B   Hundertvierzig    /    Mix 1",
@@ -340,7 +351,7 @@ impl Game {
                         },
                     ),
                     if course::slalom() {
-                        ("H", "Goldene Fahrspur ein- oder ausblenden")
+                        ("H", "Tormarkierung oder Torvorschau")
                     } else {
                         ("L", "Zum Slalom, nochmals L zur Streckenwahl")
                     },
@@ -905,12 +916,12 @@ impl Game {
             );
             let hint = if course::slalom() {
                 match (self.race_view, self.slalom_help) {
-                    (RaceView::Chase, true) => "2× C   Helmkamera     H   Spur aus",
-                    (RaceView::Chase, false) => "2× C   Helmkamera     H   Spur ein",
-                    (RaceView::Near, true) => "C   Helmkamera     H   Spur aus",
-                    (RaceView::Near, false) => "C   Helmkamera     H   Spur ein",
-                    (RaceView::Helmet, true) => "C   Verfolger     H   Spur aus",
-                    (RaceView::Helmet, false) => "C   Verfolger     H   Spur ein",
+                    (RaceView::Chase, true) => "2× C   Helmkamera     H   Vorschau",
+                    (RaceView::Chase, false) => "2× C   Helmkamera     H   Torhilfe",
+                    (RaceView::Near, true) => "C   Helmkamera     H   Vorschau",
+                    (RaceView::Near, false) => "C   Helmkamera     H   Torhilfe",
+                    (RaceView::Helmet, true) => "C   Verfolger     H   Vorschau",
+                    (RaceView::Helmet, false) => "C   Verfolger     H   Torhilfe",
                 }
             } else if self.helmet_available() {
                 match self.race_view {
@@ -945,20 +956,27 @@ impl Game {
                 WHITE,
             );
             c.label("km/h", w - 110., 68., 19., ICE);
-            c.plate(36., h - 77., 286., 44., DARK, 0.78);
+            let width = if self.options.gate_counter {
+                286.
+            } else {
+                212.
+            };
+            c.plate(36., h - 77., width, 44., DARK, 0.78);
             c.fit(section(r.s), 54., h - 48., 21., 174., WHITE);
-            c.right(
-                0,
-                &format!(
-                    "{:02}/{}",
-                    (r.next_gate + 1).min(gates().len()),
-                    gates().len()
-                ),
-                303.,
-                h - 48.,
-                17.,
-                ICE,
-            );
+            if self.options.gate_counter {
+                c.right(
+                    0,
+                    &format!(
+                        "{:02}/{}",
+                        (r.next_gate + 1).min(gates().len()),
+                        gates().len()
+                    ),
+                    303.,
+                    h - 48.,
+                    17.,
+                    ICE,
+                );
+            }
             if course::slalom() && !self.slalom_help {
                 self.slalom_guide(c);
             }
@@ -1074,7 +1092,7 @@ impl Game {
                         155.
                     };
                     c.plate(48., y, 176., 31., DARK, 0.88);
-                    c.label("[H]   FAHRSPUR", 64., y + 22., 16., GOLD);
+                    c.label("[H]   TORHILFE", 64., y + 22., 16., GOLD);
                 } else if course::slalom() {
                     self.slalom_guide(c);
                 } else {
@@ -1122,30 +1140,34 @@ impl Game {
             );
         }
         let x = w * 0.5;
-        c.plate(x - 180., 33., 350., 55., DARK, 0.81);
-        c.label(
-            &format!(
-                "TOR  {:02} / {}",
-                (r.next_gate + 1).min(gates().len()),
-                gates().len()
-            ),
-            x - 151.,
-            64.,
-            19.,
-            WHITE,
-        );
-        c.right(
-            0,
-            &format!("{:.0} m bis Ziel", length() - r.s),
-            x + 149.,
-            64.,
-            19.,
-            ICE,
-        );
-        c.rect(x - 156., 76., 304., 4., 0x668097, 1.);
-        c.rect(x - 156., 76., 304. * r.s / length(), 4., FIRE, 1.);
+        let distance = format!("{:.0} m bis Ziel", length() - r.s);
+        let bar = if self.options.gate_counter {
+            304.
+        } else {
+            154.
+        };
+        let left = x - bar * 0.5;
+        c.plate(left - 24., 33., bar + 48., 55., DARK, 0.81);
+        if self.options.gate_counter {
+            c.label(
+                &format!(
+                    "TOR  {:02} / {}",
+                    (r.next_gate + 1).min(gates().len()),
+                    gates().len()
+                ),
+                left,
+                64.,
+                19.,
+                WHITE,
+            );
+            c.right(0, &distance, left + bar, 64., 19., ICE);
+        } else {
+            c.mid(0, &distance, x, 64., 19., ICE);
+        }
+        c.rect(left, 76., bar, 4., 0x668097, 1.);
+        c.rect(left, 76., bar * r.s / length(), 4., FIRE, 1.);
         for s in splits() {
-            c.rect(x - 157. + 304. * s / length(), 74., 2., 8., WHITE, 1.);
+            c.rect(left - 1. + bar * s / length(), 74., 2., 8., WHITE, 1.);
         }
         if let Some(n) = &self.session {
             use crate::session::TimingPoint;
@@ -1203,7 +1225,7 @@ impl Game {
                 }
                 let top = if at.x > w - 358. {
                     98. + 35. * standings.len() as f32
-                } else if self.ttl > 0. {
+                } else if self.ttl > 0. || self.gate_flash > 0. {
                     190.
                 } else {
                     142.
@@ -1429,28 +1451,24 @@ impl Game {
             c.plate(39., y, 5., 31., color, 1.);
             c.label(label, 59., y + 22., 17., color);
         }
-        if self.ttl > 0. {
+        if self.ttl > 0. || self.gate_flash > 0. {
             let x = c.w * 0.5;
+            let count;
+            let (message, warning) = if self.ttl > 0. {
+                (self.feedback.as_str(), self.warning.is_some())
+            } else {
+                count = format!("TOR {:02}   /   {:02}", self.r.next_gate, gates().len());
+                (count.as_str(), false)
+            };
             c.plate(
                 x - 177.,
                 115.,
                 348.,
                 44.,
-                if self.warning.is_some() {
-                    0xe23418
-                } else {
-                    DARK
-                },
+                if warning { 0xe23418 } else { DARK },
                 0.91,
             );
-            c.mid(
-                1,
-                &self.feedback,
-                x,
-                147.,
-                30.,
-                if self.warning.is_some() { WHITE } else { MINT },
-            );
+            c.mid(1, message, x, 147., 30., if warning { WHITE } else { MINT });
         }
     }
 }

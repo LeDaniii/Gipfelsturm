@@ -14,7 +14,7 @@ struct Scene {
     slalom_guide: vec4f, // Rennmeter, untere Stange, Mitte x, halbe Breite oder negative Länge
     piste: vec4f, // Querposition, Rennmeter, halbe Breite, Slalomlauf 0/1 oder negative Abfahrtslänge
     jumps: vec4f, // vier markierte Absprungkanten oder im Slalom die Länge in x
-
+    wind: vec4f,
 };
 @group(0) @binding(0) var<uniform> scene: Scene;
 @group(0) @binding(1) var linear_s: sampler;
@@ -47,13 +47,43 @@ struct Pixel {
     @location(2) col: vec4f,
     @location(3) uv: vec2f,
     @location(4) @interpolate(flat) kind: u32,
+    @location(5) bend: f32,
+}
+struct Fabric {
+    p: vec3f,
+    n: vec3f,
+}
+fn flag(v:Vtx) -> Fabric {
+    let axis=scene.wind.xyz;
+    let across=vec3f(-axis.z,0.,axis.x);
+    let time=scene.eye.w;
+    let u=v.uv.x;
+    let y=v.uv.y;
+    let width=v.col.x;
+    // Weite Böen spannen den Stoff, kleine Wellen laufen bis zum Saum.
+    let gust=sin(1.43*time-dot(v.pos.xz,vec2f(0.065,0.023)));
+    let tension=saturate(0.53+0.29*gust+0.23*scene.weather.w-0.18*scene.weather.z);
+    let phase=dot(v.pos.xz,vec2f(0.38,0.21));
+    let wave=8.3*u-5.8*time+phase+1.23*y;
+    let flutter=15.7*u-9.3*time+1.9*phase-2.7*y;
+    let amp=(0.073-0.026*tension)*(0.86+0.28*y);
+    let lateral=amp*sin(wave)+0.014*u*sin(flutter);
+    let span=0.862+0.083*tension;
+    let fall=(0.29-0.23*tension)*(0.45+0.55*u)-0.036*sin(wave-1.1);
+    let p=v.pos+width*u*(axis*span+across*lateral-vec3f(0.,fall,0.));
+    // Tangente der beiden Wellen. Die Normale wandert mit der Falte mit.
+    let slope=lateral+u*(8.3*amp*cos(wave)+0.014*(sin(flutter)+15.7*u*cos(flutter)));
+    let twist=width/v.col.y*u*(1.23*amp*cos(wave)-0.0378*u*cos(flutter));
+    return Fabric(p,normalize(across*span-axis*slope+vec3f(0.,twist,0.)));
 }
 fn world(v: Vtx, light:bool) -> vec3f {
     if v.kind>=32. && v.kind<=34. {
-        let u=(fract(abs(v.uv.x)+scene.eye.w*sign(v.uv.x)*0.022)-0.5)*192.;
-        let t=fract(u/64.+0.5);
-        let y=0.038*u-7.6*t*(1.-t);
-        return v.pos+vec3f(cos(v.uv.y)*u,y,-sin(v.uv.y)*u);
+        // Je ein 64-m-Feld pro Kabinenabstand. Gleiche Phase auf allen
+        // Feldern eines Strangs, dadurch nahtloser Lauf über die Stützen.
+        let dir=vec2f(cos(v.uv.y),-sin(v.uv.y));
+        let t=fract(0.066*scene.eye.w+dot(dir,vec2f(0.23,0.11))+0.12);
+        let y=v.uv.x*t-7.6*t*(1.-t);
+        return v.pos+vec3f(dir.x*64.*t,y,dir.y*64.*t);
     }
     if v.kind==35. {
         let ray=normalize(scene.eye.xyz-v.pos);
@@ -66,13 +96,14 @@ fn world(v: Vtx, light:bool) -> vec3f {
         let t=scene.eye.w*(3.46+0.009*v.uv.y)+v.uv.y;
         return v.pos+v.uv.x*v.uv.x*vec3f(0.085*cos(t),0.05*sin(t*2.),0.138*sin(t));
     }
-    if v.kind==37. {
-        let q=v.uv.x;
-        let wind=scene.eye.w*3.1-v.pos.x*0.28-v.pos.z*0.27-q*9.;
-        return v.pos+q*vec3f(0.06*cos(wind),0.076*sin(wind*0.91)-q*0.088,0.18*sin(wind));
-    }
+    if v.kind==37. {return flag(v).p;}
     if v.kind==4. {
-        return v.pos+vec3f(0.,0.,sin(3.14159*v.uv.x)*0.053*sin(v.uv.x*9.+v.pos.x+scene.eye.w*3.7));
+        // Das Tor ist an beiden Stangen fixiert. Nur der quer zum Tuch
+        // gerichtete Windanteil baucht die Mitte des Panels aus.
+        let u=v.uv.x;
+        let pressure=dot(v.n,scene.wind.xyz);
+        let ripple=sin(v.pos.x*5.2+v.pos.z*0.22-scene.eye.w*5.8);
+        return v.pos+v.n*(4.*u*(1.-u)*pressure*(0.059+0.023*ripple));
     }
     if v.kind==2. || v.kind==49. {
         var toEye=scene.eye.xyz-v.pos;
@@ -83,8 +114,21 @@ fn world(v: Vtx, light:bool) -> vec3f {
     return v.pos;
 }
 @vertex fn vertex(v:Vtx)->Pixel{
+    if v.kind==37. {
+        let cloth=flag(v);
+        return Pixel(scene.vp*vec4f(cloth.p-scene.eye.xyz,1.),cloth.p,cloth.n,v.col,v.uv,37u,0.);
+    }
     let p=world(v,false);
-    return Pixel(scene.vp*vec4f(p-scene.eye.xyz,1.),p,v.n,v.col,v.uv,u32(v.kind));
+    var col=v.col;
+    var bend=0.;
+    if v.kind==1. {
+        // snow_profile: Eis, Kantendruck im ersten und im zweiten Lauf.
+        let profile=u32(v.col.g);
+        let shift=select(8u,16u,scene.piste.w>0.5);
+        bend=(f32((profile>>shift)&255u)-127.)/127.;
+        col.g=f32(profile&255u)/255.;
+    }
+    return Pixel(scene.vp*vec4f(p-scene.eye.xyz,1.),p,v.n,col,v.uv,u32(v.kind),bend);
 }
 struct ShadowPixel{
     @builtin(position) clip: vec4f,
@@ -165,6 +209,30 @@ fn noise(p:vec2f)->f32{
 }
 @fragment fn mist_f(i:Pixel)->@location(0) vec4f{
     if i.kind==3u {return catch_net(i);}
+    if i.kind==54u {
+        // Feiner Triebschnee. Die langen Fasern ziehen mit der Böe,
+        // während sich der lockere Rand in kleinen Wirbeln auflöst.
+        let h=i.uv.y;
+        let u=i.uv.x;
+        let grain=i.col.x+17.3*i.col.y;
+        let eddy=noise(vec2f(grain*0.39,h*3.1+i.col.y));
+        let v=h+0.18*(eddy-0.5)+0.029*i.col.z;
+        let thread=noise(vec2f(grain*1.7,v*24.));
+        let particle=noise(vec2f(grain*3.8,v*63.));
+        let skirt=smoothstep(0.,0.22,h)*(1.-smoothstep(0.19,1.,h));
+        let fade=smoothstep(0.,0.12,u)*(1.-smoothstep(0.61,1.,u));
+        let dist=distance(scene.eye.xyz,i.p);
+        let weight=skirt*fade*smoothstep(1.4,5.6,dist)*i.col.a;
+        let streaks=smoothstep(0.37,0.78,thread*0.55+eddy*0.45);
+        let a=weight*(0.045+0.78*streaks)*(0.47+particle);
+        let back=smoothstep(0.05,0.86,dot(normalize(i.p-scene.eye.xyz),scene.sun.xyz));
+        let tint=mix(vec3f(1.45,1.52,1.61)+back*vec3f(0.31,0.21,0.10),
+                     vec3f(0.81,0.94,1.19),scene.daylight.y);
+        // Am Fuß der Verwehung bleibt ein kühler, durchlässiger Saum.
+        let foot=1.-smoothstep(0.05,0.30,v);
+        let shade=mix(vec3f(0.49,0.62,0.79),vec3f(0.26,0.37,0.54),scene.daylight.y);
+        return vec4f(mix(tint,shade,foot), min(0.47,a));
+    }
     if i.kind==51u {
         // Verdichtete Rille, aufgeworfener Schnee und quer verwischter Abrieb.
         let slip=abs(i.col.y);
@@ -397,7 +465,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
     let f=saturate(dot(n,view));
     let rim=pow(1.-f,4.);
     let spec=saturate(dot(h,n));
-    if k==37u && scene.sun.w>=7. {
+    if k==37u {
         let red=vec3f(0.747,0.008,0.037);
         let blue=vec3f(0.009,0.049,0.196);
         let white=vec3f(0.953,0.979,1.);
@@ -414,16 +482,23 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             c=select(select(blue,white,dist>1.),red,dist>2.);
         } else if scene.sun.w==15. {
             c=select(white,blue,abs(uv.x-0.36)<0.085 || abs(uv.y-0.5)<0.135);
-        } else if scene.sun.w==16. || scene.sun.w==17. {
-            let q=abs(uv-vec2f(0.5))*vec2f(1.59,1.);
-            c=select(red,white,min(q.x,q.y)<0.091 && max(q.x,q.y)<0.32);
-        } else if scene.sun.w==11. || scene.sun.w==12. || scene.sun.w==13. || scene.sun.w==18. {
+        } else if scene.sun.w==1. || scene.sun.w==5. || scene.sun.w==6. || scene.sun.w==16. || scene.sun.w==17. {
+            let q=abs(uv-vec2f(0.5));
+            let crossEdge=max(min(q.x,q.y)-0.10,max(q.x,q.y)-1./3.);
+            let aa=clamp(0.5*fwidth(crossEdge),0.001,0.06);
+            c=mix(white,red,smoothstep(-aa,aa,crossEdge));
+        } else if scene.sun.w==4. {
+            c=select(select(vec3f(0.038,0.052,0.072),red,uv.y>1./3.),vec3f(1.,0.74,0.061),uv.y>2./3.);
+        } else if scene.sun.w==0. || scene.sun.w==11. || scene.sun.w==12. || scene.sun.w==13. || scene.sun.w==18. {
             c=select(red,white,abs(uv.y-0.5)<1./6.);
         } else {
-            let left=select(blue,vec3f(0.003,0.297,0.157),scene.sun.w==9. || scene.sun.w==14.);
+            let left=select(blue,vec3f(0.003,0.297,0.157),scene.sun.w!=10.);
             c=select(select(left,white,uv.x>1./3.),red,uv.x>2./3.);
         }
-        c*=0.86+0.12*cos(uv.x*9.-scene.eye.w*3.1+p.x*0.28+p.z*0.27);
+        // Durchscheinendes Tuch mit doppelt gelegtem Saum, beidseitig lesbar.
+        let hem=min(min(uv.y,1.-uv.y),min(uv.x*0.52,1.-uv.x));
+        let fold=abs(dot(n,sun));
+        c*=0.69+0.29*fold+0.09*abs(dot(n,view))-0.12*(1.-smoothstep(0.007,0.021,hem));
     } else if k==1u {
         let x=abs(uv.x);
         let s=uv.y;
@@ -454,9 +529,11 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         // verschwinden unter Neuschnee und laufen zum Pistenrand hin aus.
         let racing_line=select(i.col.r,i.col.b,scene.piste.w>0.5);
         let axis=uv.x-racing_line;
-        let traffic=(1.-edge)*(1.-soft*0.87)*(1.-smoothstep(13.,52.,dist));
-        let cuts=edge_marks(vec2f(axis,s),wind)*traffic;
-        let wear=race_wear(uv,axis,dist,fwidth(axis));
+        let pressure=abs(i.bend);
+        let traffic=(1.-edge)*(1.-soft*0.79)*(1.-smoothstep(20.,64.,dist));
+        let turn=vec2f(axis,s);
+        let cuts=edge_marks(turn,i.bend*traffic,fwidth(turn),wind)*traffic;
+        let wear=race_wear(uv,axis,dist,pressure);
         // Auf blankem Schnee bleibt wenig von der Riffelung der Pistenraupe.
         // Der weich aufgeschobene Rand fängt dagegen grobe Schneekörner auf.
         let hard=wear.polish*(1.-soft*0.82);
@@ -498,7 +575,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         let ambient=mix(0.48+0.52*terrain.y,1.,light*0.63);
         let ao=contact(p)*ambient*(1.-0.122*edge-0.084*abs(n.x));
         let sheen=snow_lighting(normal,light,highlights,scatter);
-        let trafficPolish=traffic*(1.-smoothstep(1.1,4.2,abs(axis)))*smoothstep(0.15,0.79,sheet+0.37*marks.r);
+        let trafficPolish=pressure*traffic*(1.-smoothstep(1.1,4.2,abs(axis)))*smoothstep(0.15,0.79,sheet+0.37*marks.r);
         let ice_area=i.col.g*(1.-scene.weather.y)*(1.-0.68*scene.daylight.x);
         let glazing=mix(max(ice_area,0.43*trafficPolish+0.23*cuts.x),1.,scene.weather.x);
         let icePatch=glazing*(1.-edge)*mix(smoothstep(0.13,0.67,sheet+0.14*wind.x),0.92,0.68*scene.weather.x);
@@ -511,18 +588,18 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         let reflec=pow(max(0.,dot(reflect(-view,normal),sun)),56.);
         c+=glaze*(0.39*reflec+0.051*sheet)*vec3f(0.76,0.93,1.);
         let fromLine=abs(uv.x-racing_line+wind.r*0.14);
-        let packed=1.-smoothstep(1.34,4.35,fromLine);
-        let rut=smoothstep(1.47,1.76,fromLine)*(1.-smoothstep(1.76,2.1,fromLine));
+        let packed=pressure*(1.-smoothstep(1.34,4.35,fromLine));
+        let rut=pressure*smoothstep(1.47,1.76,fromLine)*(1.-smoothstep(1.76,2.1,fromLine));
         let crust=mix(vec3f(1.02,1.028,1.045)+vec3f(0.07*wind.x),vec3f(0.675,0.821,0.94),packed);
         c*=mix(vec3f(1.),crust-vec3f(0.065*rut),scene.weather.y*(1.-edge));
         let pale=sin(diff*2.35)+0.5*sin(5.1*diff+1.13);
         c*=(0.986+0.042*(sheet-0.5)-0.009*pale)*mix(1.,relief.b/0.923,0.71*groom);
-        c*=1.-0.182*cuts.x+0.13*cuts.y;
+        c*=vec3f(1.)-vec3f(0.31,0.274,0.228)*cuts.x+0.164*cuts.y;
         // Lichtkante an der Kuppe, unmittelbar dahinter die dunklere Mulde.
         // Auch im diffusen Flutlicht sind die Lastwechsel dadurch lesbar.
         let loose=wear.bank*(0.87+0.31*marks.y+0.19*micro.y);
         let ridge=0.134*wear.wave-0.16*wear.gradient.y;
-        c*=1.+ridge+loose*0.12-0.175*wear.groove-0.19*wear.gradient.x;
+        c*=1.+ridge+loose*0.12-0.19*wear.gradient.x;
         c+=vec3f(0.07,0.085,0.109)*loose*smoothstep(0.36,0.88,crystal);
         let scraped=pow(saturate(dot(normal,h)),42.);
         c+=vec3f(0.18,0.21,0.27)*scraped*light*(trafficPolish+0.8*cuts.x+0.64*hard);
@@ -560,7 +637,7 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         if k==4u {
             let peaks=min(abs(abs(q.x+0.23)*1.57-0.38-q.y),abs(abs(q.x-0.20)*1.57-0.53-q.y));
             if peaks<0.135 && q.y<0.37 && abs(q.x)<0.74 {c=vec3f(1.);}
-            c*=0.946+0.039*sin(q.x*4.)+0.039*cos(q.x*9.+scene.eye.w*3.7);
+            c*=0.946+0.039*sin(q.x*4.)+0.039*cos(p.x*5.2+p.z*0.22-scene.eye.w*5.8);
             if abs(q.y)>0.88 {c*=0.74;}
         } else {
             let column=floor(uv.y/7.);
@@ -781,22 +858,22 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             let gleam=pow(saturate(0.89+0.11*reflection.y),11.);
             c+=vec3f(0.071,0.093,0.119)*gleam*(1.-0.67*rim);
         }else if k==31u {
-            // Geprägtes Leder und zwei helle, versetzte Steppnähte am Griff.
+            // Lokale Nähte am gefütterten Rennhandschuh. Die Steppstiche
+            // laufen entlang der Teile und verschwinden unter Pixelgröße.
             let leather=textureSample(cliff_n,linear_s,uv*11.).xy-0.5;
             let mm=uv*1000.;
-            let seam=mm.y-0.29*mm.x+0.0017*mm.x*mm.x;
-            let line=abs(abs(seam-14.)-1.6);
             let resolution=length(fwidth(mm));
-            let dash=1.-smoothstep(0.31,0.48,abs(fract(mm.x*0.244)-0.5));
-            let close=1.-smoothstep(0.65,1.9,resolution);
-            let stitches=(1.-smoothstep(0.12,0.54,line))*dash;
-            let trim=1.-smoothstep(0.14,0.94,abs(seam-14.));
-            let panel=smoothstep(15.,17.,seam)*(1.-smoothstep(25.,26.,seam));
-            let glint=pow(saturate(spec+leather.x*0.27),26.);
-            let pores=0.27*leather.y+0.09*(noise(mm*1.04)-0.5);
-            c*=1.13+pores+0.42*panel-0.73*trim;
-            c+=vec3f(0.081,0.103,0.139)*(rim+0.17+leather.x*0.32);
-            c+=vec3f(0.281,0.321,0.366)*(stitches*close+glint*vis*0.5);
+            let offset=select(0.,0.5,mm.y>0.);
+            let dash=1.-smoothstep(0.29,0.48,abs(fract(mm.x*0.235+offset)-0.5));
+            let thread=(1.-smoothstep(0.18,0.53,abs(abs(mm.y)-2.)))*dash;
+            let close=1.-smoothstep(0.58,2.18,resolution);
+            let seam=1.-smoothstep(0.16,1.19,abs(mm.y));
+            let glint=pow(saturate(spec+leather.x*0.19),27.);
+            let grain=0.17*leather.y+0.084*(noise(mm*1.04)-0.5)*close;
+            let pale=smoothstep(0.43,0.78,min(min(base.r,base.g),base.b));
+            c*=1.06+grain-0.34*seam-0.16*pale;
+            c+=vec3f(0.055,0.068,0.082)*(rim+leather.x*0.28);
+            c+=vec3f(0.22,0.224,0.245)*(thread*close+glint*vis*gloss*2.);
         }else if k==21u || k==26u || k==22u {
             // Kaschierter Stoff mit Köperbindung, Falten und streifendem
             // Glanz. Einzelne Fäden nur rendern, solange sie auflösbar sind.
@@ -888,14 +965,10 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
         if k==8u {factor=vec3f(0.91,0.94,1.);}
         if k==47u && c.r>0.87 && c.r>c.g*1.21 {factor=vec3f(0.94,0.895,0.811);}
         c=c*factor+reflection*vec3f(0.115,0.145,0.155);
-        // Die Spur nutzt die im Schneenetz gespeicherte Fahrlinie. Auch am
-        // Steilhang verschwindet sie dadurch hinter Kuppen und Schifahrern.
-        if k==1u && scene.slalom_guide.y>0. {
+        // Nur das nächste Tor markieren. Der Schnee zwischen den Toren
+        // bleibt für die natürlichen Kantenschnitte frei.
+        if k==1u && scene.slalom_guide.y>0. && scene.slalom_guide.w!=0. {
             let guide=scene.slalom_guide;
-            let ahead=uv.y-guide.x;
-            let lateral=abs(uv.x-select(i.col.r,i.col.b,scene.piste.w>0.5));
-            let finish=select(1.,1.-smoothstep(-0.4,0.,uv.y-guide.y),guide.w==0.);
-            let visibility=smoothstep(-0.55,0.65,ahead)*(1.-smoothstep(10.,25.,ahead))*finish;
             let amber=vec3f(1.,0.715,0.025)*(0.81+0.19*saturate(c.g));
             let ink=vec3f(0.045,0.115,0.185);
             // Bei geschlossenen Toren liegt die Linie längs zwischen beiden Stangen.
@@ -907,17 +980,10 @@ fn lit(base:vec3f,n:vec3f,vis:f32)->vec3f{
             let span=select(guide.w,-0.5*guide.w,vertical);
             if inside<span {
                 let dash=1.-smoothstep(0.28,0.35,abs(fract(inside/0.49+0.5)-0.5));
-                c=mix(c,ink,0.51*dash*(1.-smoothstep(0.123,0.193,gate)));
-                c=mix(c,amber,0.92*dash*(1.-smoothstep(0.066,0.115,gate)));
+                let fade=1.-smoothstep(14.,25.,guide.y-guide.x);
+                c=mix(c,ink,0.39*dash*fade*(1.-smoothstep(0.078,0.14,gate)));
+                c=mix(c,amber,0.82*dash*fade*(1.-smoothstep(0.036,0.084,gate)));
             }
-            let soft=1.-smoothstep(0.32,0.61,lateral);
-            let edge=1.-smoothstep(0.33,0.39,lateral);
-            let middle=1.-smoothstep(0.255,0.295,lateral);
-            let stripe=abs(fract((uv.y+1.08*lateral)/3.3)-0.5)*3.3;
-            let arrow=(1.-smoothstep(0.092,0.146,stripe))*(1.-smoothstep(0.21,0.272,lateral));
-            c=mix(c,amber,0.28*visibility*soft);
-            let stripe_color=mix(mix(ink,amber,middle),ink,0.94*arrow);
-            c=mix(c,stripe_color,visibility*edge*(0.68+0.18*middle));
         }
         if k==42u {
             let bounce=max(dot(n,normalize(vec3f(0.46,0.78,0.31))),0.);

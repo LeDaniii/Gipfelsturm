@@ -1,6 +1,6 @@
 //! Crans-Montana. Die Piste und der Nationale Express liegen in LV95.
 //! Der lokale Ursprung ist E 2604000, N 1131500 bei 2514 m.
-use crate::saslong::{flag, panel, place, stand};
+use crate::saslong::{panel, place, stand};
 use crate::{geometry::*, race::*};
 use glam::{vec3, Vec3};
 
@@ -110,7 +110,7 @@ fn arch(m: &mut Mesh, s: f32, row: u8) {
             0.51,
             PETROL,
         );
-        flag(m, at + Vec3::Y * 8.3, side, 4.1);
+        flags::mast(m, at + Vec3::Y * 8.3, 4.1);
         for i in 0..3 {
             let h = 2.2 + i as f32 * 0.33;
             m.block(at + Vec3::Y * h, vec3(1.47, 0.1, 1.41), WHITE);
@@ -140,17 +140,6 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
     }
     if here(1622.) {
         place(m, 1622., |m| marmottes(m, 1622.));
-    }
-    for i in 0..56 {
-        let s = 23. + 64. * i as f32;
-        if here(s) {
-            place(m, s, |m| {
-                for side in [-1., 1.] {
-                    let x = side * (half_width(s) + 1.4);
-                    flag(m, vec3(x, x * frame(s).bank, 0.), side, 4.45);
-                }
-            });
-        }
     }
     for (i, g) in crate::audience::groups(crate::course::Track::Nationale)
         .iter()
@@ -185,14 +174,18 @@ struct Span {
     start: Vec3,
     end: Vec3,
     right: Vec3,
+    end_right: Vec3,
     sag: f32,
     offset: f32,
     len: f32,
 }
 impl Span {
-    fn at(self, u: f32, side: f32) -> Vec3 {
-        self.start.lerp(self.end, u) + self.right * (side * 2.83)
-            - Vec3::Y * (4. * u * (1. - u) * self.sag)
+    fn lane(self, side: f32) -> crate::alpen::Cable {
+        crate::alpen::Cable {
+            a: self.start + self.right * (side * 2.83),
+            b: self.end + self.end_right * (side * 2.83),
+            sag: self.sag,
+        }
     }
 }
 
@@ -241,15 +234,21 @@ fn cable() -> &'static [Span] {
         for (p, h) in points.iter_mut().zip(tops) {
             p.y += h;
         }
+        // Beide Felder treffen sich an derselben Seilscheibe, auch wenn
+        // die vermessene Achse an der Stütze leicht abknickt.
+        let axis = |a: Vec3, b: Vec3| (b - a).cross(Vec3::Y).normalize();
         let mut offset = 0.;
         points
             .windows(2)
-            .map(|p| {
+            .enumerate()
+            .map(|(i, p)| {
                 let len = p[0].distance(p[1]);
+                let right = axis(p[0], p[1]);
                 let seg = Span {
                     start: p[0],
                     end: p[1],
-                    right: (p[1] - p[0]).cross(Vec3::Y).normalize(),
+                    right,
+                    end_right: points.get(i + 2).map_or(right, |&q| axis(p[1], q)),
                     sag: len * 0.016,
                     offset,
                     len,
@@ -265,49 +264,81 @@ pub(super) fn towers(m: &mut Mesh) {
     let route = cable();
     for (i, seg) in route.iter().enumerate() {
         for side in [-1., 1.] {
-            for j in 0..12 {
-                m.beam(
-                    seg.at(j as f32 / 12., side),
-                    seg.at((j + 1) as f32 / 12., side),
-                    0.065,
-                    INK,
-                );
-            }
+            seg.lane(side).draw(m);
         }
         for top in [Some(seg.start), (i + 1 == route.len()).then_some(seg.end)]
             .into_iter()
             .flatten()
         {
-            let h = top.y - crate::streif::lidar(top.x, top.z) + 4.;
-            m.beam(top - Vec3::Y * h, top - Vec3::Y * 0.35, 0.82, STEEL);
+            let post = i + usize::from(top == seg.end);
+            let foot = top.with_y(crate::streif::lidar(top.x, top.z));
+            if post == 0 || post == route.len() {
+                let outward = seg.right.cross(Vec3::Y) * if post == 0 { 1. } else { -1. };
+                crate::alpen::terminal(m, top, outward, 2.83, foot.y);
+                continue;
+            }
+            m.beam(foot - Vec3::Y * 6., top - Vec3::Y * 0.35, 0.82, STEEL);
+            m.block(foot - Vec3::Y * 2., vec3(1.86, 5.3, 1.86), 0x92999f);
             let back = seg.right.cross(Vec3::Y);
             m.prism(
                 top - Vec3::Y * 0.51,
-                seg.right * 7.12,
+                seg.right * 5.36,
                 Vec3::Y * 0.49,
                 back * 0.79,
                 rgb(INK),
             );
             for side in [-1., 1.] {
                 let p = top + seg.right * (side * 2.83);
-                m.beam(top - Vec3::Y * 3., p - Vec3::Y * 0.57, 0.26, STEEL);
+                let hub = p - seg.right * (side * 0.25);
+                m.beam(top - Vec3::Y * 1.59, hub - Vec3::Y * 0.57, 0.22, STEEL);
                 m.prism(
-                    p - Vec3::Y * 0.18,
-                    seg.right * 0.31,
-                    Vec3::Y * 0.26,
-                    back * 3.35,
+                    hub - Vec3::Y * 0.35,
+                    seg.right * 0.22,
+                    Vec3::Y * 0.34,
+                    back * 2.85,
                     rgb(STEEL),
                 );
+                // Die Rollen folgen der Seilneigung beiderseits des Masts.
+                for (field, end) in [(post.checked_sub(1), true), (Some(post), false)] {
+                    let Some(span) = field.and_then(|j| route.get(j)) else {
+                        continue;
+                    };
+                    for d in [0.34, 1.02] {
+                        let u = d / span.len;
+                        let q = span.lane(side).at(if end { 1. - u } else { u });
+                        let axle = q - Vec3::Y * 0.22;
+                        m.beam(axle - seg.right * (0.32 * side), axle, 0.24, INK);
+                        m.beam(
+                            axle + seg.right * 0.10,
+                            axle - seg.right * 0.10,
+                            0.36,
+                            STEEL,
+                        );
+                        m.beam(
+                            axle - seg.right * (0.25 * side),
+                            hub - Vec3::Y * 0.42,
+                            0.13,
+                            STEEL,
+                        );
+                    }
+                }
             }
         }
     }
 }
 
-fn chair(m: &mut Mesh, at: Vec3, right: Vec3, passengers: bool) {
+pub(super) fn chair(m: &mut Mesh, at: Vec3, right: Vec3, passengers: bool) {
     let back = right.cross(Vec3::Y);
     let at = at - Vec3::Y * 3.32;
     let v = |x: f32, y: f32, z: f32| at + right * x + Vec3::Y * y + back * z;
-    m.beam(v(0., 3.34, 0.), v(0., 2.16, 0.25), 0.101, STEEL);
+    // Nach außen gekröpfter Tragarm fährt an der Rollenbatterie vorbei.
+    let elbow = v(0.44, 3.18, 0.);
+    m.beam(at + Vec3::Y * 3.32, elbow, 0.15, INK);
+    m.beam(elbow, v(0.44, 2.66, 0.10), 0.135, STEEL);
+    m.beam(v(0.44, 2.66, 0.10), v(0., 2.16, 0.25), 0.135, STEEL);
+    for sign in [-1., 1.] {
+        m.beam(v(0., 2.16, 0.25), v(sign * 1.86, 1.83, 0.25), 0.079, STEEL);
+    }
     m.beam(v(-1.88, 2.16, 0.25), v(1.88, 2.16, 0.25), 0.10, STEEL);
     for side in [-1., 1.] {
         m.beam(
@@ -362,9 +393,11 @@ pub fn express(m: &mut Mesh, s: f32, t: f32) {
         }
         for side in [-1., 1.] {
             let mut along = (t * 5.2 * side - span.offset).rem_euclid(43.);
+            let rope = span.lane(side);
             while along < span.len {
-                let pos = span.at(along / span.len, side);
-                if pos.distance(eye) < 355. {
+                let u = along / span.len;
+                if rope.at(u).distance(eye) < 355. {
+                    let pos = rope.grip(m, u);
                     chair(m, pos, side * span.right, side > 0.);
                 }
                 along += 43.;
@@ -428,16 +461,21 @@ mod tests {
     }
     #[test]
     fn express_clears_the_slope() {
-        Track::Nationale.during(|| {
-            assert!(!cable().is_empty());
-            for span in cable() {
-                for i in 0..=50 {
-                    for side in [-1., 1.] {
-                        let p = span.at(i as f32 / 50., side);
-                        assert!(p.y - crate::streif::lidar(p.x, p.z) > 7., "{p:?}");
+        for track in [Track::Nationale, Track::Kvitfjell] {
+            track.during(|| {
+                assert!(!cable().is_empty());
+                for side in [-1., 1.] {
+                    for pair in cable().windows(2) {
+                        assert_eq!(pair[0].lane(side).b, pair[1].lane(side).a);
+                    }
+                    for span in cable() {
+                        for i in 0..=50 {
+                            let p = span.lane(side).at(i as f32 / 50.);
+                            assert!(p.y - crate::streif::lidar(p.x, p.z) > 7., "{track:?} {p:?}");
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
     }
 }

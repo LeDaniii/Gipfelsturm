@@ -15,12 +15,16 @@ pub(super) enum Setting {
     Blur,
     Ghost,
     Guide,
+    GateCounter,
+    GateTone,
 }
 
 pub(super) struct Options {
     pub(super) open: bool,
     pub(super) drag: Option<usize>,
     pub(super) blur: bool,
+    pub(super) gate_counter: bool,
+    pub(super) gate_tone: bool,
     levels: [u8; 3],
     failed: bool,
 }
@@ -31,6 +35,8 @@ impl Default for Options {
             open: false,
             drag: None,
             blur: true,
+            gate_counter: false,
+            gate_tone: false,
             levels: [100; 3],
             failed: false,
         }
@@ -78,6 +84,8 @@ impl Game {
                 "bewegungsunschaerfe" if n <= 1 => self.options.blur = n == 1,
                 "geist" if n <= 1 => self.ghost = n == 1,
                 "slalomhilfe" if n <= 1 => self.slalom_help = n == 1,
+                "torzaehler" if n <= 1 => self.options.gate_counter = n == 1,
+                "zaehlton" if n <= 1 => self.options.gate_tone = n == 1,
                 _ => {}
             }
         }
@@ -91,8 +99,9 @@ impl Game {
             RaceView::Helmet => 2,
         };
         format!(
-            "gesamt={master}\nmusik={music}\neffekte={effects}\nkamera={camera}\nbewegungsunschaerfe={}\ngeist={}\nslalomhilfe={}\n",
-            self.options.blur as u8, self.ghost as u8, self.slalom_help as u8
+            "gesamt={master}\nmusik={music}\neffekte={effects}\nkamera={camera}\nbewegungsunschaerfe={}\ngeist={}\nslalomhilfe={}\ntorzaehler={}\nzaehlton={}\n",
+            self.options.blur as u8, self.ghost as u8, self.slalom_help as u8,
+            self.options.gate_counter as u8, self.options.gate_tone as u8
         )
     }
 
@@ -169,6 +178,11 @@ impl Game {
             Setting::Blur => self.options.blur = !self.options.blur,
             Setting::Ghost => self.ghost = !self.ghost,
             Setting::Guide => self.slalom_help = !self.slalom_help,
+            Setting::GateCounter => {
+                self.options.gate_counter = !self.options.gate_counter;
+                self.gate_flash = 0.;
+            }
+            Setting::GateTone => self.options.gate_tone = !self.options.gate_tone,
         }
         self.save_options();
     }
@@ -287,7 +301,7 @@ impl Game {
             WIDTH - 187.,
             41.,
         );
-        c.label("KAMERA & FAHRHILFEN", x + 2., y + 433., 21., ICE);
+        c.label("KAMERA & RENNEN", x + 2., y + 416., 21., ICE);
         let camera = match self.race_view {
             RaceView::Helmet if self.helmet_available() => "Helmkamera",
             RaceView::Near => "Nah",
@@ -304,41 +318,51 @@ impl Game {
             (Setting::Ghost, "Geist im Zeitfahren", toggle(self.ghost)),
             (
                 Setting::Guide,
-                "Fahrlinie im Slalom",
+                "Tormarkierung im Slalom",
                 toggle(self.slalom_help),
+            ),
+            (
+                Setting::GateCounter,
+                "Torzähler",
+                toggle(self.options.gate_counter),
+            ),
+            (
+                Setting::GateTone,
+                "Zählton am Tor",
+                toggle(self.options.gate_tone),
             ),
         ]
         .into_iter()
         .enumerate()
         {
-            let top = y + 447. + i as f32 * 55.;
+            let top = y + 428. + i as f32 * 43.;
             let focus = self.selected == self.buttons.len();
             self.buttons.push(Button {
                 act: Act::Setting(act),
                 pos: vec2(x, top),
-                size: vec2(WIDTH, 49.),
+                size: vec2(WIDTH, 38.),
             });
             c.plate(
                 x,
                 top,
                 WIDTH,
-                49.,
+                38.,
                 if focus { 0x214869 } else { 0x10304d },
                 0.95,
             );
             if focus {
-                c.plate(x, top, 5., 49., FIRE, 1.);
+                c.plate(x, top, 5., 38., FIRE, 1.);
             }
-            c.label(label, x + 24., top + 32., 22., WHITE);
+            c.label(label, x + 24., top + 26., 21., WHITE);
             c.right(
                 0,
                 value,
                 x + WIDTH - 55.,
-                top + 32.,
-                22.,
+                top + 26.,
+                21.,
                 if value == "Aus" { ICE } else { MINT },
             );
-            let tip = vec2(x + WIDTH - 21., top + 24.5);
+            let tip = vec2(x + WIDTH - 21., top + 19.);
             for sign in [-1., 1.] {
                 c.line(
                     tip + vec2(-7., sign * 7.),
@@ -408,6 +432,59 @@ mod tests {
             assert!(g.page == Page::Run);
         });
     }
+    #[test]
+    fn gate_settings_default_off_and_round_trip_independently() {
+        let mut game = Game::new(false);
+        assert!(!game.options.gate_counter && !game.options.gate_tone);
+        game.restore_options("musik=58\nslalomhilfe=1\n");
+        assert!(!game.options.gate_counter && !game.options.gate_tone);
+        for (setting, show, tone) in [
+            (Setting::GateCounter, true, false),
+            (Setting::GateTone, true, true),
+            (Setting::GateCounter, false, true),
+            (Setting::GateTone, false, false),
+        ] {
+            game.change_setting(setting, true);
+            let mut other = Game::new(false);
+            other.restore_options(&game.options_text());
+            assert_eq!(other.options.gate_counter, show);
+            assert_eq!(other.options.gate_tone, tone);
+            assert!(other.slalom_help);
+            assert_eq!(other.options.levels[1], 58);
+        }
+    }
+
+    #[test]
+    fn crossing_gates_does_not_depend_on_counter_or_tone() {
+        Sport::Schi.during(|| {
+            for course in [Track::Nationale, Track::Schladming] {
+                course.during(|| {
+                    for show in [false, true] {
+                        for tone in [false, true] {
+                            let mut game = Game::new(false);
+                            game.audio = Some(Audio::offline());
+                            game.options.gate_counter = show;
+                            game.options.gate_tone = tone;
+                            game.new_run();
+                            game.phase = Phase::Racing;
+                            game.r.time = 3.;
+                            game.r.s = gates()[0].s - 0.02;
+                            game.r.x = gates()[0].x;
+                            game.r.speed = 18.;
+                            game.update(STEP, Input::default());
+                            assert_eq!(
+                                (game.r.next_gate, game.r.missed, game.r.penalty),
+                                (1, 0, 0.)
+                            );
+                            assert_eq!(game.gate_flash > 0., show && !course.is_slalom());
+                            assert_eq!(game.audio.as_ref().unwrap().cue_pending(Cue::Gate), tone);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     #[test]
     fn restore_is_bounded_and_round_trips_without_io() {
         let mut game = Game::new(false);

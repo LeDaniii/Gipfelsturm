@@ -18,7 +18,7 @@ Mit **L** im Hauptmenü zum Slalom wechseln. Ein weiteres **L** oder **T** öffn
 
 **W** öffnet den Slalom-Weltcup gegen die KI. Die Saison beginnt in Schladming und endet in Flachau. Auf jedem Hang erwarten dich zwei unterschiedliche Torsetzungen. Die Fahrer starten einzeln im Sekundenabstand. Im zweiten Lauf beginnt der langsamste qualifizierte Fahrer, der schnellste startet zuletzt. Die Uhr läuft erst ab dem eigenen Startsignal. Beide Zeiten samt Strafen zählen. Nach einem Ausfall in Lauf eins geht es für dich am nächsten Ort weiter.
 
-Die **goldene Spur** führt auf allen sieben Hängen durch die nächsten Tore. Die zwei goldmarkierten Stangen gehören zum aktuellen Tor. **H** wechselt zwischen dieser Einsteigeransicht und der Minikarte mit Richtungspfeilen. Die Anzeige verändert weder Lenkung noch Zeitwertung.
+Im Slalom zeigt eine **kurze goldene Markierung** zwischen den Stangen die Durchfahrt am nächsten Tor. Zwischen den Toren siehst du die Kantenschnitte im Schnee. **H** wechselt zwischen dieser Einsteigeransicht und der Minikarte mit Richtungspfeilen. Die Anzeige verändert weder Lenkung noch Zeitwertung.
 
 Nach einer langsamen Kurve auf der Geraden **Shift halten**. Unter 25 km/h unterstützen beide Stöcke jeden Schlittschuhschritt. Darüber schiebst du mit den Beinen an, bis die Wirkung bei 40 km/h ausläuft. Mit gedrücktem **W** wechselst du dabei zurück in die Slalomhocke. Lenken und Bremsen unterbrechen den Schub. Der Start bleibt automatisch.
 
@@ -26,13 +26,13 @@ Auf der Planai folgen auf 596 m mit 214 Höhenmetern 65 Tore und 63 Richtungswec
 
 Auf allen sieben Slalomhängen federn die Beine bei hohem Druck ein. Beim Entlasten können die Schi nach vorn schnellen. In **Rücklage** greift die Schaufel kurz schwächer. **W** oder **↑** kurz neu drücken, um die Füße unter den Körper zu ziehen. Auch der Wechsel auf die Gegenkante hilft. Gehaltenes W bleibt die Hocke.
 
-Beide Läufe in **Schladming** enthalten je drei Haarnadeln, eine Dreiervertikale und zwei verzögerte Schwünge. Bei längs gesteckten Toren von außen anfahren und mit beiden Schispitzen zwischen den gleichfarbigen Stangen die Seite wechseln. Die goldene Spur zeigt die Linie für den jeweiligen Lauf. Die frühere Setzung behält ihre gespeicherten Zeiten und Geister. Die neue Setzung hat eine eigene Rangliste im Unterordner `Haarnadeln`.
+Beide Läufe in **Schladming** enthalten je drei Haarnadeln, eine Dreiervertikale und zwei verzögerte Schwünge. Bei längs gesteckten Toren von außen anfahren und mit beiden Schispitzen zwischen den gleichfarbigen Stangen die Seite wechseln. Bei diesen Toren verläuft die Markierung längs zum Hang. Die frühere Setzung behält ihre gespeicherten Zeiten und Geister. Die neue Setzung hat eine eigene Rangliste im Unterordner `Haarnadeln`.
 
 Höhenraster und kartierte Pisten bilden die Grundlage für die Hangprofile. Start, Ziel, Fahrwege und Rennlängen sind für das Spiel aufeinander abgestimmt. Die Quellen und Abweichungen sind pro Hang dokumentiert. Die beiden Planai-Läufe stehen in `src/slalom/planai.rs`, die übrigen Setzungen und die KI-Linie in `src/slalom.rs`.
 
 ## Schi und Rodel
 
-Auf **allen zwölf Schiabfahrten und sieben Slalomstrecken** wechselt **C** von der Verfolgerkamera zur Nahansicht, dann zur Helmkamera und zurück. Das geht schon im Countdown. Mit `Gipfelsturm.exe --schi --wengen --helmkamera` startest du zum Beispiel in Wengen mit Helmkamera. Auf der Rodel gibt es die Helmkamera auf der Streif. Auf den übrigen Rodelstrecken wechselst du zwischen Verfolgerkamera und Nahansicht. Mit `--schladming --helmkamera` ist die Helmsicht auf der Planai vorausgewählt. Im Slalom schaltet **H** auch in der Helmsicht zwischen goldener Fahrspur und Torvorschau um. Die Kamerawahl beeinflusst weder Fahrphysik noch Zeiten.
+Auf **allen zwölf Schiabfahrten und sieben Slalomstrecken** wechselt **C** von der Verfolgerkamera zur Nahansicht, dann zur Helmkamera und zurück. Das geht schon im Countdown. Mit `Gipfelsturm.exe --schi --wengen --helmkamera` startest du zum Beispiel in Wengen mit Helmkamera. Auf der Rodel gibt es die Helmkamera auf der Streif. Auf den übrigen Rodelstrecken wechselst du zwischen Verfolgerkamera und Nahansicht. Mit `--schladming --helmkamera` ist die Helmsicht auf der Planai vorausgewählt. Im Slalom schaltet **H** auch in der Helmsicht zwischen Tormarkierung und Torvorschau um. Die Kamerawahl beeinflusst weder Fahrphysik noch Zeiten.
 
 Auf den zwölf Schiabfahrten führen seitlich versetzte Tore auch auf flachen Gleitstücken zu Richtungswechseln. In **Beaver Creek** beschleunigst du auf Schi direkt aus dem Starthaus über die steilere Rampe im Flyway. Früh links zum ersten Tor ziehen und zum zweiten Tor rechts umlegen. Bis zum Steilhang bei The Brink geht die Rampe ins bisherige Profil über. In Kvitfjell vor dem Russisprung die Seite wechseln und die Schi vor dem Absprung gerade stellen.
 
@@ -40,7 +40,7 @@ Auf den zwölf Schiabfahrten führen seitlich versetzte Tore auch auf flachen Gl
 
 Je nach Linie triffst du auf andere Rillen. Beide Schi federn einzeln, die Beine fangen die Schläge ab. Du hörst die stärker belastete Kante. Beim Carven ziehen die Schi zwei schmale Spuren, beim Driften schaben sie den Schnee breit auf. Gegen Ende der Fahrt wird der Atem schneller.
 
-Die Helmkamera folgt der Blickrichtung mit leichter Verzögerung und beim Absprung der Flugbahn. Auf Schi gleichen die Beine die Schläge aus, der Blick bleibt ruhig. Auf der Rodel federt die Kamera bei der Landung ein. Im Zeitfahren bleiben Zeit, Tempo, Abschnitt und Tor am Bildrand. Die Streif behält ihre Bodenwellen, Eisstellen und engen Passagen. Auf den übrigen Abfahrten liegen die Wellen vor allem in den Kurven und an den Landestellen. In allen drei Ansichten reagieren Fahrer und Fahrgeräusch auf die Belastung durch Kuppen, Mulden und Landungen.
+Die Helmkamera folgt der Blickrichtung mit leichter Verzögerung und beim Absprung der Flugbahn. Auf Schi gleichen die Beine die Schläge aus, der Blick bleibt ruhig. Auf der Rodel federt die Kamera bei der Landung ein. Im Zeitfahren bleiben Zeit, Tempo und Abschnitt am Bildrand. Unter **Optionen → Kamera & Rennen** kannst du **Torzähler** und **Zählton am Tor** einzeln einschalten. Beide sind anfangs aus. Torfehler kosten weiter zwei Sekunden und werden sofort gemeldet. Stangenkontakte bleiben hörbar. Die Streif behält ihre Bodenwellen, Eisstellen und engen Passagen. Auf den übrigen Abfahrten liegen die Wellen vor allem in den Kurven und an den Landestellen. In allen drei Ansichten reagieren Fahrer und Fahrgeräusch auf die Belastung durch Kuppen, Mulden und Landungen.
 
 Auf allen zwölf Schiabfahrten fährst du zwischen den Zuschauertribünen durch den offenen Zielbogen. Die Stadionuhr stoppt an der Ziellinie. Danach schwingst du automatisch aus. Auch beim Nachtslalom in Schladming gibt es einen Auslauf. Auf der Streif bremst die Rodel in einem flacheren Bogen. Mit **Enter** kannst du den Auslauf überspringen.
 
@@ -173,11 +173,33 @@ Im Starthaus gibt es eine einzelne, mittig ausgerichtete Startspur. Die Uhr steh
 
 Auf der **Streif** hörst du bei Schi und Rodel **„Herzschlag am Hahnenkamm“** in der zweiten Suno-Fassung. Der Countdown führt zum kräftigen Einsatz beim Startsignal. Die Musik folgt auch der Streckenvorschau.
 
-In **Schladming** erreichen Musik und Tribünenjubel schon an den letzten Toren volle Lautstärke. Wenn das Spiel beim Start die optionale Datei `assets/wer-geht-heit-hoam.mp3` laden kann, wählt es dort automatisch **„Wer geht heit hoam? (Koana!)“** in der ersten Suno-Fassung. Die MP3 liegt dem Spiel nicht bei. Ohne sie läuft wie auf den übrigen Strecken „Gipfelsturm – Hundertvierzig“ in Mix 2.
+Auf der **Lauberhorn-Abfahrt in Wengen** läuft automatisch **„Lauberhorn – Ruf ins Tal“** in der ersten Fassung, wenn das Spiel beim Start `assets/lauberhorn-ruf-ins-tal.mp3` laden kann. Der erste kräftige Takt fällt auf das Startsignal. Im Wengener Slalom bleibt Mix 2 aktiv.
+
+Auf der **Saslong in Gröden** läuft **„Saslong – Alza la voce“** in der zweiten Fassung aus `assets/saslong-alza-la-voce.mp3`. Im Countdown ruft der Sänger, beim Startsignal antwortet die Tribüne.
+
+Auf der **Stelvio in Bormio** läuft **„Stelvio – Trema la valle“** in der zweiten Fassung aus `assets/stelvio-trema-la-valle.mp3`. Der Ruf „Bormio!“ führt im Countdown zum Beat beim Startsignal.
+
+Auf der **Kandahar in Garmisch** läuft **„Kandahar – Stahlkante“** in der Rennfassung Nr. 10 aus `assets/kandahar-stahlkante.mp3`. In der Streckenvorschau hörst du den Titel von Anfang an. Beim Startsignal setzt der volle Beat ein.
+
+Auf der **Corviglia in St. Moritz** läuft **„Corviglia – Engadiner Sturm“** in der fünften Fassung aus `assets/corviglia-engadiner-sturm.mp3`. In der Streckenvorschau hörst du den Titel von Anfang an. Die Zuschauer jubeln hier ohne zusätzliche Kuhglocken.
+
+Auf der **Nationale in Crans-Montana** läuft **„Nationale – Vent du Valais“** in der Walliser Fassung Nr. 4 aus `assets/nationale-vent-du-valais.mp3`. In der Streckenvorschau hörst du den Titel von Anfang an. Beim Startsignal setzt der kräftige Takt bei 18,8 Sekunden ein.
+
+In **Beaver Creek** läuft **„Birds of Prey – Above the Divide“** in der fünften Fassung aus `assets/beaver-creek-above-the-divide.mp3`. In der Streckenvorschau hörst du das Intro. Beim Rennen fällt der erste kräftige Takt aufs Startsignal.
+
+Auf der **Olympiabakken in Kvitfjell** läuft **„Kvitfjell – Fjellet kaller“** in der zweiten Fassung aus `assets/kvitfjell-fjellet-kaller.mp3`. In der Streckenvorschau hörst du das Intro. Der zweite kräftige Einsatz fällt auf Grün.
+
+Auf der **Olympia delle Tofane in Cortina** läuft **„Cortina – Vola sulle Tofane“** in der zweiten Fassung aus `assets/cortina-vola-sulle-tofane.mp3`. In der Streckenvorschau hörst du das Intro. Bei Grün setzt der erste „Cortina!“-Ruf ein.
+
+In **Courchevel** läuft auf der Abfahrt **L’Éclipse** die vierte Fassung von **„Les Tambours de l’Éclipse“** aus `assets/courchevel-les-tambours-de-leclipse.mp3`. In der Streckenvorschau hörst du die Fanfare von Anfang an. Der Chor setzt rund zwölf Sekunden nach dem Start ein.
+
+Auf der **Kälberloch-Abfahrt in Zauchensee** läuft **„Zauchensee – Eisenwind“** in Fassung 26 aus `assets/zauchensee-eisenwind.mp3`. In der Streckenvorschau hörst du den Titel von Anfang an. Bei Grün setzt der kräftige Schlag nach der kurzen Pause ein.
+
+In **Schladming** erreichen Musik und Tribünenjubel schon an den letzten Toren volle Lautstärke. Wenn das Spiel beim Start die optionale Datei `assets/wer-geht-heit-hoam.mp3` laden kann, wählt es dort automatisch **„Wer geht heit hoam? (Koana!)“** in der ersten Suno-Fassung. Fehlt eine der optionalen MP3-Dateien, läuft auf der jeweiligen Strecke „Gipfelsturm – Hundertvierzig“ in Mix 2.
 
 Der Schladminger Stadionsprecher ruft ab dem unteren Streckenteil über die Zielanlage. Pro Fahrt hörst du bis zu vier der sechs Rufe. Die Lautstärke regelst du über die **Effekte**.
 
-Mit **B** oder einem Klick auf den Titel im Hauptmenü wechselst du vom jeweiligen Lied auf der Streif oder in Schladming zu Mix 2 und Mix 1 von „Hundertvierzig“, dann zu „Musik aus“ und wieder zur automatischen Streckenmusik. Die manuelle Wahl bleibt beim Streckenwechsel erhalten. **M** schaltet den gesamten Ton stumm. Die Musik funktioniert offline und die Auswahl gilt nur auf deinem Rechner.
+Mit **B** oder einem Klick auf den Titel im Hauptmenü wechselst du vom jeweiligen Streckenlied zu Mix 2 und Mix 1 von „Hundertvierzig“, dann zu „Musik aus“ und wieder zur automatischen Streckenmusik. Die manuelle Wahl bleibt beim Streckenwechsel erhalten. **M** schaltet den gesamten Ton stumm. Die Musik funktioniert offline und die Auswahl gilt nur auf deinem Rechner.
 
 Auf den Abfahrten und im Slalom stehen einzelne Gruppen am Netz und im Ziel. Die Ränge antworten auf die Anfeuerungsrufe aus den Lautsprechern. Ortsnamen aus Schladming hörst du nur auf der Planai. In Stereo hörst du Rufe, Applaus und Kuhglocken aus der jeweiligen Richtung. Die Tonhöhe folgt der Geschwindigkeit, mit der sich der Fahrer der Gruppe nähert oder von ihr entfernt. Nach einer gültigen Zieleinfahrt gibt es fünf Sekunden Schlussjubel. Bei einem Sturz bleibt der aus. Zum Probehören mit **B** die Musik ausschalten.
 

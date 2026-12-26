@@ -6,7 +6,7 @@ use crate::{
     race::*,
     saslong::{panel, place, stand},
 };
-use glam::{vec2, vec3, Vec3};
+use glam::{vec3, Vec3};
 
 #[derive(Clone, Copy)]
 pub struct Grid {
@@ -254,30 +254,6 @@ impl Venue {
 }
 
 const WHITE: u32 = 0xf5f9ff;
-pub fn flag(m: &mut Mesh, foot: Vec3, side: f32, h: f32) {
-    let top = foot + Vec3::Y * h;
-    m.block(
-        foot + Vec3::Y * ((h - 2.7) * 0.5),
-        vec3(0.074, h + 2.7, 0.074),
-        0x637687,
-    );
-    m.block(top, Vec3::splat(0.138), WHITE);
-    let point = |u: f32| top + vec3(side * u * 2.15, -0.085 - 0.09 * u, 0.35 * u);
-    let down = Vec3::Y * 1.35;
-    for cell in 0..18 {
-        let a = cell as f32 / 18.;
-        let b = (cell + 1) as f32 / 18.;
-        m.quad(
-            [point(a), point(b), point(b) - down, point(a) - down],
-            Vec3::Z,
-            rgb(WHITE),
-            0.,
-            37.,
-            [vec2(a, 0.), vec2(b, 0.), vec2(b, 1.), vec2(a, 1.)],
-        );
-    }
-}
-
 fn portal(m: &mut Mesh, s: f32, v: &Venue, number: usize) {
     let [base, contrast] = v.colors;
     let w = half_width(s) + 2.35;
@@ -320,7 +296,7 @@ fn portal(m: &mut Mesh, s: f32, v: &Venue, number: usize) {
         }
         let label = crown + vec3(side * (w + 5.68) * 0.5, 0., 0.61);
         panel(m, label, Vec3::X * (w - 5.73), 1.81, v.sign + 1, base);
-        flag(m, foot + Vec3::Y * 9.52, side, 3.8);
+        flags::mast(m, foot + Vec3::Y * 9.52, 3.8);
     }
 }
 
@@ -331,18 +307,6 @@ pub fn landmarks(m: &mut Mesh, start: f32, v: &Venue) {
         if here(s) {
             place(m, s, |m| portal(m, s, v, i));
         }
-    }
-    for k in 0..(length() / 64.) as i32 {
-        let at = 27. + 64. * k as f32;
-        if !here(at) || v.arches.iter().any(|a| (a - at).abs() < 9.) {
-            continue;
-        }
-        place(m, at, |m| {
-            for side in [-1., 1.] {
-                let x = (half_width(at) + 1.4) * side;
-                flag(m, vec3(x, x * frame(at).bank, 0.), side, 4.6);
-            }
-        });
     }
     for (i, g) in crate::audience::groups(course::active()).iter().enumerate() {
         if g.stand && here(g.s) && !(course::active() == Track::Schladming && g.s >= 450.) {

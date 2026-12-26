@@ -1,10 +1,15 @@
 use crate::race::*;
 use glam::{vec2, vec3, Vec2, Vec3};
 
+pub(crate) mod broadcast;
+mod catch_nets;
+mod crew;
 pub mod daylight;
 pub(crate) mod downhill;
+pub(crate) mod flags;
 mod hahnenkamm;
 pub(crate) mod planai;
+pub(crate) mod supporters;
 pub(crate) use hahnenkamm::finish_clock;
 
 #[repr(C)]
@@ -446,6 +451,45 @@ pub(crate) fn snow_lanes() -> i32 {
     }
 }
 
+// Die Richtungsänderung der Fahrlinie in der Horizontalen erfasst auch
+// versetzte Tore auf einem geraden Hang. Reine Kuppen erzeugen keine Rillen.
+fn edge_load(s: f32, line: impl Fn(f32) -> f32) -> f32 {
+    let slalom = crate::course::slalom();
+    let start = if slalom { 15. } else { 25. };
+    if s <= start || s >= length() {
+        return 0.;
+    }
+    let (step, low, high) = if slalom {
+        (2.5, 0.06, 0.29)
+    } else {
+        (14., 0.032, 0.098)
+    };
+    let point = |t| {
+        let p = track(t, line(t));
+        vec2(p.x, p.z)
+    };
+    let mid = point(s);
+    let incoming = (mid - point(s - step)).normalize_or_zero();
+    let outgoing = (point(s + step) - mid).normalize_or_zero();
+    let bend = incoming.perp_dot(outgoing);
+    let mut load = bend.signum() * blend(low, high, bend.abs());
+    if !slalom {
+        // Vor dem Absprung die Schi flachstellen, erst nach der Landung aufkanten.
+        for lip in lips() {
+            load *= 1. - zone(s, lip - 2., lip + 23., 9.);
+        }
+    }
+    load * blend(start, start + 5., s) * (1. - blend(length() - 8., length(), s))
+}
+
+// Drei Bytes passen verlustfrei als ganze Zahl in den grünen f32-Kanal.
+// Der Vertex-Shader trennt Eisanteil und beide Läufe vor der Interpolation.
+fn snow_profile(s: f32, first: f32, second: f32) -> f32 {
+    let encode = |load: f32| (127. + 127. * load).round() as u32;
+    let ice = (255. * base_ice(s).clamp(0., 1.)).round() as u32;
+    (ice | (encode(first) << 8) | (encode(second) << 16)) as f32
+}
+
 fn terrain(m: &mut Mesh, start: f32) {
     const CROSS: [f32; 18] = [
         0., 0.22, 0.42, 0.63, 0.89, 1.15, 1.48, 1.88, 2.4, 3.2, 4.4, 6., 8., 10., 13., 16., 19.,
@@ -468,15 +512,14 @@ fn terrain(m: &mut Mesh, start: f32) {
     for (j, s) in rows.enumerate() {
         let w = half_width(s);
         let snow = if let Some((first, second)) = runs {
-            [
-                crate::slalom::line_for(first, s),
-                base_ice(s),
-                crate::slalom::line_for(second, s),
-                w,
-            ]
+            let a = |t| crate::slalom::line_for(first, t);
+            let b = |t| crate::slalom::line_for(second, t);
+            let profile = snow_profile(s, edge_load(s, a), edge_load(s, b));
+            [a(s), profile, b(s), w]
         } else {
             let half = hahnenkamm::gate_half(s);
-            [racing_line(s), base_ice(s), half, w]
+            let profile = snow_profile(s, edge_load(s, racing_line), 0.);
+            [racing_line(s), profile, half, w]
         };
         let id = m.v.len() as u32;
         for x in CROSS
@@ -580,6 +623,11 @@ fn forest(
             {
                 continue;
             }
+            let d = if d < 8.5 {
+                d + catch_nets::setback(s, sign, 4.)
+            } else {
+                d
+            };
             let x = (half_width(s) + d) * sign;
             let p = ground(s, x) - Vec3::Y * (0.41 + d * 0.018);
             if !clear_of_track(p, s, 2.5) {
@@ -587,7 +635,10 @@ fn forest(
             }
             let h = (4.8 + rng.next() * 12.8) * (1. - gap * 0.37);
             let w = h * (0.468 + 0.064 * rng.next());
-            if let Some(model) = &mut bake {
+            // Erst nach dem Ziehen der Zufallszahlen aussparen. So bleiben
+            // alle nachfolgenden Baumpositionen entlang der Strecke stabil.
+            let clearing = d < 12. && broadcast::near_crane(s, sign);
+            if let Some(model) = bake.as_deref_mut().filter(|_| !clearing) {
                 model.fir(p, h, w);
             }
             let shade = 0.68 + rng.next() * 0.37;
@@ -602,7 +653,12 @@ fn forest(
             {
                 // Nahbereich: echte Zweige statt einer dem Betrachter zugewandten Krone.
                 let orientation = rng.next() * std::f32::consts::TAU;
-                crate::baeume::tree(m, p, (u * 4.) as usize, h, orientation);
+                if !clearing {
+                    crate::baeume::tree(m, p, (u * 4.) as usize, h, orientation);
+                }
+                continue;
+            }
+            if clearing {
                 continue;
             }
             // Die Krone richtet sich im Vertexshader zur Kamera aus.
@@ -627,11 +683,11 @@ fn forest(
                 .any(|&(a, side)| side == sign && (s - a).abs() < 11.)
             && (s * 0.019 + 1.6 * sign).cos() <= 0.33
         {
-            let d = 2.3 + saplings.next() * 4.6;
+            let d = 2.3 + saplings.next() * 4.6 + catch_nets::setback(s, sign, 5.);
             let h = 1.6 + saplings.next() * 3.05;
             for k in 0..2 {
                 let t = s + 3.3 * k as f32;
-                if streif && hahnenkamm::crowd_near(t, sign) {
+                if (streif && hahnenkamm::crowd_near(t, sign)) || broadcast::near_crane(t, sign) {
                     continue;
                 }
                 let x = (half_width(t) + d + 1.45 * k as f32) * sign;
@@ -686,7 +742,8 @@ fn forest(
             } else {
                 1.3 + rng.next() * 2.9
             };
-            let p = ground(s, (half_width(s) + d) * sign) - Vec3::Y * 0.36 * size;
+            let shift = catch_nets::setback(s, sign, size);
+            let p = ground(s, (half_width(s) + d + shift) * sign) - Vec3::Y * 0.36 * size;
             if !clear_of_track(p, s, size * 1.25) {
                 continue;
             }
@@ -712,6 +769,7 @@ fn barriers(m: &mut Mesh, start: f32) {
                 }
                 continue;
             }
+            let reinforced = catch_nets::build(m, s, side);
             if streif && hahnenkamm::fenced(s) {
                 hahnenkamm::fence(m, s, side);
                 continue;
@@ -726,31 +784,42 @@ fn barriers(m: &mut Mesh, start: f32) {
             if !(-6. ..=length() + end).contains(&s) {
                 continue;
             }
-            if (s * 0.033 + side * 2.).sin() > -0.28 || !(62. ..=length() - 50.).contains(&s) {
+            let netted = reinforced
+                || (s * 0.033 + side * 2.).sin() > -0.28
+                || !(62. ..=length() - 50.).contains(&s);
+            // Auch am Übergang auf einzelne Markierungsstangen braucht
+            // das letzte verstärkte Feld einen vorderen Abschluss.
+            if netted || catch_nets::extra_rows(s - 5., side) > 0 {
                 m.block(a + Vec3::Y * 0.73, vec3(0.064, 1.56, 0.064), 0xd43727);
+                m.block(a + Vec3::Y * 1.485, vec3(0.074, 0.045, 0.074), 0x212429);
+                if !netted {
+                    continue;
+                }
                 let top = Vec3::Y * 1.23;
+                // Bei mehreren Lagen genügen vier Teilstücke für das Vorderseil.
+                let slices = if reinforced { 4 } else { 8 };
+                let stride = 50. / slices as f32;
                 let net = |k: i32| {
-                    let u = k as f32 / 8.;
+                    let u = k as f32 / slices as f32;
                     let weight = 4. * u * (1. - u);
                     let sag = weight * (0.092 + 0.052 * (s * 0.171).cos());
                     let upper = a.lerp(b, u) + top + vec3(side * weight * 0.057, -sag, 0.);
                     let lower = a.lerp(b, u) + vec3(side * weight * 0.113, 0.154 - 0.42 * sag, 0.);
                     (upper, lower)
                 };
-                m.block(a + Vec3::Y * 1.485, vec3(0.074, 0.045, 0.074), 0x212429);
-                for k in 0..8 {
+                for k in 0..slices {
                     let (p0, q0) = net(k);
                     let (p1, q1) = net(k + 1);
                     m.beam(p0, p1, 0.025, 0xf05c2b);
                     m.beam(q0, q1, 0.018, 0xc1471e);
-                    let u = k as f32 * 6.25;
+                    let u = k as f32 * stride;
                     m.quad(
                         [p0, p1, q1, q0],
                         -side * frame(s).right(),
                         red,
                         0.,
                         NET,
-                        uvs(u, 0., u + 6.25, 10.),
+                        uvs(u, 0., u + stride, 10.),
                     );
                 }
                 if (s as i32).rem_euclid(45) < 10 || (s - length()).abs() < 20. {
@@ -962,17 +1031,17 @@ pub fn moving_gate(
             .map(|b| b.angle.length() * 0.018 + b.velocity.length() * 0.007)
             .sum::<f32>()
             .min(0.13);
+        // Durchgehende Druckrichtung verhindert Risse zwischen den
+        // Teilflächen, auch während sich eine Stange im Kontakt biegt.
+        let normal = f.forward();
         let panel = |u: f32, v: f32| {
             let height = 2.04 - 0.9 * v;
             let sag = -0.066 * (u * std::f32::consts::PI).sin();
-            let ripple = 0.046 * (u * std::f32::consts::TAU).sin();
             let flutter = energy
                 * (u * std::f32::consts::PI).sin()
                 * (v * std::f32::consts::PI).sin()
                 * (u * 11. - v * 5. + time * 23. + idx as f32).sin();
-            point(0, height).lerp(point(1, height), u)
-                + vec3(0., sag, ripple)
-                + f.forward() * flutter
+            point(0, height).lerp(point(1, height), u) + Vec3::Y * sag + normal * flutter
         };
         let rows = if active { 5 } else { 1 };
         for i in 0..12 {
@@ -980,13 +1049,6 @@ pub fn moving_gate(
                 let (u0, u1) = (i as f32 / 12., (i + 1) as f32 / 12.);
                 let (v0, v1) = (row as f32 / rows as f32, (row + 1) as f32 / rows as f32);
                 let points = [panel(u0, v0), panel(u1, v0), panel(u1, v1), panel(u0, v1)];
-                let normal = if active {
-                    (points[1] - points[0])
-                        .cross(points[2] - points[0])
-                        .normalize_or_zero()
-                } else {
-                    Vec3::Z
-                };
                 m.quad(points, normal, rgb(c), 0., CLOTH, uvs(u0, v0, u1, v1));
             }
         }
@@ -1103,6 +1165,7 @@ pub struct Course {
     offsets: Vec<u32>,
     nets: Vec<u32>,
     pub landscape: u32,
+    pub lifts: Vec<(f32, std::ops::Range<u32>)>,
 }
 impl Course {
     pub fn new() -> Self {
@@ -1121,6 +1184,7 @@ impl Course {
         use crate::course::Track;
         match crate::course::active() {
             Track::Streif => crate::kitzbuehel::town(&mut mesh),
+            Track::Eclipse => crate::eclipse::foret(&mut mesh),
             Track::Schladming => crate::schladming::town(&mut mesh),
             Track::Ganslern => crate::ganslern::town(&mut mesh),
             Track::Campiglio => crate::campiglio::town(&mut mesh),
@@ -1142,13 +1206,20 @@ impl Course {
         if crate::course::active() == crate::course::Track::Kvitfjell {
             crate::kvitfjell::valley(&mut mesh);
         }
+        // Eine Bahn reicht weit über den 50-m-Abschnitt ihrer Pistenquerung
+        // hinaus. Das ganze Seil gehört zur Landschaft, auch beim Zurücksehen.
+        let lifts = alps.lifts(&mut mesh);
         let landscape = mesh.i.len() as u32;
+        // Vereinzelt hinter Fans statt spiegelgleicher Mastpaare alle 64 m.
+        let mut next_flag = 0.;
         for k in -2..(length() as i32 / 50 + 4) {
             let s = k as f32 * 50.;
             offsets.push(mesh.i.len() as u32);
             nets.push(mesh.translucent.len() as u32);
             terrain(&mut mesh, s);
             barriers(&mut mesh, s);
+            broadcast::area(&mut mesh, s);
+            crew::area(&mut mesh, s);
             if crate::course::active() == Track::Streif {
                 hahnenkamm::finish_area(&mut mesh, s);
             } else if !crate::course::slalom() {
@@ -1164,11 +1235,16 @@ impl Course {
                     let f = frame(at);
                     let foot = f.at(-turn * (half_width(at) + 1.55));
                     let right = f.right() * 0.95;
+                    let lift = catch_nets::sign_lift(at, -turn, foot);
                     for p in [foot - right * 0.83, foot + right * 0.83] {
-                        mesh.block(p + Vec3::Y * 0.84, vec3(0.075, 2.44, 0.075), 0x293446);
+                        mesh.block(
+                            p + Vec3::Y * (0.84 + lift * 0.5),
+                            vec3(0.075, 2.44 + lift, 0.075),
+                            0x293446,
+                        );
                     }
-                    let a = foot + Vec3::Y * 2.52;
-                    let b = foot + Vec3::Y * 1.46;
+                    let a = foot + Vec3::Y * (2.52 + lift);
+                    let b = foot + Vec3::Y * (1.46 + lift);
                     let uv = if turn > 0. {
                         uvs(0., 0., 1., 1.)
                     } else {
@@ -1241,19 +1317,23 @@ impl Course {
                     continue;
                 }
                 let side = group.side;
-                if crate::course::active() == Track::Streif {
-                    hahnenkamm::flag(&mut mesh, group.s, side);
+                let shift = catch_nets::setback(group.s, side, 10.);
+                if group.s >= next_flag {
+                    flags::roadside(&mut mesh, group, shift);
+                    next_flag = group.s + if crate::course::slalom() { 86. } else { 110. };
                 }
+                let spectators = mesh.v.len();
                 let count = if group.s > length() - 115. { 22 } else { 11 };
                 for i in 0..count {
                     let id = (group.s as usize * 113 + i) * 179;
                     let at = group.s + (i as f32 - 0.5 * (count - 1) as f32) * 0.84;
-                    let x = (half_width(at) + 1.85 + 0.12 * (id % 5) as f32) * side;
+                    let x = (half_width(at) + 1.85 + shift + 0.12 * (id % 5) as f32) * side;
                     let p = ground(at, x) - Vec3::Y * 0.12;
                     let first = mesh.v.len();
                     crate::saslong::spectator(&mut mesh, p, side, id);
                     rotate_since(&mut mesh, first, p, at);
                 }
+                supporters::flags(&mut mesh, group, shift, spectators);
             }
             if wengen() {
                 crate::wengen::landmarks(&mut mesh, s, &alps);
@@ -1276,11 +1356,6 @@ impl Course {
             if saslong() {
                 crate::saslong::landmarks(&mut mesh, s);
             }
-            for &(crossing, angle) in crate::course::info().lifts {
-                if (s..s + 50.).contains(&crossing) {
-                    alps.lift(&mut mesh, crossing, angle - frame(crossing).angle);
-                }
-            }
         }
         offsets.push(mesh.i.len() as u32);
         // Die Fangnetze als letzten Teil desselben statischen Puffers hochladen.
@@ -1295,6 +1370,7 @@ impl Course {
             offsets,
             nets,
             landscape,
+            lifts,
         }
     }
     pub fn range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
@@ -1314,6 +1390,38 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ski_cuts_alternate_and_clear_the_jumps_on_every_course() {
+        use crate::course::{ALL, SLALOMS};
+        crate::sport::Sport::Schi.during(|| {
+            for course in ALL.into_iter().chain(SLALOMS) {
+                course.during(|| {
+                    let check = |line: &dyn Fn(f32) -> f32| {
+                        let mut directions = [false; 3];
+                        for s in 25..length() as i32 - 8 {
+                            let load = edge_load(s as f32, line);
+                            assert!((-1. ..=1.).contains(&load));
+                            directions[0] |= load < -0.5;
+                            directions[1] |= load == 0.;
+                            directions[2] |= load > 0.5;
+                        }
+                        assert_eq!(directions, [true; 3], "{course:?}");
+                    };
+                    if course.is_slalom() {
+                        for gates in [course.info().gates, crate::slalom::second(course)] {
+                            check(&|s| crate::slalom::line_for(gates, s));
+                        }
+                    } else {
+                        check(&racing_line);
+                        for lip in lips() {
+                            assert_eq!(edge_load(lip + 8., racing_line), 0.);
+                        }
+                    }
+                });
+            }
+        });
+    }
 
     #[test]
     fn planai_vertical_has_two_marked_hinges_on_one_line() {

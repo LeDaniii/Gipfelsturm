@@ -194,7 +194,7 @@ impl Voice {
         }
     }
 
-    fn sample(&mut self, sounds: &Sounds, dt: f64, alpha: f32) -> f32 {
+    fn sample(&mut self, sounds: &Sounds, dt: f64, alpha: f32, bells: bool) -> f32 {
         self.current.approach(self.goal, alpha);
         let tick = dt * self.current.pitch as f64;
         let crowd = if self.stadium {
@@ -202,14 +202,15 @@ impl Voice {
         } else {
             &sounds.fans
         };
-        let bell = if self.single {
-            &sounds.bell
-        } else {
-            &sounds.alpine
-        };
-        let shout = crowd.sample(&mut self.human, tick);
-        let ring = bell.sample(&mut self.metal, tick * self.timbre);
-        let dry = 0.039 * shout + (if self.single { 0.016 } else { 0.022 }) * ring;
+        let mut dry = 0.039 * crowd.sample(&mut self.human, tick);
+        if bells {
+            let (clip, gain) = if self.single {
+                (&sounds.bell, 0.016)
+            } else {
+                (&sounds.alpine, 0.022)
+            };
+            dry += gain * clip.sample(&mut self.metal, tick * self.timbre);
+        }
         self.low += self.current.filter * (dry - self.low);
         self.low
     }
@@ -333,6 +334,7 @@ pub(super) struct Crowd {
     clips: Sounds,
     stands: Stands,
     planai_finish: bool,
+    bells: bool,
     voices: Vec<Voice>,
     audible: Vec<usize>,
     dt: f64,
@@ -363,6 +365,7 @@ impl Crowd {
             stands: Stands::new(rate, &clips),
             clips,
             planai_finish: false,
+            bells: true,
             voices: vec![Voice::default(); n],
             audible: Vec::with_capacity(n),
             dt: 1. / rate as f64,
@@ -405,6 +408,11 @@ impl Crowd {
             mode == FINISH,
             self.lap,
         );
+        // In St. Moritz nur die Fans einmischen. Beim Ausblenden im Menü
+        // enthält das Steuerwort keine Strecke mehr.
+        if mode != 0 {
+            self.bells = track != Track::Corviglia;
+        }
         self.mode = mode;
         let active = mode != 0 && (mode != FINISH || self.finish_time < 4.8);
         let local = if active {
@@ -446,7 +454,7 @@ impl Crowd {
         let mut energy = 0.;
         for &i in &self.audible {
             let voice = &mut self.voices[i];
-            let v = voice.sample(&self.clips, self.dt, self.alpha);
+            let v = voice.sample(&self.clips, self.dt, self.alpha, self.bells);
             for (value, gain) in out.iter_mut().zip(voice.current.level) {
                 *value += gain * v;
                 energy += gain * gain;
@@ -593,6 +601,23 @@ mod tests {
             assert!(left.level[0] > left.level[1] && left.level[0] == right.level[1]);
             assert!(middle.pitch > left.pitch);
             assert!(left.level[0] > 0.08, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn corviglia_keeps_fans_without_cowbells() {
+        let mut c = Crowd::new(24000.).unwrap();
+        let mut rider = Rider::new(0.);
+        for track in [Track::Corviglia, Track::Kandahar, Track::Corviglia] {
+            rider.s = audience::groups(track)[0].s;
+            c.sync(track.during(|| listener(MusicScene::Race, &rider)));
+            let metal = c.voices[0].metal;
+            let human = c.voices[0].human;
+            for _ in 0..2400 {
+                c.sample();
+            }
+            assert_ne!(c.voices[0].human, human);
+            assert_eq!(c.voices[0].metal == metal, track == Track::Corviglia);
         }
     }
 

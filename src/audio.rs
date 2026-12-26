@@ -48,7 +48,7 @@ struct Controls {
     skate: AtomicU32,
     events: AtomicU32,
     music: AtomicU32,
-    koana_loaded: AtomicBool,
+    loaded_songs: AtomicU32,
     attenuation: AtomicU32,
     muted: AtomicBool,
 }
@@ -91,8 +91,8 @@ impl Audio {
         }
     }
 
-    pub fn has_koana(&self) -> bool {
-        self.controls.koana_loaded.load(Relaxed)
+    pub fn loaded_songs(&self) -> u32 {
+        self.controls.loaded_songs.load(Relaxed)
     }
 
     pub fn scene(&self, selected: Song, scene: MusicScene, countdown: f32, rider: &Rider) {
@@ -138,6 +138,11 @@ impl Audio {
         self.controls
             .attenuation
             .store(u32::from_le_bytes([m, song, fx, 0]), Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cue_pending(&self, cue: Cue) -> bool {
+        self.controls.events.load(Relaxed) & (1 << cue as u32) != 0
     }
 
     pub fn play(&self, cue: Cue) {
@@ -311,8 +316,8 @@ fn build<T: SizedSample + FromSample<f32>>(
     let mut mixer = Mixer::new(cfg.sample_rate.0 as f32);
     mixer.crowd = crowd::Crowd::new(cfg.sample_rate.0 as f32).ok();
     mixer.music = music::Music::new(cfg.sample_rate.0).ok();
-    controls.koana_loaded.store(
-        mixer.music.as_ref().is_some_and(music::Music::has_koana),
+    controls.loaded_songs.store(
+        mixer.music.as_ref().map_or(0, music::Music::loaded_songs),
         Relaxed,
     );
     let channels = cfg.channels as usize;
@@ -839,12 +844,19 @@ mod tests {
             course::Track,
             race::{autopilot, STEP},
         };
-        Track::Corviglia.during(|| {
-            let mut a = Audio::offline();
-            let mut mix = Mixer::new(48000.);
-            mix.crowd = Some(crowd::Crowd::new(48000.).unwrap());
-            mix.music = Some(music::Music::new(48000).unwrap());
-            for song in [Song::Off, Song::Mix2] {
+        let mut a = Audio::offline();
+        let mut mix = Mixer::new(48000.);
+        mix.crowd = Some(crowd::Crowd::new(48000.).unwrap());
+        let music = music::Music::new(48000).unwrap();
+        let loaded = music.loaded_songs();
+        mix.music = Some(music);
+        for (course, song) in [
+            (Track::Corviglia, Song::Off),
+            (Track::Corviglia, Song::Mix2),
+            (Track::Corviglia, Song::for_course(Track::Corviglia, loaded)),
+            (Track::Nationale, Song::for_course(Track::Nationale, loaded)),
+        ] {
+            course.during(|| {
                 let mut r = Rider::new(0.);
                 let mut peak = 0f32;
                 let mut power = [0f64; 2];
@@ -888,7 +900,7 @@ mod tests {
                     }
                 }
                 let rms = power.map(|v| (v / frames as f64).sqrt());
-                eprintln!("Musik {song:?}: {frames} Frames, RMS {rms:?}, Peak {peak}");
+                eprintln!("Musik {course:?} {song:?}: {frames} Frames, RMS {rms:?}, Peak {peak}");
                 assert!(r.finished() && peak < 0.86);
                 assert!(rms.iter().all(|v| (0.013..0.095).contains(v)));
                 a.update(false, &r, true);
@@ -897,8 +909,8 @@ mod tests {
                     mix.sample();
                 }
                 assert_eq!(mix.sample(), [0.; 2]);
-            }
-        });
+            });
+        }
     }
     #[test]
     fn muted_finish_does_not_resume_later() {

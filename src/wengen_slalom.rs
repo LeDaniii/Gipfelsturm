@@ -2,7 +2,6 @@
 use crate::{
     course::CourseInfo,
     geometry::{rgb, Mesh},
-    saslong::place,
     tour::Grid,
 };
 use glam::{vec3, Vec3};
@@ -63,6 +62,7 @@ pub const INFO: CourseInfo = CourseInfo {
 };
 
 pub fn town(m: &mut Mesh) {
+    allmend(m);
     // Locker verstreute Höfe auf der Terrasse von Innerwengen.
     for (group, (cx, cz)) in [
         (-902., -1550.),
@@ -90,48 +90,49 @@ pub fn town(m: &mut Mesh) {
     }
 }
 
-pub fn landmarks(m: &mut Mesh, start: f32) {
-    if !(start..start + 50.).contains(&18.) {
-        return;
+// Die Seile und beide Stationen bleiben über die gesamte Abfahrt sichtbar.
+fn allmend(m: &mut Mesh) {
+    let d = vec3(-1., 0., 0.31).normalize();
+    let right = d.cross(Vec3::Y);
+    let start = vec3(-361., crate::streif::lidar(-361., -1415.) + 10., -1415.);
+    let center = start - d * 7.;
+    // Überdachte Umlenkung der Sesselbahn an der Allmend.
+    let mut part = |at, w: f32, h: f32, depth: f32, c| {
+        m.prism(at, right * w, Vec3::Y * h, -d * depth, rgb(c));
+    };
+    for z in [-6., 6.] {
+        let at = center + d * z;
+        let height = at.y - crate::streif::lidar(at.x, at.z) + 4.;
+        part(at - Vec3::Y * (0.5 * height), 2., height, 2., 0x747e85);
+        part(at - Vec3::Y * 0.14, 10., 1.2, 1.7, 0x48515b);
     }
-    place(m, 18., |m| {
-        // Überdachte Umlenkung der Sesselbahn an der Allmend.
-        let p = vec3(-30., 0., 0.);
-        for z in [-6., 6.] {
-            m.block(p + vec3(0., -1., z), vec3(2., 16., 2.), 0x747e85);
-            m.block(p + vec3(0., 6., z), vec3(10., 1.2, 1.7), 0x48515b);
-        }
-        m.block(p + Vec3::Y * 7.7, vec3(11., 2.8, 20.), 0x9e2331);
-        m.block(p + Vec3::Y * 9.25, vec3(11.6, 0.55, 20.6), 0xf8fdff);
-        for side in [-1., 1.] {
-            m.block(
-                p + vec3(side * 5.52, 7.85, 0.),
-                vec3(0.09, 1.48, 18.3),
-                0x254058,
-            );
-            let a = p + vec3(side * 3.5, 6.1, -7.);
-            let b = a + vec3(-41., -34., -55.);
-            m.beam(a, b, 0.075, 0x293848);
-            for t in [0.13, 0.51, 0.89] {
-                let top = a.lerp(b, t);
-                let seat = top - Vec3::Y * 3.;
-                m.beam(top, seat, 0.09, 0x3e484f);
-                m.block(seat, vec3(2.95, 0.23, 1.2), 0x1d2c37);
-                m.block(
-                    seat + vec3(0., 0.55, side * 0.52),
-                    vec3(2.95, 1., 0.22),
-                    0xb1262b,
-                );
-            }
-        }
-        let tower = p + vec3(-41., -28., -62.);
-        m.block(tower - Vec3::Y * 14., vec3(1., 28., 1.), 0x67777e);
-        m.prism(
-            tower,
-            Vec3::X * 9.,
-            Vec3::Y * 0.7,
-            Vec3::Z * 0.9,
-            rgb(0x474f5b),
+    part(center + Vec3::Y * 1.6, 11., 2.8, 20., 0x9e2331);
+    part(center + Vec3::Y * 3.15, 11.6, 0.55, 20.6, 0xf8fdff);
+    for side in [-1., 1.] {
+        part(
+            center + right * (side * 5.52) + Vec3::Y * 1.75,
+            0.09,
+            1.48,
+            18.3,
+            0x254058,
         );
-    });
+    }
+    crate::alpen::lift_line(
+        m,
+        start,
+        d,
+        3.5,
+        &[
+            (75., 21.),
+            (155., 15.),
+            (235., 15.),
+            (317., 17.),
+            (384., 17.),
+            (452., 10.),
+        ],
+        crate::nationale::chair,
+    );
 }
+
+// Keine weiteren abschnittsweise eingeblendeten Bauten.
+pub fn landmarks(_: &mut Mesh, _: f32) {}

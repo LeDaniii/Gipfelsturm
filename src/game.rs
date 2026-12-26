@@ -200,6 +200,7 @@ pub struct Game {
     splits: [f32; 2],
     feedback: String,
     ttl: f32,
+    gate_flash: f32,
     warning: Option<Warning>,
     personal: bool,
     audio: Option<Audio>,
@@ -271,6 +272,7 @@ impl Game {
             splits: [0.; 2],
             feedback: String::new(),
             ttl: 0.,
+            gate_flash: 0.,
             warning: None,
             personal: false,
             audio: interactive.then(Audio::new),
@@ -301,7 +303,7 @@ impl Game {
         self.music.unwrap_or_else(|| {
             Song::for_course(
                 self.active_course(),
-                self.audio.as_ref().is_some_and(Audio::has_koana),
+                self.audio.as_ref().map_or(0, Audio::loaded_songs),
             )
         })
     }
@@ -589,6 +591,7 @@ impl Game {
         self.splits = [0.; 2];
         self.flight = Flight::default();
         self.ttl = 0.;
+        self.gate_flash = 0.;
         self.acc = 0.;
         self.personal = false;
         if self.session.is_none() {
@@ -666,7 +669,19 @@ impl Game {
             Act::Sound => self.muted = !self.muted,
             Act::Music => {
                 self.music = match self.selected_music() {
-                    Song::Herzschlag | Song::Koana => Some(Song::Mix2),
+                    Song::Herzschlag
+                    | Song::Koana
+                    | Song::RufInsTal
+                    | Song::AlzaLaVoce
+                    | Song::TremaLaValle
+                    | Song::AboveTheDivide
+                    | Song::FjelletKaller
+                    | Song::VolaSulleTofane
+                    | Song::TamboursEclipse
+                    | Song::Eisenwind
+                    | Song::Stahlkante
+                    | Song::EngadinerSturm
+                    | Song::VentDuValais => Some(Song::Mix2),
                     Song::Mix2 => Some(Song::Mix1),
                     Song::Mix1 => Some(Song::Off),
                     Song::Off => None,
@@ -810,6 +825,7 @@ impl Game {
         }
         if self.page != Page::Pause {
             self.ttl -= dt;
+            self.gate_flash = (self.gate_flash - dt).max(0.);
         }
         if self.phase == Phase::Countdown
             && old_phase == Phase::Countdown
@@ -832,15 +848,20 @@ impl Game {
                 };
                 self.ttl = if course::slalom() { 0.6 } else { 1.7 };
                 self.sound(Cue::Miss);
-            } else if !course::slalom() {
-                self.warning = None;
-                self.feedback = format!("TOR {:02}   /   {:02}", self.r.next_gate, gates().len());
-                self.ttl = 0.74;
-                self.sound(Cue::Gate);
-            } else if self.warning == Some(Warning::MissedGate) {
-                // In engen Torfolgen darf der vorige Fehler nicht am nächsten Tor stehen.
-                self.warning = None;
-                self.ttl = 0.;
+            } else {
+                if self.warning == Some(Warning::MissedGate) {
+                    // In engen Torfolgen endet die vorige Warnung am nächsten Tor.
+                    self.warning = None;
+                    self.ttl = 0.;
+                }
+                // Ein passierter Torbogen darf keine Zwischenzeit verdrängen.
+                // Im Slalom bleibt es wegen der kurzen Abstände beim Zähler am Rand.
+                if self.options.gate_counter && !course::slalom() {
+                    self.gate_flash = 0.74;
+                }
+                if self.options.gate_tone {
+                    self.sound(Cue::Gate);
+                }
             }
         }
         for (i, &s) in splits().iter().enumerate() {

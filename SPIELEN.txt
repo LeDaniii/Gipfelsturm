@@ -22,7 +22,10 @@ Auf allen zwölf Schiabfahrten, allen sieben Slalomstrecken und mit der
 Rodel auf der Streif bringt dich der zweite Druck auf C in die Helmkamera.
 Noch einmal C wechselt zurück zur Verfolgerkamera. Das geht schon beim
 Countdown. Auf den übrigen Rodelstrecken gibt es zwei Ansichten.
-Im Slalom wechselt H auch im Helm zwischen Fahrspur und Torvorschau.
+Im Slalom wechselt H auch im Helm zwischen Tormarkierung und Torvorschau.
+Unter Optionen > Kamera & Rennen kannst du Torzähler und Zählton am Tor
+getrennt einschalten. Beides ist anfangs aus. Fehlertore werden weiterhin
+gemeldet und Stangenkontakte bleiben hörbar.
 Mit --helmkamera wählst du die Helmkamera vor. Für Wengen zum Beispiel
 startest du Gipfelsturm.exe --schi --wengen --helmkamera.
 Blender und Rust werden auf den Spielrechnern nicht benötigt.
@@ -45,8 +48,8 @@ Adelboden               Chuenisbärgli                     622 m   62 Tore
 Wengen                  Lauberhorn Slalom                 644 m   64 Tore
 Flachau                 Hermann-Maier-Weltcupstrecke      637 m   65 Tore
 
-Folge der goldenen Spur im Schnee. Das nächste Tor erkennst du an den
-goldenen Markierungen auf beiden Stangen. Lenke mit kurzen Impulsen auf
+Eine kurze goldene Markierung zwischen den Stangen zeigt die Durchfahrt
+am nächsten Tor. Lenke mit kurzen Impulsen auf
 A und D. Schau einen Schwung voraus und wechsle schon vor der Stange
 die Kante. Halte W für die Slalomhocke auf offenen Passagen. Für enge
 Torfolgen lass W wieder los, damit die Schi schneller umkanten. S bremst.
@@ -68,7 +71,7 @@ beide Stöcke ein. Danach schiebst du nur mit den Beinen an. Bis 40 km/h
 klingt der Schub aus. Hältst du W dazu, gehst du wieder in die Hocke.
 Beim Lenken oder Bremsen hört der Schub sofort auf.
 
-Mit H wechselst du auch während der Fahrt zwischen der Spur und der
+Mit H wechselst du auch während der Fahrt zwischen der Tormarkierung und der
 Ansicht mit Minikarte und drei Pfeilen. Der große Pfeil zeigt, auf
 welcher Seite du an der inneren Stange vorbeifährst. Bei zwei gleichen
 Pfeilen bleibst du auf derselben Seite. Die Hilfe lenkt und bremst
@@ -77,7 +80,7 @@ nicht.
 Die Planai hat 65 Tore und 63 Richtungswechsel auf 596 Metern.
 Jeder Lauf enthält drei Haarnadeln und eine Dreiervertikale. Fahre
 von außen an und wechsle zwischen den beiden gleichfarbigen Stangen
-die Seite. Die goldene Linie zeigt dir, wann du umkanten musst.
+die Seite. Die Markierung verläuft hier längs zum Hang.
 Entscheidend ist der erste Durchtritt jeder Schispitze. Sind beide innen
 durch, darfst du sofort umkanten und die Stange mit dem Körper umlegen.
 R öffnet die Werkstatt mit drei Slalomski. Die Wahl von Modell und
@@ -401,11 +404,56 @@ Wind, Kanten, Publikum und Sprecher stellst du unter Effekte ein.
 Auf der Streif hörst du „Herzschlag am Hahnenkamm“ in der zweiten
 Suno-Fassung. Der Beat setzt beim Startsignal ein.
 
+Auf der Lauberhorn-Abfahrt in Wengen läuft „Lauberhorn – Ruf ins Tal“
+in der ersten Fassung, wenn assets/lauberhorn-ruf-ins-tal.mp3 beim
+Spielstart vorhanden ist. Der Slalom in Wengen behält seine Musik.
+
+Auf der Saslong in Gröden läuft die zweite Fassung von „Saslong – Alza
+la voce“, wenn das Spiel assets/saslong-alza-la-voce.mp3 laden kann.
+Die Fans antworten beim Startsignal.
+
+Auf der Stelvio in Bormio läuft die zweite Fassung von „Stelvio – Trema
+la valle“ aus assets/stelvio-trema-la-valle.mp3. Kurz vor dem Start
+hörst du den Ruf „Bormio!“. Der Beat setzt auf Grün ein.
+
+Auf der Kandahar in Garmisch läuft „Stahlkante“ in der Rennfassung
+Nr. 10 aus assets/kandahar-stahlkante.mp3. In der Vorschau hörst du
+das Intro. Bei Grün setzt der volle Beat ein.
+
+Auf der Corviglia in St. Moritz läuft „Engadiner Sturm“ in der
+fünften Fassung aus assets/corviglia-engadiner-sturm.mp3.
+Die Zuschauer jubeln hier ohne zusätzliche Kuhglocken.
+
+Auf der Nationale in Crans-Montana läuft „Vent du Valais“ in der
+Walliser Fassung Nr. 4 aus assets/nationale-vent-du-valais.mp3.
+Die Vorschau beginnt mit dem Intro. Bei Grün setzt der kräftige
+Takt bei 18,8 Sekunden ein.
+
+Auf der Birds of Prey in Beaver Creek läuft „Above the Divide“ in der
+fünften Fassung aus assets/beaver-creek-above-the-divide.mp3.
+Der erste kräftige Takt fällt aufs Startsignal.
+
+Auf der Olympiabakken in Kvitfjell läuft die zweite Fassung von
+„Fjellet kaller“ aus assets/kvitfjell-fjellet-kaller.mp3.
+Der zweite kräftige Einsatz fällt aufs Startsignal.
+
+Auf der Olympia delle Tofane in Cortina läuft die zweite Fassung von
+„Vola sulle Tofane“ aus assets/cortina-vola-sulle-tofane.mp3.
+Bei Grün hörst du den ersten Ruf „Cortina!“.
+
+Auf der Abfahrt L’Éclipse in Courchevel läuft „Les Tambours de l’Éclipse“
+in der vierten Fassung aus assets/courchevel-les-tambours-de-leclipse.mp3.
+Der Chor setzt rund zwölf Sekunden nach dem Start ein.
+
+Auf der Kälberloch-Abfahrt in Zauchensee läuft „Eisenwind“
+in Fassung 26 aus assets/zauchensee-eisenwind.mp3.
+Bei Grün setzt der kräftige Schlag nach der kurzen Pause ein.
+
 In Schladming erreichen Musik und Jubel an den letzten Toren volle
 Lautstärke. Kann das Spiel beim Start assets/wer-geht-heit-hoam.mp3
 laden, wählt es dort automatisch „Wer geht heit hoam? (Koana!)“ in der
-ersten Suno-Fassung. Die MP3 liegt dem Spiel nicht bei. Ohne sie läuft
-wie auf den übrigen Strecken „Hundertvierzig“ in Mix 2.
+ersten Suno-Fassung. Fehlt eine der optionalen MP3-Dateien,
+läuft auf der jeweiligen Strecke „Hundertvierzig“ in Mix 2.
 
 Ab dem unteren Teil der Planai hörst du den Stadionsprecher über die
 Zielanlage. Die Lautstärke hängt vom Regler für die Effekte ab.

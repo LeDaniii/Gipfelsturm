@@ -56,6 +56,7 @@ pub const INFO: CourseInfo = CourseInfo {
 };
 
 pub fn town(m: &mut Mesh) {
+    gondoli(m);
     let finish = crate::race::frame(LENGTH);
     // Kleine Gruppen von Blockhäusern an der Gondelbahn.
     for (group, dx, dz) in [(-1., -120., 145.), (1., 139., 193.), (1., -41., 325.)] {
@@ -85,40 +86,86 @@ pub fn town(m: &mut Mesh) {
     }
 }
 
+// Die Gondoli-Bahn steigt rechts neben der Black bis auf das Hochplateau.
+fn gondoli(m: &mut Mesh) {
+    let d = vec3(1., 0., -0.31).normalize();
+    let right = d.cross(Vec3::Y);
+    let start = vec3(-332., crate::streif::lidar(-332., 0.), 0.);
+    let station = start - d * 15.;
+    // Blaue Glasfront und schneebedecktes Dach der Talstation.
+    let mut part = |at, w: f32, h: f32, depth: f32, c| {
+        m.prism(at, right * w, Vec3::Y * h, -d * depth, rgb(c));
+    };
+    part(station - Vec3::Y * 5., 27., 19., 33., 0x283348);
+    part(station + Vec3::Y * 6.8, 28., 4.7, 34., 0x1b6290);
+    part(station + Vec3::Y * 9.3, 30., 0.7, 36., 0xe6f5ff);
+    for col in -6..=6 {
+        part(
+            station + right * 14.1 + Vec3::Y * 6.8 + d * (col as f32 * 2.5),
+            0.3,
+            4.7,
+            0.17,
+            0xbac7d3,
+        );
+    }
+    crate::alpen::lift_line(
+        m,
+        start + Vec3::Y * 8.,
+        d,
+        5.,
+        &[
+            (85., 15.),
+            (140., 16.),
+            (220., 16.),
+            (300., 16.),
+            (403., 15.),
+            (505., 15.),
+            (600., 9.),
+        ],
+        cabin,
+    );
+}
+
+fn cabin(m: &mut Mesh, hook: Vec3, right: Vec3, _: bool) {
+    let back = right.cross(Vec3::Y);
+    let joint = hook - Vec3::Y * 0.74;
+    m.beam(hook, joint, 0.18, 0x31343d);
+    let cabin = hook - Vec3::Y * 3.;
+    for (y, w, h, depth, c) in [
+        (0., 2.6, 2.5, 2.3, 0x1265bf),
+        (0.3, 2.66, 1.4, 2.36, 0x162b42),
+        (1.3, 2.73, 0.2, 2.44, 0xe2f3ff),
+    ] {
+        m.prism(
+            cabin + Vec3::Y * y,
+            right * w,
+            Vec3::Y * h,
+            back * depth,
+            rgb(c),
+        );
+    }
+    for sign in [-1., 1.] {
+        m.beam(
+            joint,
+            cabin + right * (sign * 0.67) + Vec3::Y * 1.33,
+            0.13,
+            0x435169,
+        );
+        for z in [-1.12, 0., 1.12] {
+            m.block(
+                cabin + right * (sign * 1.32) + Vec3::Y * 0.3 + back * z,
+                vec3(0.08, 1.52, 0.08),
+                0x263542,
+            );
+        }
+    }
+}
+
 pub fn landmarks(m: &mut Mesh, start: f32) {
     if !(start..start + 50.).contains(&LENGTH) {
         return;
     }
     place(m, LENGTH, |m| {
-        // Station mit blauer Glasfront und vorgeschobenen Gondeln.
-        let station = vec3(43., 0., -33.);
-        m.block(station - Vec3::Y * 5., vec3(27., 19., 33.), 0x283348);
-        m.block(station + Vec3::Y * 6.8, vec3(28., 4.7, 34.), 0x1b6290);
-        m.block(station + Vec3::Y * 9.3, vec3(30., 0.7, 36.), 0xe6f5ff);
-        for col in -6..=6 {
-            m.block(
-                station + vec3(-14.1, 6.8, col as f32 * 2.5),
-                vec3(0.3, 4.7, 0.17),
-                0xbac7d3,
-            );
-        }
-        let tower = vec3(53.5, 42., 112.);
-        m.block(tower - Vec3::Y * 26., vec3(1.35, 52., 1.35), 0x485464);
-        m.block(tower, vec3(16., 0.72, 0.83), 0x566272);
-        for x in [36., 49.] {
-            let a = vec3(x, 8., -16.);
-            let b = vec3(x + 11., 42., 112.);
-            m.beam(tower - Vec3::Y * 5., b, 0.42, 0x566272);
-            m.beam(a, b, 0.11, 0x1a2532);
-            for t in [0.08, 0.41, 0.74] {
-                let hook = a.lerp(b, t);
-                m.beam(hook, hook - Vec3::Y * 2., 0.16, 0x31343d);
-                let cabin = hook - Vec3::Y * 3.;
-                m.block(cabin, vec3(2.6, 2.5, 2.3), 0x1265bf);
-                m.block(cabin + Vec3::Y * 0.3, vec3(2.66, 1.4, 2.36), 0x162b42);
-                m.block(cabin + Vec3::Y * 1.3, vec3(2.73, 0.2, 2.44), 0xe2f3ff);
-            }
-        }
         // A-förmige Holzkonstruktion mit beleuchteter Giebelfront.
         let lodge = vec3(-39., 0., -33.);
         m.block(lodge - Vec3::Y * 4., vec3(20., 17., 20.), 0x5c3329);

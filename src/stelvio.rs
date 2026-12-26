@@ -2,7 +2,7 @@
 use crate::{
     geometry::*,
     race::*,
-    saslong::{flag, panel, place, stand},
+    saslong::{panel, place, stand},
 };
 use glam::{vec2, vec3, Vec3, Vec4};
 
@@ -416,7 +416,7 @@ fn arch(m: &mut Mesh, s: f32) {
                 if j == 0 { AMBER } else { ICE },
             );
         }
-        flag(m, a + Vec3::Y * 6.8, side, 3.4);
+        flags::mast(m, a + Vec3::Y * 6.8, 3.4);
     }
     m.block(Vec3::Y * 6.16, vec3(x * 2. + 2.11, 2.1, 1.55), NAVY);
     panel(m, vec3(0., 6.16, 0.785), Vec3::X * 9.24, 2.09, 27, BLUE);
@@ -483,18 +483,5 @@ pub fn landmarks(m: &mut Mesh, start: f32) {
                 }
             }
         });
-    }
-    for s in [
-        26., 122., 215., 428., 773., 961., 1213., 1560., 1799., 1915., 1973., 2002., 2175., 2278.,
-        2403., 2580., 2711., 2918., 3081., 3116., 3157., 3245.,
-    ] {
-        if here(s) {
-            place(m, s, |m| {
-                for side in [-1., 1.] {
-                    let x = (half_width(s) + 1.06) * side;
-                    flag(m, vec3(x, x * frame(s).bank, 0.), side, 4.57);
-                }
-            });
-        }
     }
 }
