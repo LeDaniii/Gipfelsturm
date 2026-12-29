@@ -115,7 +115,8 @@ figcaption p, .controls p { color: var(--slate) }
   position: absolute;
   inset: auto 0 0 calc(var(--ratio) + var(--gap));
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 2%;
 }
 #thumbnails button { position: relative; padding-block: .35rem; min-height: 44px }
@@ -207,9 +208,9 @@ video { background: black; object-fit: contain }
   nav a[href="#steuerung"] { display: none }
   nav, footer { font-size: .94rem }
   .cover { left: 0; width: 100%; height: 94vw; object-position: 57% center }
-  .hero::after { height: 94vw; background: linear-gradient(#031327dc, transparent 28%, transparent 58%, var(--night) 99%) }
-  .hero .frame { padding-block: 74vw 2rem; min-height: 0 }
-  .location { top: 63vw; left: 0; right: auto; bottom: auto; font-size: .94rem; text-shadow: 0 1px 3px #000 }
+  .hero::after { height: 94vw; background: linear-gradient(#031327dc, transparent 28%, transparent 54%, #06182eaf 76%, var(--night) 99%) }
+  .hero .frame { padding-block: 79vw 2rem; min-height: 0 }
+  .location { top: 69vw; left: 0; right: auto; bottom: auto; font-size: .94rem; text-shadow: 0 1px 3px #000 }
   .intro p { width: auto; max-width: 41ch; font-size: 1.05rem }
   h1 { font-size: 18.5vw; margin-block: .04em .14em }
   .actions { margin-top: 1.45rem; gap: 1rem; font-size: clamp(.86rem, 4vw, 1.06rem) }

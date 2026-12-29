@@ -112,7 +112,11 @@ showDiscipline(location.hash === '#abfahrt' ? 'abfahrt' : 'slalom');
 discipline.hidden = false;
 
 function followLink() {
-  if (location.hash === '#slalom' || location.hash === '#abfahrt') {
+  if (location.hash === '#duell') {
+    const duel = document.getElementById('duell');
+    duel.open = true;
+    duel.scrollIntoView({block: 'center'});
+  } else if (location.hash === '#slalom' || location.hash === '#abfahrt') {
     showDiscipline(location.hash.slice(1));
     document.querySelector('#strecken').scrollIntoView();
   } else if (location.hash === '#trailer' && viewer.showModal && !viewer.open) {
@@ -120,4 +124,7 @@ function followLink() {
   }
 }
 window.addEventListener('hashchange', followLink);
+document.querySelector('a[href="#duell"]').addEventListener('click', () => {
+  document.getElementById('duell').open = true;
+});
 followLink();
