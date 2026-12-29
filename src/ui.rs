@@ -27,7 +27,7 @@ pub const FIRE: u32 = 0xff4b20;
 pub const MINT: u32 = 0x60efc5;
 pub const GOLD: u32 = 0xffbf51;
 
-pub fn banners() -> image::RgbaImage {
+pub fn banners() -> image::GrayImage {
     let f = Font::from_bytes(
         include_bytes!("../assets/BarlowCondensed-ExtraBoldItalic.ttf") as &[u8],
         Default::default(),
@@ -39,7 +39,7 @@ pub fn banners() -> image::RgbaImage {
     )
     .unwrap();
     // Vier Spalten mit je 28 Bannern. Das Format in alpine.wgsl mitführen.
-    let mut out = image::RgbaImage::new(4096, 7168);
+    let mut out = image::GrayImage::new(4096, 7168);
     for (row, msg) in [
         "GIPFELSTURM",
         "ZIEL",
@@ -199,7 +199,7 @@ pub fn banners() -> image::RgbaImage {
                         out.put_pixel(
                             u as u32 + (row as u32 / 28) * 1024,
                             v as u32,
-                            image::Rgba([255, 255, 255, a[j * g.width + i]]),
+                            image::Luma([a[j * g.width + i]]),
                         );
                     }
                 }

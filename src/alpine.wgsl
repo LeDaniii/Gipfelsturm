@@ -132,7 +132,12 @@ fn world(v: Vtx, light:bool) -> vec3f {
         let shift=select(8u,16u,scene.piste.w>0.5);
         bend=(f32((profile>>shift)&255u)-127.)/127.;
         col.g=f32(profile&255u)/255.;
-        if scene.daylight.w==0. {
+        if scene.lens.w>1.5 {
+            // Der grobe Lichtverlauf ändert sich langsamer als das Schneeraster.
+            // Die Nahschatten bleiben im Fragmentprogramm scharf.
+            let sky=terrain_at(v.uv,col.w);
+            deposit=vec2f(sky.x*sun_patch(p),sky.y);
+        } else if scene.daylight.w==0. {
             let code=f32(profile>>16u)-127.;
             deposit=vec2f(sign(code)*f32(u32(abs(code))&15u)/15.,
                           1.32+0.20*floor(abs(code)/16.));
@@ -185,7 +190,7 @@ fn visibility(p:vec3f,n:vec3f)->f32{
     let near=scene.close_light*vec4f(p+n*0.003,1.);
     let c=falloff(near);
     var value=1.;
-    if c<1. && falloff(far)>0. {
+    if scene.lens.w<1.5 && c<1. && falloff(far)>0. {
         value=mix(1.,read_shadow(shadows,far,0.000115),falloff(far));
     }
     if c>0. {
@@ -460,7 +465,7 @@ fn sky_color(d:vec3f)->vec3f{
     var gap=1.;
     // Fünf Höhen durch dieselbe Schicht. Die Unterseite empfängt
     // Himmelslicht, an der Sonnenseite leuchten die oberen Flanken.
-    for (var j=-2; j<=2; j++) {
+    for (var j=-2; j<=2; j+=select(1,2,scene.lens.w>1.5)) {
         let h=f32(j)*0.5;
         let cell=uv+h*delta;
         let volume=textureSampleLevel(cloud_field,cloud_sampler,cell,lod);
@@ -473,7 +478,7 @@ fn sky_color(d:vec3f)->vec3f{
         let base=mix(vec3f(0.437,0.532,0.682),vec3f(0.836,0.87,0.943),scatter);
         let rim=(1.-mask)*pow(radius,7.);
         let bank=base+sunlight*(0.075+0.41*direct+0.31*rim)*(0.65+0.35*scatter);
-        let absorb=mask*(0.49-0.19*h*h);
+        let absorb=mask*(0.49-0.19*h*h)*select(1.,1.44,scene.lens.w>1.5);
         skyLight+=bank*(gap*absorb);
         gap*=1.-absorb;
     }
@@ -584,14 +589,148 @@ fn distant_snow(i:Pixel,n:vec3f)->vec3f {
     return (shade+back)*tint*ambient*(1.-0.122*edge-0.084*abs(n.x));
 }
 
-@fragment fn fragment(i:Pixel)->@location(0) vec4f{
-    // Pro Pixel genau eine Detailstufe. Das Muster bleibt zeitlich fest,
-    // der Alphakanal enthält weiterhin ausschließlich die Filmtiefe.
+// Tore und Absprungmarken haben bei jeder Grafikstufe dieselbe Lage.
+fn slope_paint(i:Pixel,piste:vec2f,axis:f32,wind:vec2f,grain:vec2f,marks:vec2f,micro:vec2f,cuts:vec3f)->vec3f {
+    let uv=i.uv;
+    let x=abs(uv.x);
+    let s=uv.y;
+    let diff=piste.x;
+    let width=i.col.w;
+    let dye=smoothstep(0.038,0.174,abs(x-width+1.27+0.082*wind.x+0.20*grain.y));
+    var tint=mix(vec3f(1.),vec3f(0.203,0.53,0.82),(1.-dye)*(0.64+0.38*micro.x));
+    if scene.piste.w<0. {
+        // Auf allen Abfahrten folgen die gesprühten Linien den Torstangen.
+        // i.col.r ist die Mitte, i.col.b die interpolierte halbe Torbreite.
+        let spray=textureSample(snow,linear_s,piste*vec2f(0.59,0.86)).rg*2.-1.;
+        let hand=0.079*sin(0.73*s)+0.097*sin(0.31*s+0.27*diff);
+        let lateral=abs(axis+hand+0.139*wind.x+0.075*grain.y+0.052*spray.x);
+        let line=abs(lateral-i.col.b);
+        let sides=0.69*(1.-smoothstep(0.043,0.27+0.11*marks.r,line))
+            +0.31*(1.-smoothstep(0.07,0.57+0.18*wind.r,line));
+        let stroke=s+0.065*wind.y+0.07*grain.x+0.11*sin(0.61*uv.x);
+        // Bis zur letzten Querlinie am aktuellen Sprung bleiben. Auch
+        // bei dicht aufeinander folgenden Kanten liegt die nächste noch vor uns.
+        let jump=scene.jumps;
+        let lip=select(select(jump.x,jump.y,s>jump.x+53.),select(jump.z,jump.w,s>jump.z+53.),s>jump.y+53.);
+        let ds=stroke-lip;
+        let crossLine=min(min(abs(ds),abs(ds-16.)),min(abs(ds-32.),abs(ds-51.)));
+        let band=(1.-smoothstep(0.08,0.49,crossLine))*(1.-smoothstep(i.col.b-0.18,i.col.b+0.01,lateral));
+        let tick=abs(fract(ds/7.+0.5)-0.5)*7.;
+        let approach=smoothstep(-27.,-23.,ds)*(1.-smoothstep(-6.,-4.,ds));
+        let marksAtLip=approach*(1.-smoothstep(0.05,0.3,tick))*(1.-smoothstep(0.45,0.95,line));
+        let paint=max(sides,max(0.82*marksAtLip,band*0.84))*smoothstep(7.,20.,s)*(1.-smoothstep(-scene.piste.w-20.,-scene.piste.w,s));
+        tint=vec3f(0.966,0.987,1.)*mix(vec3f(1.),vec3f(0.013,0.423,0.76),saturate(paint*(0.82+0.21*wind.y+0.49*micro.x+0.11*spray.y-0.24*cuts.x)));
+    }
+    return tint;
+}
+
+fn flag_color(uv:vec2f,n:vec3f,p:vec3f,view:vec3f)->vec3f {
+    let sun=scene.sun.xyz;
+    var c:vec3f;
+    let red=vec3f(0.747,0.008,0.037);
+    let blue=vec3f(0.009,0.049,0.196);
+    let white=vec3f(0.953,0.979,1.);
+    if scene.sun.w==7. {
+        c=select(red,white,fract(uv.y*6.5)>=0.5);
+        if uv.x<0.44 && uv.y<7./13. {
+            let stars=uv*vec2f(25.,16.7);
+            let grid=floor(stars);
+            let mark=length(fract(stars)-0.5);
+            c=mix(blue,white,(1.-smoothstep(0.18,0.34,mark))*(1.-step(0.45,fract((grid.x+grid.y)*0.5))));
+        }
+    } else if scene.sun.w==8. {
+        let dist=min(abs(uv.x*22.-8.),abs(uv.y*16.-8.));
+        c=select(select(blue,white,dist>1.),red,dist>2.);
+    } else if scene.sun.w==15. {
+        c=select(white,blue,abs(uv.x-0.36)<0.085 || abs(uv.y-0.5)<0.135);
+    } else if scene.sun.w==1. || scene.sun.w==5. || scene.sun.w==6. || scene.sun.w==16. || scene.sun.w==17. {
+        let q=abs(uv-vec2f(0.5));
+        let crossEdge=max(min(q.x,q.y)-0.10,max(q.x,q.y)-1./3.);
+        let aa=clamp(0.5*fwidth(crossEdge),0.001,0.06);
+        c=mix(white,red,smoothstep(-aa,aa,crossEdge));
+    } else if scene.sun.w==4. {
+        c=select(select(vec3f(0.038,0.052,0.072),red,uv.y>1./3.),vec3f(1.,0.74,0.061),uv.y>2./3.);
+    } else if scene.sun.w==0. || scene.sun.w==11. || scene.sun.w==12. || scene.sun.w==13. || scene.sun.w==18. {
+        c=select(red,white,abs(uv.y-0.5)<1./6.);
+    } else {
+        let left=select(blue,vec3f(0.003,0.297,0.157),scene.sun.w!=10.);
+        c=select(select(left,white,uv.x>1./3.),red,uv.x>2./3.);
+    }
+    // Durchscheinendes Tuch mit doppelt gelegtem Saum, beidseitig lesbar.
+    let hem=min(min(uv.y,1.-uv.y),min(uv.x*0.52,1.-uv.x));
+    let fold=abs(dot(n,sun))*sun_patch(p);
+    c*=0.69+0.29*fold+0.09*abs(dot(n,view))-0.12*(1.-smoothstep(0.007,0.021,hem));
+    return c;
+}
+fn ski_graphic(k:u32,color:vec3f)->vec3f {
+    var base=color;
+    let local=base.xy-vec2f(0.5);
+    let edge=abs(local.x);
+    let aa=clamp(fwidth(local.x)*0.66,0.00025,0.012);
+    let carbon=vec3f(0.062,0.088,0.135);
+    let paint=vec3f(0.96,0.972,1.);
+    var pigment=carbon;
+    if k==27u {
+        let stripe=1.-smoothstep(0.009-aa,0.009+aa,abs(edge-0.022));
+        pigment=mix(carbon,vec3f(1.,0.64,0.053),stripe);
+    }else if k==28u {
+        let grid=sin(local*98.1748);
+        let d=grid.x*grid.y;
+        let smoothness=clamp(fwidth(d),0.018,1.);
+        pigment=mix(carbon,paint,smoothstep(-smoothness,smoothness,d));
+    }else{
+        pigment=mix(paint,vec3f(0.94,0.051,0.069),smoothstep(0.024-aa,0.024+aa,edge));
+    }
+    base=pigment*base.z;
+    return base;
+}
+fn chevron(uv:vec2f,p:vec3f,n:vec3f,base:vec3f)->vec3f {
+    var c=base;
+    let q=uv*2.-1.;
+    let x=q.x+0.38*abs(q.y)-0.165;
+    let edge=min(abs(x-0.435),abs(x+0.435));
+    let stripe=(1.-smoothstep(0.115,0.145,edge))*(1.-smoothstep(0.76,0.8,abs(q.y)));
+    let rim=smoothstep(0.925,0.96,max(abs(q.x),abs(q.y)));
+    c=mix(c,vec3f(0.96),max(stripe,rim))*(0.78+0.22*visibility(p,n));
+    return c;
+}
+fn sign_color(k:u32,uv:vec2f,p:vec3f,base:vec3f)->vec3f {
+    var c=base;
+    let q=uv*2.-1.;
+    if k==4u {
+        let peaks=min(abs(abs(q.x+0.23)*1.57-0.38-q.y),abs(abs(q.x-0.20)*1.57-0.53-q.y));
+        if peaks<0.135 && q.y<0.37 && abs(q.x)<0.74 {c=vec3f(1.);}
+        c*=0.946+0.039*sin(q.x*4.)+0.039*cos(p.x*5.2+p.z*0.22-scene.eye.w*5.8);
+        if abs(q.y)>0.88 {c*=0.74;}
+    } else {
+        let column=floor(uv.y/7.);
+        let tile=vec2f((uv.x+column)/4.,uv.y/7.-column);
+        let ink=textureSample(banners,linear_s,tile).r;
+        c=mix(c,vec3f(0.985),ink);
+        let hem=abs(fract(uv.y*4.)-0.5);
+        let tension=sin(uv.x*59.+hem*22.+p.z)+0.5*sin(uv.x*117.+p.x);
+        let buckle=sin(uv.y*64.+uv.x*8.);
+        let wrinkle=noise(vec2f(uv.x*36.,uv.y*42.)+p.xz);
+        let frost=smoothstep(0.873,1.,fract(uv.y*4.)+0.147*(wrinkle-0.5));
+        let rim=smoothstep(0.464,0.488,hem);
+        c*=0.90+0.037*tension+0.042*buckle-0.24*rim-0.15*abs(0.53-wrinkle);
+        c=mix(c,vec3f(0.85,0.91,0.96),0.76*frost);
+    }
+    c*=0.665+0.335*visibility(p,vec3f(0.,1.,0.));
+    return c;
+}
+fn lod_mask(i:Pixel){
     if i.lod!=0u {
         let sample=fract(52.982*fract(dot(floor(i.clip.xy),vec2f(0.06711056,0.00583715))));
         let near=sample<f32(i.lod&255u)/256.;
         if near!=(i.lod<256u) {discard;}
     }
+}
+
+@fragment fn fragment(i:Pixel)->@location(0) vec4f{
+    // Pro Pixel genau eine Detailstufe. Das Muster bleibt zeitlich fest,
+    // der Alphakanal enthält weiterhin ausschließlich die Filmtiefe.
+    lod_mask(i);
     if i.kind==46u {discard;} // Eigener Oberkörper in der Helmkamera
     let p=i.p;
     let to_eye=scene.eye.xyz-p;
@@ -620,63 +759,14 @@ fn distant_snow(i:Pixel,n:vec3f)->vec3f {
         return vec4f(mix(color,vec3f(0.765,0.842,0.943),max(haze,1.-exp(-dist*scene.weather.z*0.013))),depth);
     }
     if k>=27u && k<=29u {
-        let local=base.xy-vec2f(0.5);
-        let edge=abs(local.x);
-        let aa=clamp(fwidth(local.x)*0.66,0.00025,0.012);
-        let carbon=vec3f(0.062,0.088,0.135);
-        let paint=vec3f(0.96,0.972,1.);
-        var pigment=carbon;
-        if k==27u {
-            let stripe=1.-smoothstep(0.009-aa,0.009+aa,abs(edge-0.022));
-            pigment=mix(carbon,vec3f(1.,0.64,0.053),stripe);
-        }else if k==28u {
-            let grid=sin(local*98.1748);
-            let d=grid.x*grid.y;
-            let smoothness=clamp(fwidth(d),0.018,1.);
-            pigment=mix(carbon,paint,smoothstep(-smoothness,smoothness,d));
-        }else{
-            pigment=mix(paint,vec3f(0.94,0.051,0.069),smoothstep(0.024-aa,0.024+aa,edge));
-        }
-        base=pigment*base.z;
+        base=ski_graphic(k,base);
     }
     var c=base;
     let f=saturate(dot(n,view));
     let rim=pow(1.-f,4.);
     let spec=saturate(dot(h,n));
     if k==37u {
-        let red=vec3f(0.747,0.008,0.037);
-        let blue=vec3f(0.009,0.049,0.196);
-        let white=vec3f(0.953,0.979,1.);
-        if scene.sun.w==7. {
-            c=select(red,white,fract(uv.y*6.5)>=0.5);
-            if uv.x<0.44 && uv.y<7./13. {
-                let stars=uv*vec2f(25.,16.7);
-                let grid=floor(stars);
-                let mark=length(fract(stars)-0.5);
-                c=mix(blue,white,(1.-smoothstep(0.18,0.34,mark))*(1.-step(0.45,fract((grid.x+grid.y)*0.5))));
-            }
-        } else if scene.sun.w==8. {
-            let dist=min(abs(uv.x*22.-8.),abs(uv.y*16.-8.));
-            c=select(select(blue,white,dist>1.),red,dist>2.);
-        } else if scene.sun.w==15. {
-            c=select(white,blue,abs(uv.x-0.36)<0.085 || abs(uv.y-0.5)<0.135);
-        } else if scene.sun.w==1. || scene.sun.w==5. || scene.sun.w==6. || scene.sun.w==16. || scene.sun.w==17. {
-            let q=abs(uv-vec2f(0.5));
-            let crossEdge=max(min(q.x,q.y)-0.10,max(q.x,q.y)-1./3.);
-            let aa=clamp(0.5*fwidth(crossEdge),0.001,0.06);
-            c=mix(white,red,smoothstep(-aa,aa,crossEdge));
-        } else if scene.sun.w==4. {
-            c=select(select(vec3f(0.038,0.052,0.072),red,uv.y>1./3.),vec3f(1.,0.74,0.061),uv.y>2./3.);
-        } else if scene.sun.w==0. || scene.sun.w==11. || scene.sun.w==12. || scene.sun.w==13. || scene.sun.w==18. {
-            c=select(red,white,abs(uv.y-0.5)<1./6.);
-        } else {
-            let left=select(blue,vec3f(0.003,0.297,0.157),scene.sun.w!=10.);
-            c=select(select(left,white,uv.x>1./3.),red,uv.x>2./3.);
-        }
-        // Durchscheinendes Tuch mit doppelt gelegtem Saum, beidseitig lesbar.
-        let hem=min(min(uv.y,1.-uv.y),min(uv.x*0.52,1.-uv.x));
-        let fold=abs(dot(n,sun))*sun_patch(p);
-        c*=0.69+0.29*fold+0.09*abs(dot(n,view))-0.12*(1.-smoothstep(0.007,0.021,hem));
+        c=flag_color(uv,n,p,view);
     } else if k==1u && dist>=220. {
         c=distant_snow(i,n);
     } else if k==1u {
@@ -771,31 +861,7 @@ fn distant_snow(i:Pixel,n:vec3f)->vec3f {
         let distant=pow(saturate(dot(h,n)),19.);
         let highlights=(0.22-0.18*rough)*gleam+0.047*distant;
         let scatter=0.052*pow(saturate(dot(-view,sun)),4.);
-        let dye=smoothstep(0.038,0.174,abs(x-width+1.27+0.082*wind.x+0.20*grain.y));
-        var tint=mix(vec3f(1.),vec3f(0.203,0.53,0.82),(1.-dye)*(0.64+0.38*micro.x));
-        if scene.piste.w<0. {
-            // Auf allen Abfahrten folgen die gesprühten Linien den Torstangen.
-            // i.col.r ist die Mitte, i.col.b die interpolierte halbe Torbreite.
-            let spray=textureSample(snow,linear_s,piste*vec2f(0.59,0.86)).rg*2.-1.;
-            let hand=0.079*sin(0.73*s)+0.097*sin(0.31*s+0.27*diff);
-            let lateral=abs(axis+hand+0.139*wind.x+0.075*grain.y+0.052*spray.x);
-            let line=abs(lateral-i.col.b);
-            let sides=0.69*(1.-smoothstep(0.043,0.27+0.11*marks.r,line))
-                +0.31*(1.-smoothstep(0.07,0.57+0.18*wind.r,line));
-            let stroke=s+0.065*wind.y+0.07*grain.x+0.11*sin(0.61*uv.x);
-            // Bis zur letzten Querlinie am aktuellen Sprung bleiben. Auch
-            // bei dicht aufeinander folgenden Kanten liegt die nächste noch vor uns.
-            let jump=scene.jumps;
-            let lip=select(select(jump.x,jump.y,s>jump.x+53.),select(jump.z,jump.w,s>jump.z+53.),s>jump.y+53.);
-            let ds=stroke-lip;
-            let crossLine=min(min(abs(ds),abs(ds-16.)),min(abs(ds-32.),abs(ds-51.)));
-            let band=(1.-smoothstep(0.08,0.49,crossLine))*(1.-smoothstep(i.col.b-0.18,i.col.b+0.01,lateral));
-            let tick=abs(fract(ds/7.+0.5)-0.5)*7.;
-            let approach=smoothstep(-27.,-23.,ds)*(1.-smoothstep(-6.,-4.,ds));
-            let marksAtLip=approach*(1.-smoothstep(0.05,0.3,tick))*(1.-smoothstep(0.45,0.95,line));
-            let paint=max(sides,max(0.82*marksAtLip,band*0.84))*smoothstep(7.,20.,s)*(1.-smoothstep(-scene.piste.w-20.,-scene.piste.w,s));
-            tint=vec3f(0.966,0.987,1.)*mix(vec3f(1.),vec3f(0.013,0.423,0.76),saturate(paint*(0.82+0.21*wind.y+0.49*micro.x+0.11*spray.y-0.24*cuts.x)));
-        }
+        let tint=slope_paint(i,piste,axis,wind,grain,marks,micro,cuts);
         let ambient=mix(0.48+0.52*terrain.y,1.,light*0.63);
         let ao=contact(p)*ambient*(1.-0.122*edge-0.084*abs(n.x));
         let sheen=snow_lighting(normal,light,highlights,scatter);
@@ -870,27 +936,7 @@ fn distant_snow(i:Pixel,n:vec3f)->vec3f {
         }
         c+=vec3f(0.013,0.022,0.036);
     } else if k==4u || k==9u {
-        let q=uv*2.-1.;
-        if k==4u {
-            let peaks=min(abs(abs(q.x+0.23)*1.57-0.38-q.y),abs(abs(q.x-0.20)*1.57-0.53-q.y));
-            if peaks<0.135 && q.y<0.37 && abs(q.x)<0.74 {c=vec3f(1.);}
-            c*=0.946+0.039*sin(q.x*4.)+0.039*cos(p.x*5.2+p.z*0.22-scene.eye.w*5.8);
-            if abs(q.y)>0.88 {c*=0.74;}
-        } else {
-            let column=floor(uv.y/7.);
-            let tile=vec2f((uv.x+column)/4.,uv.y/7.-column);
-            let ink=textureSample(banners,linear_s,tile).a;
-            c=mix(c,vec3f(0.985),ink);
-            let hem=abs(fract(uv.y*4.)-0.5);
-            let tension=sin(uv.x*59.+hem*22.+p.z)+0.5*sin(uv.x*117.+p.x);
-            let buckle=sin(uv.y*64.+uv.x*8.);
-            let wrinkle=noise(vec2f(uv.x*36.,uv.y*42.)+p.xz);
-            let frost=smoothstep(0.873,1.,fract(uv.y*4.)+0.147*(wrinkle-0.5));
-            let rim=smoothstep(0.464,0.488,hem);
-            c*=0.90+0.037*tension+0.042*buckle-0.24*rim-0.15*abs(0.53-wrinkle);
-            c=mix(c,vec3f(0.85,0.91,0.96),0.76*frost);
-        }
-        c*=0.665+0.335*visibility(p,vec3f(0.,1.,0.));
+        c=sign_color(k,uv,p,c);
     } else if k==50u {
         // Leuchtsegmente der Rennuhr und die Lampen im Zielstadion.
         c=base*1.26;
@@ -901,12 +947,7 @@ fn distant_snow(i:Pixel,n:vec3f)->vec3f {
         let led=0.93+0.07*sin(uv.y*96.)*sin(uv.x*96.);
         c=base*(1.9-0.8*d)*led+vec3f(0.19)*(1.-d);
     } else if k==18u {
-        let q=uv*2.-1.;
-        let x=q.x+0.38*abs(q.y)-0.165;
-        let edge=min(abs(x-0.435),abs(x+0.435));
-        let stripe=(1.-smoothstep(0.115,0.145,edge))*(1.-smoothstep(0.76,0.8,abs(q.y)));
-        let rim=smoothstep(0.925,0.96,max(abs(q.x),abs(q.y)));
-        c=mix(c,vec3f(0.96),max(stripe,rim))*(0.78+0.22*visibility(p,n));
+        c=chevron(uv,p,n,base);
     } else if k==5u {
         c=mix(vec3f(0.80,0.843,0.888),base,0.33+0.32*hash(floor(p.xz*70.)));
         c*=0.72+0.28*visibility(p,vec3f(0.,1.,0.));
@@ -1056,7 +1097,7 @@ fn distant_snow(i:Pixel,n:vec3f)->vec3f {
         // Aufdruck auf festen Platten im Startraum (ohne Stoffrand und Schnee).
         let column=floor(uv.y/7.);
         let tile=vec2f((uv.x+column)/4.,uv.y/7.-column);
-        let ink=textureSample(banners,linear_s,tile).a;
+        let ink=textureSample(banners,linear_s,tile).r;
         if ink<0.37 {discard;}
         c=base*(0.84+0.16*visibility(p,n));
     } else if k==15u || k==17u || k==33u {

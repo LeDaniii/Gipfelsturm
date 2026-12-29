@@ -54,7 +54,7 @@ fn edge_marks(p:vec2f, bend:f32, footprint:vec2f, grain:vec2f)->vec3f {
     // Die Pixelbreite wurde vor der Verzweigung bestimmt. Quer zur Rille
     // zählt neben der Torsetzung die kleine Richtungsabweichung des Schis.
     let aa=max(0.002,0.65*footprint.x+select(0.022,0.030,sl)*footprint.y);
-    for(var k=0;k<9;k++) {
+    for(var k=0;k<9;k+=select(1,3,scene.lens.w>1.5)) {
         let j=f32(k);
         let seed=j*(2.39996+0.219*j)+scene.sun.w*1.73;
         let phase=at*(0.048+0.0037*j)+seed;

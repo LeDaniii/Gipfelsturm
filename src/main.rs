@@ -20,6 +20,7 @@ mod game;
 mod ganslern;
 mod geometry;
 mod gpu;
+mod graphics;
 mod kandahar;
 mod kit;
 mod kitzbuehel;
@@ -52,6 +53,7 @@ mod zauchensee;
 
 use game::Game;
 use gpu::Gpu;
+use graphics::Quality;
 use race::Input;
 use std::{collections::HashSet, sync::Arc, time::Instant};
 use ui::Canvas;
@@ -80,7 +82,7 @@ struct Play {
 #[derive(Default)]
 struct App {
     play: Option<Play>,
-    low: bool,
+    graphics: Option<Quality>,
     smoke: bool,
 }
 
@@ -89,14 +91,17 @@ impl ApplicationHandler for App {
         if self.play.is_some() {
             return;
         }
-        let mut size = PhysicalSize::new(1440u32, 810u32);
+        let mut size = PhysicalSize::new(1920u32, 1080u32);
+        let mut fullscreen = None;
         if let Some(m) = el.primary_monitor() {
             let scr = m.size();
-            let scale = (scr.width as f32 / 1580.)
-                .min(scr.height as f32 / 930.)
-                .min(1.0);
-            size.width = (1440. * scale) as u32;
-            size.height = (810. * scale) as u32;
+            if scr == size && !self.smoke {
+                fullscreen = Some(Fullscreen::Borderless(Some(m)));
+            } else if scr.width < size.width || scr.height < size.height {
+                let scale = (scr.width as f32 / 1984.).min(scr.height as f32 / 1170.);
+                size.width = (1920. * scale) as u32;
+                size.height = (1080. * scale) as u32;
+            }
         }
         let attrs = Window::default_attributes()
             .with_title("Gipfelsturm · Alpinrennen")
@@ -109,21 +114,26 @@ impl ApplicationHandler for App {
                 .ok(),
             )
             .with_inner_size(size)
+            .with_fullscreen(fullscreen)
             .with_min_inner_size(PhysicalSize::new(800, 450))
             .with_visible(false);
         let window = Arc::new(el.create_window(attrs).expect("Spielfenster"));
         let size = window.inner_size();
+        eprintln!("Spielfenster: {} × {}", size.width, size.height);
         let canvas = Canvas::new(size.width, size.height);
+        let mut game = Game::new(!self.smoke);
+        if let Some(q) = self.graphics {
+            game.set_graphics_quality(q);
+        }
         let gpu = pollster::block_on(Gpu::new(
             Some(window.clone()),
             size.width,
             size.height,
             &canvas,
-            self.low,
+            game.graphics_quality(),
         ))
         .expect("Grafikstart");
-        let mut game = Game::new(!self.smoke);
-        game.reduced = gpu.reduced();
+        game.render_quality = gpu.quality();
         if !self.smoke && std::env::args().any(|arg| arg == "--helmkamera") {
             game.select_helmet();
         }
@@ -257,7 +267,13 @@ impl ApplicationHandler for App {
                         2 | 4 => p.game.key(Enter, None),
                         8 => p.game.preview(2822.),
                         22 => p.game.key(Escape, None),
-                        24 => p.game.key(Enter, None),
+                        // Im Pausenbild einmal MSAA ausschalten und wiederherstellen.
+                        23 => p.game.set_graphics_quality(Quality::Low),
+                        24 => {
+                            p.game
+                                .set_graphics_quality(self.graphics.unwrap_or_default());
+                            p.game.key(Enter, None);
+                        }
                         27 => p.game.key(Escape, None),
                         28 => p.game.key(ArrowDown, None),
                         29 => p.game.key(ArrowDown, None),
@@ -285,6 +301,8 @@ impl ApplicationHandler for App {
                         _ => {}
                     }
                 }
+                p.gpu.set_quality(p.game.graphics_quality());
+                p.game.render_quality = p.gpu.quality();
                 p.game.update(dt, input);
                 p.game.draw(&mut p.canvas);
                 p.gpu.sync_course();
@@ -328,12 +346,12 @@ impl ApplicationHandler for App {
         }
     }
 }
-fn captures(low: bool) {
+fn captures(quality: Quality) {
     std::fs::create_dir_all("captures").unwrap();
     let mut c = Canvas::new(1440, 810);
-    let gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+    let gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
     let mut game = Game::new(false);
-    game.reduced = gpu.reduced();
+    game.render_quality = gpu.quality();
     for (i, s) in [-1., 0., 178., 388., 628., 2518., 3173.]
         .into_iter()
         .enumerate()
@@ -491,7 +509,7 @@ fn captures(low: bool) {
         gpu.capture(&format!("captures/{name}.png"), &v.scene, &v.mesh, c, v.s);
     });
 }
-fn downhill_pictures(low: bool) {
+fn downhill_pictures(quality: Quality) {
     let saslong = course::saslong();
     let stelvio = course::stelvio();
     let kandahar = course::kandahar();
@@ -515,9 +533,9 @@ fn downhill_pictures(low: bool) {
     };
     std::fs::create_dir_all("captures").unwrap();
     let mut c = Canvas::new(1440, 810);
-    let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+    let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
     let mut game = Game::new(false);
-    game.reduced = gpu.reduced();
+    game.render_quality = gpu.quality();
     game.key(KeyCode::KeyT, None);
     game.draw(&mut c);
     gpu.capture(
@@ -707,10 +725,10 @@ fn downhill_pictures(low: bool) {
         );
     }
 }
-fn weather_pictures(low: bool) {
+fn weather_pictures(quality: Quality) {
     std::fs::create_dir_all("captures").unwrap();
     let mut c = Canvas::new(1440, 810);
-    let gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+    let gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
     for (i, w) in weather::OPTIONS.iter().enumerate() {
         let mut game = Game::new(false);
         game.key(KeyCode::KeyP, None);
@@ -775,7 +793,8 @@ fn main() {
         geometry::daylight::export().expect("Lichtmodell");
         return;
     }
-    let low = has("--sparmodus");
+    let graphics = Quality::from_args(std::env::args().skip(1));
+    let quality = graphics.unwrap_or_default();
     if let Some(track) = course::SLALOMS.into_iter().find(|&t| {
         (t == course::Track::Schladming && (has("--slalom") || has("--schladming-bilder")))
             || has(&format!(
@@ -792,7 +811,7 @@ fn main() {
         sport::Sport::Schi.activate();
         course::Track::Schladming.activate();
         let mut c = Canvas::new(1440, 810);
-        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
         let mut shot = |g: &mut Game, name: &str| {
             g.draw(&mut c);
             gpu.sync_course();
@@ -828,7 +847,7 @@ fn main() {
     if has("--schladming-bilder") {
         std::fs::create_dir_all("captures").unwrap();
         let mut c = Canvas::new(1440, 810);
-        let gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+        let gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
         let mut game = Game::new(false);
         if has("--folge") {
             std::fs::create_dir_all("target/Tempo").unwrap();
@@ -892,7 +911,7 @@ fn main() {
         sport::Sport::Schi.activate();
         std::fs::create_dir_all("captures/Technik").unwrap();
         let mut c = Canvas::new(1280, 720);
-        let gpu = pollster::block_on(Gpu::new(None, 1280, 720, &c, low)).unwrap();
+        let gpu = pollster::block_on(Gpu::new(None, 1280, 720, &c, quality)).unwrap();
         let stride = if has("--probe") { 5 } else { 1 };
         let samples = Game::preview_technique(&mut c, |v, c, index| {
             if index.is_multiple_of(stride) {
@@ -915,7 +934,7 @@ fn main() {
     if has("--schi-bilder") {
         std::fs::create_dir_all("captures").unwrap();
         let mut c = Canvas::new(1440, 810);
-        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
         let mut shot = |v: &view::View, c: &Canvas, name: &str| {
             gpu.sync_course();
             gpu.capture(
@@ -972,7 +991,7 @@ fn main() {
         if has(flag) || pictures {
             track.activate();
             if pictures {
-                downhill_pictures(low);
+                downhill_pictures(quality);
                 return;
             }
         }
@@ -981,14 +1000,14 @@ fn main() {
         course::Track::Nationale.activate();
     }
     if has("--crans-bilder") {
-        downhill_pictures(low);
+        downhill_pictures(quality);
         return;
     }
     if has("--stmoritz") || has("--corviglia") || has("--stmoritz-bilder") {
         course::Track::Corviglia.activate();
     }
     if has("--stmoritz-bilder") {
-        downhill_pictures(low);
+        downhill_pictures(quality);
         return;
     }
     if has("--garmisch") || has("--garmisch-bilder") || has("--kandahar") {
@@ -999,13 +1018,13 @@ fn main() {
         || has("--saslong-bilder")
         || has("--bormio-bilder")
     {
-        downhill_pictures(low);
+        downhill_pictures(quality);
         return;
     }
     if has("--werkstatt-bilder") {
         std::fs::create_dir_all("captures").unwrap();
         let mut c = Canvas::new(1440, 810);
-        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
         Game::new(false).preview_extras(&mut c, |v, c, tag| {
             gpu.sync_course();
             gpu.capture(
@@ -1026,7 +1045,7 @@ fn main() {
         };
         std::fs::create_dir_all(dir).unwrap();
         let mut c = Canvas::new(1440, 810);
-        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
+        let mut gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, quality)).unwrap();
         Game::new(false).preview_cup(&mut c, |v, c, tag| {
             gpu.sync_course();
             gpu.capture(
@@ -1040,30 +1059,54 @@ fn main() {
         return;
     }
     if has("--wetter-bilder") {
-        weather_pictures(low);
+        weather_pictures(quality);
         return;
     }
-    if has("--benchmark") {
-        let mut c = Canvas::new(1440, 810);
-        let gpu = pollster::block_on(Gpu::new(None, 1440, 810, &c, low)).unwrap();
-        for pack in [false, true] {
+    if has("--benchmark") || has("--benchmark-grafik") {
+        let mut c = Canvas::new(1920, 1080);
+        let levels = if has("--benchmark-grafik") {
+            &Quality::ALL[1..]
+        } else {
+            std::slice::from_ref(&quality)
+        };
+        let mut gpu = pollster::block_on(Gpu::new(None, 1920, 1080, &c, levels[0])).unwrap();
+        let helmet = has("--helmkamera");
+        let make_run = |quality| {
             let mut game = Game::new(false);
-            game.reduced = gpu.reduced();
-            let mut s = 140.;
-            eprintln!(
-                "{}",
-                if pack {
-                    "Vier Modelle in Nahaufnahme"
-                } else {
-                    "Solofahrt"
+            game.render_quality = quality;
+            if helmet {
+                game.select_helmet();
+            }
+            game
+        };
+        for &level in levels {
+            gpu.set_quality(level);
+            if has("--bilder") {
+                std::fs::create_dir_all("captures").unwrap();
+                let mut preview = make_run(gpu.quality());
+                preview.set_graphics_quality(level);
+                for (name, menu) in [("Optionen", true), ("Fahrt", false)] {
+                    preview.key(KeyCode::KeyO, None);
+                    if !menu {
+                        preview.preview(178.);
+                    }
+                    preview.draw(&mut c);
+                    let v = &preview.view;
+                    gpu.capture(
+                        &format!("captures/{name}-{}.png", level.key()),
+                        &v.scene,
+                        &v.mesh,
+                        &c,
+                        v.s,
+                    );
                 }
-            );
+            }
+            let mut game = make_run(gpu.quality());
+            let mut s = 140.;
+            eprintln!("Solofahrt");
             gpu.benchmark(|render| {
                 game.preview(s);
                 game.draw(&mut c);
-                if pack {
-                    game.preview_pack();
-                }
                 let v = &game.view;
                 render(&v.scene, &v.mesh, &c, v.s);
                 s += 0.36;
@@ -1072,11 +1115,11 @@ fn main() {
         return;
     }
     if has("--bilder") {
-        captures(low);
+        captures(quality);
         return;
     }
     let mut app = App {
-        low,
+        graphics,
         smoke: has("--smoke"),
         ..Default::default()
     };

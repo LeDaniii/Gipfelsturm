@@ -26,7 +26,7 @@ struct Scene {
 fn shaft() -> vec3f {
     let light = scene.vp * vec4f(scene.sun.xyz, 0.);
     let clear = 1. - smoothstep(0.06, 0.63, scene.weather.z + 0.72 * scene.weather.w);
-    if scene.daylight.y > 0.5 || scene.daylight.w < 0. || scene.lens.y > 0. ||
+    if scene.lens.w>1.5 || scene.daylight.y > 0.5 || scene.daylight.w < 0. || scene.lens.y > 0. ||
        scene.lens.x < 3. || clear <= 0. || light.w <= -0.07 {
         return vec3f(0.);
     }
@@ -143,6 +143,14 @@ fn lens_uv(uv:vec2f)->vec2f {
         let detail=clamp(luminance(c)-surround,-0.092,0.092);
         c*=1.+detail*0.23*(1.-exposure);
         c+=glow*0.008*(vec3f(1.)-c*0.74);
+    } else if scene.lens.w>1.5 {
+        // Zwei symmetrische Abtastungen am Rand, scharfes Zentrum.
+        if exposure>0.1 {
+            let a=textureSampleLevel(frame,linear_s,uv-vel*0.16,0.);
+            let b=textureSampleLevel(frame,linear_s,uv+vel*0.16,0.);
+            let w=1.-smoothstep(vec2f(0.022),vec2f(0.105),abs(vec2f(a.a,b.a)-color.a));
+            c+=((a.rgb-c)*w.x+(b.rgb-c)*w.y)*(0.30*exposure);
+        }
     } else if exposure>0.1 {
         // Sparmodus ohne Tiefenschärfe, mit kurzer Bewegungsunschärfe.
         var sum=color.rgb;

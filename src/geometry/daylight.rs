@@ -121,7 +121,14 @@ pub fn export() -> std::io::Result<()> {
         let mut mesh = Mesh::default();
         let mut rng = Rand(531937);
         for k in -2..(length() as i32 / 50 + 4) {
-            forest(&mut mesh, k as f32 * 50., &mut rng, &alps, Some(&mut model));
+            forest(
+                &mut mesh,
+                k as f32 * 50.,
+                &mut rng,
+                &alps,
+                Some(&mut model),
+                false,
+            );
             mesh.v.clear();
             mesh.i.clear();
         }

@@ -1,6 +1,7 @@
 use crate::{
     audio::{Audio, Cue, Song},
     geometry::*,
+    graphics::Quality,
     look::Look,
     race::*,
     records::{Records, Run},
@@ -240,7 +241,7 @@ pub struct Game {
     selected: usize,
     pub cursor: Vec2,
     pub view: View,
-    pub reduced: bool,
+    pub render_quality: Quality,
 }
 impl Game {
     pub fn new(interactive: bool) -> Self {
@@ -319,7 +320,7 @@ impl Game {
             selected: 0,
             cursor: Vec2::splat(-10.),
             view: View::new(),
-            reduced: false,
+            render_quality: Quality::Ultra,
         };
         game.load_options();
         game
@@ -1364,14 +1365,23 @@ impl Game {
                 self.grid.draw(&mut self.view.mesh, elapsed);
             }
             if start.is_some() {
-                self.view.model(&self.r, id, self.time, true, true, false);
+                // Im Helm und in der Nahaufnahme behalten Handschuhe und
+                // Stockgriff auch auf Niedrig ihre vollständigen Modelle.
+                let compact = match camera {
+                    Camera::Race { near: false } => true,
+                    Camera::Helmet(_) => ski() && !self.r.out(),
+                    _ => false,
+                };
+                let detailed = self.render_quality != Quality::Low || !compact;
+                self.view
+                    .model(&self.r, id, self.time, detailed, true, false);
             }
             if let Some(n) = self.session.as_ref().filter(|n| n.cup.is_none()) {
                 // Bevorzugt die nächsten drei sichtbaren Konkurrenten für die feinen Netze.
                 let distance = |r: &Rider| (self.r.s - r.s).hypot(self.r.x - r.x);
                 let mut nearby: Vec<_> = n.players.iter().collect();
                 nearby.sort_by(|a, b| distance(&a.rider).total_cmp(&distance(&b.rider)));
-                let mut budget = if self.reduced { 0 } else { 3 };
+                let mut budget = if self.render_quality.reduced() { 0 } else { 3 };
                 for p in nearby {
                     let Some(delay) = self.grid.delay(p.id) else {
                         continue;
@@ -1520,18 +1530,6 @@ impl Game {
         }
         panic!("Zeitfahren hat das Ziel nicht erreicht.");
     }
-    pub fn preview_pack(&mut self) {
-        for (id, x) in [(1, -1.23), (2, 0.12), (3, 1.52)] {
-            let r = Rider {
-                s: self.r.s + 1.35 + id as f32 * 0.37,
-                x: self.r.x + x,
-                ..self.r
-            };
-            self.view
-                .model(&r, id, self.time, !self.reduced, true, false);
-        }
-    }
-
     // Ausgabe mit 30 Bildern/s. Zum Vergleich der Stockführung denselben
     // Start noch einmal seitlich zeigen. Das Tor läuft mit 1/4 Geschwindigkeit.
     pub fn preview_technique(

@@ -321,6 +321,7 @@ impl View {
         };
         self.mesh.v.clear();
         self.mesh.i.clear();
+        self.mesh.shadow_only.clear();
         self.mesh.translucent.clear();
         let s = if let Camera::Flyover(seconds) = camera {
             crate::course::info().preview - 43. + 10. * (seconds * 0.36).sin()
@@ -713,18 +714,15 @@ impl View {
         } else {
             daylight::sun()
         };
-        let light = |point: Vec3, radius: f32, span: f32, pixels: f32| {
-            let mat = Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.1, span * 2.)
-                * Mat4::look_at_rh(point + sun * span, point, Vec3::Y);
-            let pos = mat.transform_point3(Vec3::ZERO) * pixels * 0.5;
-            let offset = (pos.round() - pos) * 2. / pixels;
-            Mat4::from_translation(vec3(offset.x, offset.y, 0.)) * mat
+        let light = |point: Vec3, radius: f32, span: f32| {
+            Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.1, span * 2.)
+                * Mat4::look_at_rh(point + sun * span, point, Vec3::Y)
         };
         self.scene = Scene {
             vp: proj * sky_view,
             inv: (proj * sky_view).inverse(),
-            light: light(track(s + 30., 0.), 61., 134., 3072.),
-            close_light: light(base, 5.6, 28., 1536.),
+            light: light(track(s + 30., 0.), 61., 134.),
+            close_light: light(base, 5.6, 28.),
             eye: eye.extend(t),
             shutter,
             sun: sun.extend(crate::course::active() as u8 as f32),
@@ -968,7 +966,20 @@ impl View {
                 20. + v.material as f32
             },
         }));
-        self.mesh.i.extend(model.indices.iter().map(|i| i + off));
+        if helmet && !ghost {
+            // Der erste Eckpunkt bestimmt wie im Shader das flache Material.
+            // Verdeckte Dreiecke belegen so im Kamerabild keine Fragmente.
+            for tri in model.indices.chunks_exact(3) {
+                let indices = if model.vertices[tri[0] as usize].upper_body {
+                    &mut self.mesh.shadow_only
+                } else {
+                    &mut self.mesh.i
+                };
+                indices.extend([tri[0] + off, tri[1] + off, tri[2] + off]);
+            }
+        } else {
+            self.mesh.i.extend(model.indices.iter().map(|i| i + off));
+        }
         self.scratch = model;
     }
     fn celebrate(&mut self, winners: [(u8, usize); 3], base: Vec3, facing: Quat, t: f32) {
@@ -1304,7 +1315,11 @@ impl View {
                 r,
                 t,
                 detailed,
-                part,
+                if !detailed && helmet && !ghost && part == Part::Racing {
+                    Part::HelmetLow
+                } else {
+                    part
+                },
                 if part == Part::Racing {
                     self.start_countdown
                 } else {

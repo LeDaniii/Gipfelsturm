@@ -10,6 +10,7 @@ use crate::slalom::{Stride, LAUNCH_END};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Part {
     Racing,
+    HelmetLow,
     Display,
     Equipment,
     Falling,
@@ -1001,6 +1002,59 @@ fn knee(hip: V, foot: V, bend: V, thigh: f32, shin: f32) -> V {
     )
 }
 
+// In der Helmkamera bleiben sämtliche sichtbaren Dreiecke aus dem Nahmodell.
+// Nur der im Kamerabild ausgesparte Oberkörper wirft einen vereinfachten
+// Schatten. Beide Blender-Exporte haben dieselbe Bindepose. Das gemeinsame
+// Netz einmal pro Fahrer zusammensetzen, vor der Animation und dem Upload.
+fn helmet_rig(racer: u8) -> &'static Outfit {
+    static MODELS: [OnceLock<Outfit>; 4] = [const { OnceLock::new() }; 4];
+    MODELS[racer as usize].get_or_init(|| {
+        let near = model_for(racer, true);
+        let mut points = Vec::new();
+        let mut indices = Vec::new();
+        for (src, shadow) in [(near, false), (model_for(racer, false), true)] {
+            let mut remap = vec![u32::MAX; src.points.len()];
+            for range in &src.sleeved_body {
+                for tri in src.indices[range.clone()].chunks_exact(3) {
+                    // Dieselbe Zuordnung über die erste Ecke wie in View::place_model.
+                    if src.points[tri[0] as usize].vertex.upper_body != shadow {
+                        continue;
+                    }
+                    for &idx in tri {
+                        let j = idx as usize;
+                        if remap[j] == u32::MAX {
+                            remap[j] = points.len() as u32;
+                            let p = &src.points[j];
+                            points.push(Weighted {
+                                vertex: p.vertex,
+                                a: p.a,
+                                b: p.b,
+                                blend: p.blend,
+                                dye: p.dye,
+                            });
+                        }
+                        indices.push(remap[j]);
+                    }
+                }
+            }
+        }
+        // Aufgedruckte Startnummern sind verdeckt und ändern die Silhouette nicht.
+        let mut parts = std::array::from_fn(|_| super::Part {
+            points: 0..0,
+            triangles: 0..0,
+        });
+        parts[0].points = 0..points.len();
+        parts[0].triangles = 0..indices.len();
+        Outfit {
+            bind: near.bind,
+            sleeved_body: vec![parts[0].triangles.clone()],
+            points,
+            indices,
+            parts,
+        }
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build(
     mut base: Model,
@@ -1014,6 +1068,9 @@ pub fn build(
     countdown: Option<f32>,
     reaction: (f32, f32),
 ) -> Model {
+    let compact = part == Part::HelmetLow;
+    let part = if compact { Part::Racing } else { part };
+    let detail = detail || compact;
     base.vertices.clear();
     base.indices.clear();
     let mut m = Sculpt {
@@ -1041,7 +1098,11 @@ pub fn build(
         );
         return m.m;
     }
-    let rig = model_for(look.racer, detail);
+    let rig = if compact {
+        helmet_rig(look.racer)
+    } else {
+        model_for(look.racer, detail)
+    };
     let wave = (time * 2.7 + id as f32).sin();
     let launch = Launch::new(r, countdown, part);
     let stride = launch.stride;
@@ -1561,6 +1622,54 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_helmet_preserves_eyes_and_every_visible_triangle() {
+        fn visible(m: &Model) -> impl Iterator<Item = &Vertex> {
+            m.indices
+                .chunks_exact(3)
+                .filter(move |tri| !m.vertices[tri[0] as usize].upper_body)
+                .flatten()
+                .map(move |&i| &m.vertices[i as usize])
+        }
+        for racer in 0..4 {
+            let look = Look {
+                racer,
+                ..Look::default()
+            };
+            let r = Rider {
+                speed: 36.,
+                lean: -0.75,
+                tuck: 0.8,
+                time: 8.,
+                ..Rider::default()
+            };
+            let draw = |part| {
+                build(
+                    Model::default(),
+                    r.kit,
+                    racer,
+                    look,
+                    &r,
+                    r.time,
+                    part == Part::Racing,
+                    part,
+                    None,
+                    (0., 0.),
+                )
+            };
+            let full = draw(Part::Racing);
+            let low = draw(Part::HelmetLow);
+            assert_eq!(low.eyes, full.eyes);
+            assert!(low.vertices.len() < full.vertices.len());
+            assert!(low.indices.len() < full.indices.len());
+            assert!(low.vertices.iter().any(|v| v.upper_body));
+            let attributes = |v: &Vertex| (v.pos, v.normal, v.uv, v.color, v.shine, v.material);
+            assert!(visible(&low)
+                .map(attributes)
+                .eq(visible(&full).map(attributes)));
+        }
+    }
 
     #[test]
     fn slalom_load_sits_back_and_the_edge_change_draws_the_legs_across() {

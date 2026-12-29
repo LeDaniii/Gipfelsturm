@@ -1,6 +1,7 @@
 //! Die Optionen liegen über dem bisherigen Bildschirm. Damit bleibt eine
 //! Rennuhr auch im KI-Feld während der Pause stehen.
 use super::*;
+use crate::graphics::Quality;
 use std::path::PathBuf;
 
 const LEFT: f32 = 72.;
@@ -11,6 +12,7 @@ const SPAN: f32 = 406.;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Setting {
     Volume(usize),
+    Graphics(Quality),
     Camera,
     Essig,
     Blur,
@@ -27,6 +29,8 @@ pub(super) struct Options {
     pub(super) essig: bool,
     pub(super) gate_counter: bool,
     pub(super) gate_tone: bool,
+    quality: Quality,
+    quality_override: Option<Quality>,
     levels: [u8; 3],
     failed: bool,
 }
@@ -40,6 +44,8 @@ impl Default for Options {
             essig: false,
             gate_counter: false,
             gate_tone: false,
+            quality: Quality::Auto,
+            quality_override: None,
             levels: [100; 3],
             failed: false,
         }
@@ -59,6 +65,17 @@ fn path() -> Option<PathBuf> {
 }
 
 impl Game {
+    pub(crate) fn graphics_quality(&self) -> Quality {
+        self.options
+            .quality_override
+            .unwrap_or(self.options.quality)
+    }
+
+    // Ein Startparameter gilt nur für diese Sitzung, auch wenn z. B. die Musik geändert wird.
+    pub(crate) fn set_graphics_quality(&mut self, quality: Quality) {
+        self.options.quality_override = Some(quality);
+    }
+
     pub(super) fn load_options(&mut self) {
         if self.interactive {
             if let Some(text) = path().and_then(|p| std::fs::read_to_string(p).ok()) {
@@ -70,6 +87,12 @@ impl Game {
 
     fn restore_options(&mut self, text: &str) {
         for (name, value) in text.lines().filter_map(|s| s.split_once('=')) {
+            if name.trim() == "grafik" {
+                if let Some(quality) = Quality::parse(value.trim()) {
+                    self.options.quality = quality;
+                }
+                continue;
+            }
             let Ok(n) = value.trim().parse::<u8>() else {
                 continue;
             };
@@ -103,9 +126,10 @@ impl Game {
             RaceView::Helmet => 2,
         };
         format!(
-            "gesamt={master}\nmusik={music}\neffekte={effects}\nkamera={camera}\nbewegungsunschaerfe={}\ngeist={}\nslalomhilfe={}\ntorzaehler={}\nzaehlton={}\nessig={}\n",
+            "gesamt={master}\nmusik={music}\neffekte={effects}\nkamera={camera}\nbewegungsunschaerfe={}\ngeist={}\nslalomhilfe={}\ntorzaehler={}\nzaehlton={}\nessig={}\ngrafik={}\n",
             self.options.blur as u8, self.ghost as u8, self.slalom_help as u8,
-            self.options.gate_counter as u8, self.options.gate_tone as u8, self.options.essig as u8
+            self.options.gate_counter as u8, self.options.gate_tone as u8, self.options.essig as u8,
+            self.options.quality.key()
         )
     }
 
@@ -172,6 +196,10 @@ impl Game {
                 };
                 self.apply_volumes();
             }
+            Setting::Graphics(quality) => {
+                self.options.quality_override = None;
+                self.options.quality = quality;
+            }
             Setting::Camera => {
                 let helmet = self.helmet_available();
                 self.race_view = self.race_view.next(helmet);
@@ -204,11 +232,33 @@ impl Game {
             KeyB => self.act(Act::Music),
             ArrowUp | ArrowDown | Tab if !self.buttons.is_empty() => {
                 let n = self.buttons.len();
-                self.selected = (self.selected + if key == ArrowUp { n - 1 } else { 1 }) % n;
+                let step = if key == ArrowUp { n - 1 } else { 1 };
+                // Alle Grafikstufen bilden für die vertikale Navigation eine Zeile.
+                let leaving_row = matches!(current, Some(Act::Setting(Setting::Graphics(_))));
+                for _ in 0..n {
+                    self.selected = (self.selected + step) % n;
+                    let Act::Setting(Setting::Graphics(q)) = self.buttons[self.selected].act else {
+                        break;
+                    };
+                    if !leaving_row && q == self.graphics_quality() {
+                        break;
+                    }
+                }
                 self.sound(Cue::Click);
             }
             ArrowLeft | ArrowRight => {
-                if let Some(Act::Setting(setting)) = current {
+                if let Some(Act::Setting(Setting::Graphics(q))) = current {
+                    let levels = Quality::ALL;
+                    let i = levels.iter().position(|&level| level == q).unwrap();
+                    let delta = if key == ArrowRight {
+                        1
+                    } else {
+                        levels.len() - 1
+                    };
+                    self.selected = self.selected - i + (i + delta) % levels.len();
+                }
+                if let Some(Act::Setting(setting)) = self.buttons.get(self.selected).map(|b| b.act)
+                {
                     self.change_setting(setting, key == ArrowRight);
                     self.sound(Cue::Click);
                 }
@@ -237,14 +287,14 @@ impl Game {
         );
         c.grad(0., 0., x + WIDTH + 28., c.h, DARK, 0.995, 0.94);
         c.grad(x + WIDTH + 28., 0., 286., c.h, DARK, 0.94, 0.);
-        c.peak(x, y + 47., 41.);
-        c.big("OPTIONEN", x + 78., y + 92., 75., WHITE);
-        c.label("LAUTSTÄRKE", x + 2., y + 147., 21., ICE);
+        c.peak(x, y + 31., 41.);
+        c.big("OPTIONEN", x + 78., y + 76., 75., WHITE);
+        c.label("LAUTSTÄRKE", x + 2., y + 122., 21., ICE);
         if self.muted {
-            c.right(0, "STUMM", x + WIDTH, y + 147., 19., GOLD);
+            c.right(0, "STUMM", x + WIDTH, y + 122., 19., GOLD);
         }
         for (i, label) in ["Gesamt", "Musik", "Effekte"].into_iter().enumerate() {
-            let top = y + 161. + i as f32 * 58.;
+            let top = y + 136. + i as f32 * 58.;
             let focus = self.selected == self.buttons.len();
             self.buttons.push(Button {
                 act: Act::Setting(Setting::Volume(i)),
@@ -288,7 +338,7 @@ impl Game {
             if self.muted { "TON AN" } else { "STUMM" },
             "M",
             x,
-            y + 345.,
+            y + 320.,
             172.,
             41.,
         );
@@ -298,11 +348,44 @@ impl Game {
             music.strip_prefix("B   ").unwrap_or(music),
             "B",
             x + 187.,
-            y + 345.,
+            y + 320.,
             WIDTH - 187.,
             41.,
         );
-        c.label("KAMERA & RENNEN", x + 2., y + 416., 21., ICE);
+        c.label("GRAFIK, KAMERA & RENNEN", x + 2., y + 391., 21., ICE);
+        let top = y + 403.;
+        let step = (WIDTH - 187. + 6.) / Quality::ALL.len() as f32;
+        c.plate(x, top, 181., 38., 0x10304d, 0.95);
+        c.label("Grafikqualität", x + 24., top + 26., 21., WHITE);
+        for (i, q) in Quality::ALL.into_iter().enumerate() {
+            let left = x + 187. + i as f32 * step;
+            let focus = self.selected == self.buttons.len();
+            let active = q == self.graphics_quality();
+            self.buttons.push(Button {
+                act: Act::Setting(Setting::Graphics(q)),
+                pos: vec2(left, top),
+                size: vec2(step - 6., 38.),
+            });
+            let bg = if active {
+                MINT
+            } else if focus {
+                0x214869
+            } else {
+                0x10304d
+            };
+            c.plate(left, top, step - 6., 38., bg, 0.98);
+            if focus {
+                c.plate(left, top, 5., 38., FIRE, 1.);
+            }
+            c.mid(
+                0,
+                q.label(),
+                left + step * 0.5,
+                top + 26.,
+                21.,
+                if active { DARK } else { WHITE },
+            );
+        }
         let camera = match self.race_view {
             RaceView::Helmet if self.helmet_available() => "Helmkamera",
             RaceView::Near => "Nah",
@@ -345,7 +428,7 @@ impl Game {
         .into_iter()
         .enumerate()
         {
-            let top = y + 428. + i as f32 * 41.;
+            let top = y + 444. + i as f32 * 41.;
             let focus = self.selected == self.buttons.len();
             self.buttons.push(Button {
                 act: Act::Setting(act),
@@ -416,12 +499,12 @@ impl Game {
                 );
             }
         }
-        self.button(c, Act::Options, "ZURÜCK", "ESC", x, y + 722., 212., 50.);
+        self.button(c, Act::Options, "ZURÜCK", "ESC", x, y + 738., 212., 50.);
         if self.options.failed {
             c.fit(
                 "Speichern fehlgeschlagen. Gilt nur für diese Sitzung.",
                 x + 244.,
-                y + 754.,
+                y + 770.,
                 19.,
                 WIDTH - 250.,
                 GOLD,
@@ -434,7 +517,7 @@ impl Game {
             c.fit(
                 "Abfahrt    ·    A/D mittel    ·    mit W weit    ·    mit S eng",
                 x + 244.,
-                y + 754.,
+                y + 770.,
                 19.,
                 WIDTH - 250.,
                 ICE,
@@ -446,6 +529,74 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graphics_preferences_preserve_legacy_settings_and_session_overrides() {
+        let mut game = Game::new(false);
+        game.restore_options("musik=58\nkamera=2\n");
+        assert_eq!(game.graphics_quality(), Quality::Auto);
+        game.restore_options("grafik=unbekannt\n");
+        assert_eq!(game.graphics_quality(), Quality::Auto);
+        for q in Quality::ALL {
+            game.change_setting(Setting::Graphics(q), true);
+            assert_eq!(game.graphics_quality(), q);
+            game.set_graphics_quality(Quality::Low);
+            assert_eq!(game.graphics_quality(), Quality::Low);
+            let mut other = Game::new(false);
+            other.restore_options(&game.options_text());
+            assert_eq!(other.graphics_quality(), q);
+            assert_eq!(other.options.levels[1], 58);
+            assert_eq!(other.race_view, RaceView::Helmet);
+        }
+    }
+
+    #[test]
+    fn graphics_selection_with_mouse_and_keyboard_from_home_and_pause() {
+        let mut g = Game::new(false);
+        let mut c = Canvas::new(1280, 720);
+        g.key(Key::KeyO, None);
+        g.draw(&mut c);
+        for q in Quality::ALL {
+            let b = g
+                .buttons
+                .iter()
+                .find(|b| b.act == Act::Setting(Setting::Graphics(q)))
+                .unwrap();
+            let center = b.pos + b.size * 0.5;
+            assert!(b.pos.cmpge(Vec2::ZERO).all() && (b.pos + b.size).cmple(vec2(c.w, c.h)).all());
+            assert!(c.width(0, q.label(), 21.) < b.size.x - 12.);
+            assert_eq!(g.buttons.iter().filter(|b| b.hit(center)).count(), 1);
+            g.mouse(center);
+            g.click();
+            assert_eq!(g.graphics_quality(), q);
+        }
+        g.key(Key::Escape, None);
+        g.new_run();
+        g.key(Key::Escape, None);
+        g.key(Key::KeyO, None);
+        g.draw(&mut c);
+        let before = g.r;
+        g.selected = g.buttons.iter().position(|b| b.act == Act::Music).unwrap();
+        g.key(Key::ArrowDown, None);
+        assert_eq!(
+            g.buttons[g.selected].act,
+            Act::Setting(Setting::Graphics(Quality::Ultra))
+        );
+        g.key(Key::ArrowRight, None);
+        assert_eq!(g.graphics_quality(), Quality::Auto);
+        g.key(Key::ArrowDown, None);
+        assert_eq!(g.buttons[g.selected].act, Act::Setting(Setting::Camera));
+        g.key(Key::ArrowUp, None);
+        g.key(Key::ArrowLeft, None);
+        assert_eq!(g.graphics_quality(), Quality::Ultra);
+        g.key(Key::ArrowUp, None);
+        assert_eq!(g.buttons[g.selected].act, Act::Music);
+        g.key(Key::Escape, None);
+        g.key(Key::Escape, None);
+        assert!(g.page == Page::Run);
+        assert_eq!(g.r, before);
+    }
+
     #[test]
     fn drag_mix_and_keep_keyboard_changes_in_a_paused_race() {
         Track::Schladming.during(|| {

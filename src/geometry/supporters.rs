@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 // Gerundete Rennmeter bestehender Zuschauergruppen, keine weiteren Reihen.
 // An den Geraden und vor den großen Zieltribünen bleibt es bei Einzelfahnen.
-fn blocks(track: Track) -> &'static [u16] {
+pub(super) fn blocks(track: Track) -> &'static [u16] {
     match track {
         Track::Streif => &[606, 2614],      // Steilhang, Hausbergquerung
         Track::Lauberhorn => &[2084, 4140], // Kernen-S, Ziel-S

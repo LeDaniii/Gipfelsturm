@@ -79,7 +79,7 @@ Wähle mit <kbd>S</kbd> im Hauptmenü **Schi**, mit <kbd>T</kbd> die Streif und 
 | <kbd>B</kbd> | Musik wechseln |
 | <kbd>F1</kbd> | Steuerung anzeigen |
 
-**Weite Carvingbögen in der Hocke.** Aktiviere „Essig“ unter **Optionen → Kamera & Rennen**. Halte in der Schiabfahrt <kbd>W</kbd> mit <kbd>A</kbd> oder <kbd>D</kbd> für den weiten Bogen, lass es für den mittleren los und nimm kurz <kbd>S</kbd> für den engen Schwung dazu. Voreingestellt ist die klassische Lenkung.
+**Weite Carvingbögen in der Hocke.** Aktiviere „Essig“ unter **Optionen → Grafik, Kamera & Rennen**. Halte in der Schiabfahrt <kbd>W</kbd> mit <kbd>A</kbd> oder <kbd>D</kbd> für den weiten Bogen, lass es für den mittleren los und nimm kurz <kbd>S</kbd> für den engen Schwung dazu. Voreingestellt ist die klassische Lenkung.
 
 [Streckentipps](SPIELEN.txt) · [Handbuch](HANDBUCH.md) · [Selbst bauen](HANDBUCH.md#entwicklung) · [Fehler melden und Ideen teilen](https://github.com/LeDaniii/Gipfelsturm/issues)
 

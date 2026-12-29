@@ -1,6 +1,7 @@
 use crate::race::*;
 use glam::{vec2, vec3, Vec2, Vec3};
 
+mod backdrop;
 pub(crate) mod broadcast;
 mod catch_nets;
 mod crew;
@@ -52,6 +53,8 @@ pub struct Mesh {
     pub v: Vec<Vertex>,
     pub i: Vec<u32>,
     pub translucent: Vec<u32>,
+    // Der eigene Oberkörper wirft im Helm nur einen Schatten.
+    pub shadow_only: Vec<u32>,
 }
 impl Mesh {
     pub fn mist(&mut self, p: Vec3, extent: Vec2, color: Vec3, opacity: f32, phase: f32) {
@@ -657,6 +660,7 @@ fn forest(
     rng: &mut Rand,
     alps: &crate::alpen::Alpen,
     mut bake: Option<&mut daylight::Terrain>,
+    low: bool,
 ) {
     let streif = crate::course::active() == crate::course::Track::Streif;
     // Die Lauberhornschulter liegt oberhalb der Waldgrenze.
@@ -729,22 +733,23 @@ fn forest(
             }
             let shade = 0.68 + rng.next() * 0.37;
             let u = (rng.next() * 4.).floor() * 0.25;
-            if k < if stelvio() || kandahar() {
+            let near_tree = k < if stelvio() || kandahar() {
                 6
             } else if crate::course::panorama() {
                 7
             } else {
                 9
-            } && d < 14.
-            {
+            } && d < 14.;
+            if near_tree {
                 // Nahbereich: echte Zweige statt einer dem Betrachter zugewandten Krone.
                 let orientation = rng.next() * std::f32::consts::TAU;
-                if !clearing {
+                if !low && !clearing {
                     crate::baeume::tree(m, p, (u * 4.) as usize, h, orientation);
                 }
-                continue;
             }
-            if clearing {
+            // Der nahe Wald bleibt erkennbar. Niedrig ersetzt die einzelnen
+            // Astgruppen durch eine Krone und lichtet die hinteren Reihen.
+            if clearing || (near_tree && !low) || (low && !near_tree && k % 4 != 0) {
                 continue;
             }
             // Die Krone richtet sich im Vertexshader zur Kamera aus.
@@ -762,7 +767,8 @@ fn forest(
         // Eigener Zufallsstrom hält die großen Bäume und Felsen an ihrem Platz.
         let mut saplings = Rand(rng.0 ^ 0x3e19a102);
         let s = start + saplings.next() * 50.;
-        if !open
+        if !low
+            && !open
             && (12. ..length() - 32.).contains(&s)
             && !chalets()
                 .iter()
@@ -833,13 +839,11 @@ fn forest(
             if !clear_of_track(p, s, size * 1.25) {
                 continue;
             }
-            alps.rock(
-                m,
-                idx,
-                p,
-                vec3(size.min(d * 0.30), size, size * 1.21),
-                rng.next() * 0.48 * sign - frame(s).angle,
-            );
+            let yaw = rng.next() * 0.48 * sign - frame(s).angle;
+            if low && idx == 2 {
+                continue;
+            }
+            alps.rock(m, idx, p, vec3(size.min(d * 0.30), size, size * 1.21), yaw);
         }
     }
 }
@@ -1214,8 +1218,8 @@ pub fn terrace(s: f32, side: f32) -> Vec3 {
 // Das Sommergelände ist unter der Piste abgesenkt. Die Schneedecke und
 // die großen Silhouetten müssen deshalb unabhängig von der Kamera bestehen
 // bleiben. Das Fernmodell benötigt nur Indizes, keine zweiten Vertexdaten.
-fn distant_scenery(mesh: &Mesh, first: usize, distant: &mut Vec<u32>) {
-    for tri in mesh.i[first..].chunks_exact(3) {
+fn distant_scenery(mesh: &Mesh, indices: &[u32], distant: &mut Vec<u32>) {
+    for tri in indices.chunks_exact(3) {
         let v = &mesh.v[tri[0] as usize];
         // Die Baumkarten werden erst im Shader aufgespannt. Einzelne
         // Nadelzweige der detaillierten Bäume lohnen sich hier nicht.
@@ -1230,16 +1234,48 @@ fn distant_scenery(mesh: &Mesh, first: usize, distant: &mut Vec<u32>) {
     }
 }
 
-pub struct Course {
-    pub mesh: Mesh,
+// Die Reihenfolge der Dreiecke und alle Bereichsgrenzen bleiben erhalten.
+// Kompaktieren in-place vermeidet einen zweiten großen Vertexpuffer beim Aufbau.
+fn compact_vertices(mesh: &mut Mesh) {
+    debug_assert!(mesh.translucent.is_empty());
+    let mut remap = vec![u32::MAX; mesh.v.len()];
+    for &id in &mesh.i {
+        remap[id as usize] = 0;
+    }
+    let mut next = 0;
+    for (old, mapped) in remap.iter_mut().enumerate() {
+        if *mapped != u32::MAX {
+            *mapped = next;
+            mesh.v[next as usize] = mesh.v[old];
+            next += 1;
+        }
+    }
+    mesh.v.truncate(next as usize);
+    for id in &mut mesh.i {
+        *id = remap[*id as usize];
+    }
+}
+
+pub struct Scenery {
     offsets: Vec<u32>,
     distant: Vec<u32>,
-    nets: Vec<u32>,
-    pub landscape: u32,
+    landscape: std::ops::Range<u32>,
+    tiles: Option<backdrop::Tiles>,
+}
+
+pub struct Course {
+    pub mesh: Mesh,
+    scenery: Scenery,
+    pub nets: Vec<u32>,
     pub lifts: Vec<(f32, std::ops::Range<u32>)>,
 }
 impl Course {
+    #[cfg(test)]
     pub fn new() -> Self {
+        Self::for_quality(false)
+    }
+
+    pub fn for_quality(low: bool) -> Self {
         let mut mesh = Mesh::default();
         let mut offsets = vec![];
         let mut distant = vec![];
@@ -1281,8 +1317,24 @@ impl Course {
         }
         // Eine Bahn reicht weit über den 50-m-Abschnitt ihrer Pistenquerung
         // hinaus. Das ganze Seil gehört zur Landschaft, auch beim Zurücksehen.
-        let lifts = alps.lifts(&mut mesh);
-        let landscape = mesh.i.len() as u32;
+        let mut lifts = alps.lifts(&mut mesh);
+        let mut landscape = mesh.i.len() as u32;
+        let mut tiles = if low {
+            let mut indices = backdrop::compact_indices(&mesh, landscape);
+            let tiles = backdrop::Tiles::new(&mesh, &mut indices);
+            landscape = indices.len() as u32;
+            // Die Kachelsortierung trennt Teile eines Lifts voneinander.
+            // Nur für den Schattenpass seine zusammenhängenden Indizes behalten.
+            for (_, range) in &mut lifts {
+                let start = indices.len() as u32;
+                indices.extend_from_slice(&mesh.i[range.start as usize..range.end as usize]);
+                *range = start..indices.len() as u32;
+            }
+            mesh.i = indices;
+            Some(tiles)
+        } else {
+            None
+        };
         // Vereinzelt hinter Fans statt spiegelgleicher Mastpaare alle 64 m.
         let mut next_flag = 0.;
         for k in -2..(length() as i32 / 50 + 4) {
@@ -1388,7 +1440,7 @@ impl Course {
                     rotate_since(&mut mesh, first, p, a);
                 }
             }
-            forest(&mut mesh, s, &mut rng, &alps, None);
+            forest(&mut mesh, s, &mut rng, &alps, None, low);
             for group in crate::audience::groups(crate::course::active()) {
                 if group.stand || !(s..s + 50.).contains(&group.s) {
                     continue;
@@ -1401,7 +1453,13 @@ impl Course {
                 }
                 let spectators = mesh.v.len();
                 let count = if group.s > length() - 115. { 22 } else { 11 };
+                let fan_block =
+                    supporters::blocks(crate::course::active()).contains(&(group.s.round() as u16));
                 for i in 0..count {
+                    // Fanblöcke mit Fackeln vollständig erhalten.
+                    if low && !fan_block && i % 2 == 1 {
+                        continue;
+                    }
                     let id = (group.s as usize * 113 + i) * 179;
                     let at = group.s + (i as f32 - 0.5 * (count - 1) as f32) * 0.84;
                     let x = (half_width(at) + 1.85 + shift + 0.12 * (id % 5) as f32) * side;
@@ -1433,7 +1491,7 @@ impl Course {
             if saslong() {
                 crate::saslong::landmarks(&mut mesh, s);
             }
-            distant_scenery(&mesh, scenery, &mut far_indices);
+            distant_scenery(&mesh, &mesh.i[scenery..], &mut far_indices);
         }
         offsets.push(mesh.i.len() as u32);
         distant.push(far_indices.len() as u32);
@@ -1448,20 +1506,52 @@ impl Course {
             *at += mesh.i.len() as u32;
         }
         mesh.i.append(&mut mesh.translucent);
+        if low {
+            compact_vertices(&mut mesh);
+            if let Some(t) = &mut tiles {
+                t.prepare_sections(&mesh, &offsets, &nets);
+            }
+        }
         Self {
             mesh,
-            offsets,
-            distant,
+            scenery: Scenery {
+                offsets,
+                distant,
+                landscape: 0..landscape,
+                tiles,
+            },
             nets,
-            landscape,
             lifts,
         }
     }
+    pub fn scenery(&self, compact: bool) -> &Scenery {
+        debug_assert_eq!(compact, self.scenery.tiles.is_some());
+        &self.scenery
+    }
+}
+impl Scenery {
+    pub fn landscape(&self, vp: glam::Mat4, eye: Vec3, mut draw: impl FnMut(std::ops::Range<u32>)) {
+        if let Some(tiles) = &self.tiles {
+            let base = self.landscape.start;
+            tiles.visible(vp, eye, |r| draw(base + r.start..base + r.end));
+        } else {
+            draw(self.landscape.clone());
+        }
+    }
+
     // Ganze gleichartige Abschnitte in einem Zug zeichnen. Nur im
     // Übergang gibt es zwei komplementäre Pixelmasken (siehe alpine.wgsl).
     // Beim Zurückblicken bleibt auch die bereits befahrene Piste erhalten.
-    pub fn visible(&self, s: f32, nets: bool, mut draw: impl FnMut(std::ops::Range<u32>, u32)) {
-        let near = if nets { &self.nets } else { &self.offsets };
+    pub fn visible(
+        &self,
+        s: f32,
+        nets: Option<&[u32]>,
+        vp: glam::Mat4,
+        eye: Vec3,
+        mut draw: impl FnMut(std::ops::Range<u32>, u32),
+    ) {
+        let visible = backdrop::section_filter(self.tiles.as_ref(), vp, eye);
+        let near = nets.unwrap_or(&self.offsets);
         let coverage = |index: usize| {
             let ahead = (index as f32 - 2.) * 50. - s;
             let front = 1. - blend(200., 290., ahead);
@@ -1470,15 +1560,19 @@ impl Course {
         };
         let mut first = 0;
         while first + 1 < near.len() {
+            if !visible(first) {
+                first += 1;
+                continue;
+            }
             let weight = coverage(first);
             let mut end = first + 1;
-            while end + 1 < near.len() && coverage(end) == weight {
+            while end + 1 < near.len() && coverage(end) == weight && visible(end) {
                 end += 1;
             }
             if weight > 0 {
                 draw(near[first]..near[end], weight % 256);
             }
-            if !nets && weight < 256 {
+            if nets.is_none() && weight < 256 {
                 let mask = if weight == 0 { 0 } else { 256 + weight };
                 draw(self.distant[first]..self.distant[end], mask);
             }
@@ -1497,6 +1591,86 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_vertices_keeps_shared_and_out_of_order_indices() {
+        let mut mesh = Mesh::default();
+        for k in 0..7 {
+            mesh.v.push(Vertex {
+                p: Vec3::X * k as f32,
+                n: Vec3::Y,
+                uv: Vec2::ZERO,
+                col: [1.; 4],
+                kind: TREE,
+            });
+        }
+        mesh.i = vec![5, 1, 4, 1, 2, 4];
+        compact_vertices(&mut mesh);
+        assert_eq!(mesh.i, [3, 0, 2, 0, 1, 2]);
+        assert_eq!(
+            mesh.v.iter().map(|v| v.p.x).collect::<Vec<_>>(),
+            [1., 2., 4., 5.]
+        );
+    }
+
+    #[test]
+    #[ignore = "Erzeugt nacheinander die vollständigen Streckenmodelle"]
+    fn graphics_profiles_preserve_racing_geometry_and_fit_gpu_buffers() {
+        use crate::course::{ALL, SLALOMS};
+        crate::sport::Sport::Schi.during(|| {
+            for track in ALL.into_iter().chain(SLALOMS) {
+                track.during(|| {
+                    let full = Course::new();
+                    let low = Course::for_quality(true);
+                    for c in [&full, &low] {
+                        let m = &c.mesh;
+                        let limit = wgpu::Limits::default().max_buffer_size as usize;
+                        eprintln!("{track:?}: {} Punkte, {} Indizes", m.v.len(), m.i.len());
+                        assert!(std::mem::size_of_val(m.v.as_slice()) <= limit);
+                        assert!(std::mem::size_of_val(m.i.as_slice()) <= limit);
+                        assert!(m.i.iter().all(|&id| (id as usize) < m.v.len()));
+                    }
+                    assert!(low.mesh.v.len() < full.mesh.v.len());
+                    assert!(low.mesh.i.len() < full.mesh.i.len());
+                    fn vertices(
+                        mesh: &Mesh,
+                        range: std::ops::Range<u32>,
+                    ) -> impl Iterator<Item = &Vertex> {
+                        mesh.i[range.start as usize..range.end as usize]
+                            .iter()
+                            .map(move |&id| &mesh.v[id as usize])
+                    }
+                    assert_eq!(full.lifts.len(), low.lifts.len());
+                    for ((s, a), (t, b)) in full.lifts.iter().zip(&low.lifts) {
+                        assert_eq!(s, t);
+                        assert!(vertices(&full.mesh, a.clone())
+                            .map(bytemuck::bytes_of)
+                            .eq(vertices(&low.mesh, b.clone()).map(bytemuck::bytes_of)));
+                    }
+                    let f = full.scenery(false);
+                    let l = low.scenery(true);
+                    assert!(l.landscape.len() <= f.landscape.len());
+                    for (a, b, nets) in [
+                        (&f.offsets, &l.offsets, false),
+                        (&f.distant, &l.distant, false),
+                        (&full.nets, &low.nets, true),
+                    ] {
+                        assert_eq!(a.len(), b.len());
+                        for (a, b) in a.windows(2).zip(b.windows(2)) {
+                            let racing =
+                                |v: &&Vertex| nets || matches!(v.kind, SNOW | CLOTH | MARK);
+                            assert!(vertices(&full.mesh, a[0]..a[1])
+                                .filter(racing)
+                                .map(bytemuck::bytes_of)
+                                .eq(vertices(&low.mesh, b[0]..b[1])
+                                    .filter(racing)
+                                    .map(bytemuck::bytes_of)));
+                        }
+                    }
+                });
+            }
+        });
+    }
 
     #[test]
     fn distant_snow_shares_full_seams_on_every_course() {
@@ -1530,33 +1704,44 @@ mod tests {
     fn every_section_has_one_complete_surface_through_the_lod_change() {
         // Pro Block ein Index in jedem der drei Bereiche.
         const N: u32 = 96;
-        let course = Course {
-            mesh: Mesh::default(),
+        let net_indices: Vec<_> = (2 * N..=3 * N).collect();
+        let course = Scenery {
             offsets: (0..=N).collect(),
             distant: (N..=2 * N).collect(),
-            nets: (2 * N..=3 * N).collect(),
-            landscape: 0,
-            lifts: Vec::new(),
+            landscape: 0..0,
+            tiles: None,
         };
         let mut previous = [0u32; N as usize];
         for s in 0..4600 {
             let mut near = [0u32; N as usize];
             let mut far = near;
             let mut nets = near;
-            course.visible(s as f32, false, |indices, mask| {
-                for i in indices {
-                    if i < N {
-                        near[i as usize] += if mask == 0 { 256 } else { mask };
-                    } else {
-                        far[(i - N) as usize] += if mask == 0 { 256 } else { 512 - mask };
+            course.visible(
+                s as f32,
+                None,
+                glam::Mat4::IDENTITY,
+                Vec3::ZERO,
+                |indices, mask| {
+                    for i in indices {
+                        if i < N {
+                            near[i as usize] += if mask == 0 { 256 } else { mask };
+                        } else {
+                            far[(i - N) as usize] += if mask == 0 { 256 } else { 512 - mask };
+                        }
                     }
-                }
-            });
-            course.visible(s as f32, true, |indices, mask| {
-                for i in indices {
-                    nets[(i - 2 * N) as usize] += if mask == 0 { 256 } else { mask };
-                }
-            });
+                },
+            );
+            course.visible(
+                s as f32,
+                Some(&net_indices),
+                glam::Mat4::IDENTITY,
+                Vec3::ZERO,
+                |indices, mask| {
+                    for i in indices {
+                        nets[(i - 2 * N) as usize] += if mask == 0 { 256 } else { mask };
+                    }
+                },
+            );
             assert_eq!(nets, near);
             for i in 0..N as usize {
                 assert_eq!(near[i] + far[i], 256);

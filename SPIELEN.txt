@@ -13,6 +13,14 @@ Mit N den Namen setzen, mit F die Figur anziehen. F1 zeigt die Steuerung.
 Im Hauptmenü startet Enter das Zeitfahren. K öffnet die Gegnerauswahl,
 W den KI-Weltcup und O die Optionen. C wechselt im Hauptmenü zwischen
 Fahrer und Ausrüstung.
+
+Unter Optionen > Grafikqualität wählst du Auto, Niedrig, Mittel, Hoch
+oder Ultra. Das geht auch in der Pause. Die Wahl bleibt
+gespeichert. Auto wählt auf der integrierten Grafik Niedrig, auf einer
+separaten Grafikkarte Ultra. Standard ist Full HD (1920 × 1080), wenn
+der Bildschirm groß genug ist. Alle Stufen nutzen die volle Fensterauflösung.
+Beim Wechsel auf oder von Niedrig lädt das Spiel die Streckendetails neu.
+
 Auf Schi kosten Schneewülste Tempo. In der polierten Spur rutscht der
 belastete Außenschi leichter weg. Bei WELLE vor der Kuppe E antippen,
 auch beim Umkanten. Für die nächste Welle die Taste wieder loslassen.
@@ -23,7 +31,7 @@ Rodel auf der Streif bringt dich der zweite Druck auf C in die Helmkamera.
 Noch einmal C wechselt zurück zur Verfolgerkamera. Das geht schon beim
 Countdown. Auf den übrigen Rodelstrecken gibt es zwei Ansichten.
 Auch im Helm wechselt H zwischen goldener Linie und Slalom-Torvorschau.
-Unter Optionen > Kamera & Rennen kannst du Torzähler und Zählton am Tor
+Unter Optionen > Grafik, Kamera & Rennen kannst du Torzähler und Zählton am Tor
 getrennt einschalten. Beides ist anfangs aus. Fehlertore werden weiterhin
 gemeldet und Stangenkontakte bleiben hörbar.
 Mit --helmkamera wählst du die Helmkamera vor. Für Wengen zum Beispiel
@@ -72,7 +80,7 @@ klingt der Schub aus. Hältst du W dazu, gehst du wieder in die Hocke.
 Beim Lenken oder Bremsen hört der Schub sofort auf.
 
 Mit H wechselst du während der Fahrt zwischen der goldenen Linie und der
-Minikarte mit Torvorschau. Unter Optionen > Kamera & Rennen findest du
+Minikarte mit Torvorschau. Unter Optionen > Grafik, Kamera & Rennen findest du
 „Goldene Linie im Slalom“. In der Torvorschau zeigt der große Pfeil, auf
 welcher Seite du an der inneren Stange vorbeifährst. Bei zwei gleichen
 Pfeilen bleibst du auf derselben Seite. Du lenkst und bremst selbst.
@@ -115,7 +123,7 @@ mit beiden Stöcken ab. Der Startstab schwenkt zur Seite. Nach zwei weiteren
 Schüben gehst du mit gehaltenem W in die Hocke. Auf der Rodel startest du
 an zwei Griffen.
 
-Du kannst W schon vor dem Start drücken. Unter Optionen > Kamera & Rennen
+Du kannst W schon vor dem Start drücken. Unter Optionen > Grafik, Kamera & Rennen
 findest du das Kästchen „Essig“. Das Spiel speichert deine Wahl für alle
 Schiabfahrten. Slalom, Rodel und KI bleiben unverändert.
 

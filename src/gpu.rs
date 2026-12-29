@@ -1,9 +1,12 @@
+#[path = "low_materials.rs"]
+mod low_materials;
 use crate::{
     geometry::{Course, Mesh, Vertex, MAX_DYNAMIC_INDICES, MAX_DYNAMIC_VERTICES},
+    graphics::Quality,
     ui::{Canvas, UiVertex},
 };
 use glam::{Mat4, Vec4};
-use std::{mem::size_of, sync::Arc};
+use std::{cell::OnceCell, mem::size_of, sync::Arc};
 use wgpu::{util::DeviceExt, *};
 use winit::window::Window;
 
@@ -34,26 +37,21 @@ pub struct Gpu {
     q: Queue,
     surface: Option<Surface<'static>>,
     cfg: SurfaceConfiguration,
-    sample_count: u32,
-    color: TextureView,
-    z: TextureView,
-    shadow: TextureView,
-    near: TextureView,
+    quality: Quality,
+    integrated: bool,
+    targets: Targets,
+    shadows: Shadows,
+    light_layout: BindGroupLayout,
     uni: Buffer,
-    group: BindGroup,
-    shadow_group: BindGroup,
+    materials: low_materials::Materials,
     cloud_field: Texture,
     font: BindGroup,
     sun: RenderPipeline,
     tight: RenderPipeline,
-    world: RenderPipeline,
-    mist: RenderPipeline,
-    sky: RenderPipeline,
+    scenes: ScenePipelines,
     hud: RenderPipeline,
     film: RenderPipeline,
-    picture: TextureView,
     film_layout: BindGroupLayout,
-    film_group: BindGroup,
     layout: (crate::course::Track, bool),
     course: Course,
     course_v: Buffer,
@@ -151,13 +149,24 @@ const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 // Die logarithmische Entfernung im Alphakanal benötigt bei flachen Hängen
 // mehr als acht Bit, sonst entstehen konzentrische Schattenringe.
 const FILM: TextureFormat = TextureFormat::Rgba16Float;
+struct Targets {
+    color: Option<TextureView>,
+    z: TextureView,
+    picture: TextureView,
+    film_group: BindGroup,
+}
+
 fn develop(
     dev: &Device,
     width: u32,
     height: u32,
     layout: &BindGroupLayout,
     uni: &Buffer,
-) -> (TextureView, BindGroup) {
+    quality: Quality,
+) -> Targets {
+    let samples = quality.samples();
+    let z = attachment(dev, width, height, DEPTH, samples, false);
+    let color = (samples > 1).then(|| attachment(dev, width, height, FILM, samples, false));
     let picture = attachment(dev, width, height, FILM, 1, true);
     let sample = dev.create_sampler(&SamplerDescriptor {
         min_filter: FilterMode::Linear,
@@ -182,7 +191,207 @@ fn develop(
             },
         ],
     });
-    (picture, film_group)
+    Targets {
+        color,
+        z,
+        picture,
+        film_group,
+    }
+}
+
+fn bind(dev: &Device, layout: &BindGroupLayout, items: Vec<BindingResource>) -> BindGroup {
+    dev.create_bind_group(&BindGroupDescriptor {
+        label: None,
+        layout,
+        entries: &items
+            .into_iter()
+            .enumerate()
+            .map(|(i, resource)| BindGroupEntry {
+                binding: i as u32,
+                resource,
+            })
+            .collect::<Vec<_>>(),
+    })
+}
+
+struct Shadows {
+    far: TextureView,
+    near: TextureView,
+    group: BindGroup,
+}
+
+impl Shadows {
+    fn new(dev: &Device, layout: &BindGroupLayout, clouds: &Texture, size: u32) -> Self {
+        use BindingResource::{Sampler as S, TextureView as T};
+        let far_size = if size == Quality::Low.shadow_size() {
+            1
+        } else {
+            size
+        };
+        let far = attachment(dev, far_size, far_size, DEPTH, 1, true);
+        let near = attachment(dev, size / 2, size / 2, DEPTH, 1, true);
+        let pcf = dev.create_sampler(&SamplerDescriptor {
+            compare: Some(CompareFunction::LessEqual),
+            min_filter: FilterMode::Linear,
+            mag_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let field = clouds.create_view(&Default::default());
+        let sampler = dev.create_sampler(&SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: FilterMode::Linear,
+            address_mode_u: AddressMode::Repeat,
+            address_mode_v: AddressMode::Repeat,
+            ..Default::default()
+        });
+        let group = bind(
+            dev,
+            layout,
+            vec![T(&far), T(&near), S(&pcf), T(&field), S(&sampler)],
+        );
+        Self { far, near, group }
+    }
+}
+
+// Die Lichtprojektion auf ganze Texel der jeweils aktiven Schattenkarte rasten.
+fn align_shadow(mut mat: Mat4, size: u32) -> Mat4 {
+    let half = size as f32 * 0.5;
+    mat.w_axis.x = (mat.w_axis.x * half).round() / half;
+    mat.w_axis.y = (mat.w_axis.y * half).round() / half;
+    mat
+}
+
+const VERTICES: &[VertexBufferLayout] = &[VertexBufferLayout {
+    array_stride: size_of::<Vertex>() as u64,
+    step_mode: VertexStepMode::Vertex,
+    attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4,3=>Float32x2,4=>Float32],
+}];
+
+fn pipeline(
+    dev: &Device,
+    layout: &PipelineLayout,
+    module: &ShaderModule,
+    format: TextureFormat,
+    (vs, fs): (&str, &str),
+    buffers: &[VertexBufferLayout],
+    sample_count: u32,
+) -> RenderPipeline {
+    let is_shadow = fs == "shadow_f";
+    let is_ui = vs == "vs";
+    let is_film = vs == "film_v";
+    let translucent = fs == "mist_f";
+    let targets = [Some(ColorTargetState {
+        format,
+        blend: (is_ui || translucent).then_some(BlendState::ALPHA_BLENDING),
+        write_mask: if translucent {
+            ColorWrites::COLOR
+        } else {
+            ColorWrites::ALL
+        },
+    })];
+    dev.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some(vs),
+        layout: Some(layout),
+        vertex: VertexState {
+            module,
+            entry_point: Some(vs),
+            compilation_options: Default::default(),
+            buffers,
+        },
+        fragment: Some(FragmentState {
+            module,
+            entry_point: Some(fs),
+            compilation_options: Default::default(),
+            targets: if is_shadow { &[] } else { &targets },
+        }),
+        primitive: PrimitiveState::default(),
+        depth_stencil: (!(is_ui || is_film)).then_some(DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: !translucent && vs != "sky_v",
+            // Die orthografischen Schattenkarten bleiben vorwärts gerichtet.
+            depth_compare: if is_shadow {
+                CompareFunction::LessEqual
+            } else {
+                CompareFunction::GreaterEqual
+            },
+            stencil: Default::default(),
+            bias: if is_shadow {
+                DepthBiasState {
+                    constant: 1,
+                    slope_scale: 1.55,
+                    clamp: 0.,
+                }
+            } else {
+                Default::default()
+            },
+        }),
+        multisample: MultisampleState {
+            count: sample_count,
+            ..Default::default()
+        },
+        multiview: None,
+        cache: None,
+    })
+}
+
+// Die Pipeline-Varianten werden erst bei der ersten Nutzung der Stufe angelegt.
+struct ScenePipelines {
+    shader: ShaderModule,
+    layout: PipelineLayout,
+    low: OnceCell<ScenePasses>,
+    single: OnceCell<ScenePasses>,
+    msaa: OnceCell<ScenePasses>,
+}
+struct ScenePasses {
+    world: RenderPipeline,
+    // Die kleinen Shader sparen auf integrierten GPUs Register und Texturzugriffe.
+    rider: Option<RenderPipeline>,
+    landscape: Option<RenderPipeline>,
+    mist: RenderPipeline,
+    sky: RenderPipeline,
+}
+impl ScenePipelines {
+    fn get(&self, dev: &Device, quality: Quality) -> &ScenePasses {
+        let samples = quality.samples();
+        let slot = if quality == Quality::Low {
+            &self.low
+        } else if samples == 1 {
+            &self.single
+        } else {
+            &self.msaa
+        };
+        slot.get_or_init(|| {
+            let make = |vs, fs, data| {
+                pipeline(
+                    dev,
+                    &self.layout,
+                    &self.shader,
+                    FILM,
+                    (vs, fs),
+                    data,
+                    samples,
+                )
+            };
+            ScenePasses {
+                world: make(
+                    "vertex",
+                    if quality == Quality::Low {
+                        "low_fragment"
+                    } else {
+                        "fragment"
+                    },
+                    VERTICES,
+                ),
+                rider: (quality == Quality::Low).then(|| make("vertex", "low_rider", VERTICES)),
+                landscape: (quality == Quality::Low)
+                    .then(|| make("vertex", "low_scenery", VERTICES)),
+                mist: make("vertex", "mist_f", VERTICES),
+                sky: make("sky_v", "sky_f", &[]),
+            }
+        })
+    }
 }
 
 impl Gpu {
@@ -191,7 +400,7 @@ impl Gpu {
         width: u32,
         height: u32,
         canvas: &Canvas,
-        low: bool,
+        requested: Quality,
     ) -> Result<Self, String> {
         let mut settings = InstanceDescriptor::default();
         if std::env::args().any(|arg| arg == "--dx12") {
@@ -245,30 +454,11 @@ impl Gpu {
                 view_formats: vec![],
             }
         };
-        let low = low
-            || matches!(
-                adapter.get_info().device_type,
-                DeviceType::IntegratedGpu | DeviceType::Cpu
-            );
-        let sample_count = if low { 1 } else { 4 };
-        let z = attachment(&dev, width, height, DEPTH, sample_count, false);
-        let color = attachment(&dev, width, height, FILM, sample_count, false);
-        let shadow = attachment(
-            &dev,
-            if low { 1536 } else { 3072 },
-            if low { 1536 } else { 3072 },
-            DEPTH,
-            1,
-            true,
+        let integrated = matches!(
+            adapter.get_info().device_type,
+            DeviceType::IntegratedGpu | DeviceType::Cpu
         );
-        let near = attachment(
-            &dev,
-            if low { 768 } else { 1536 },
-            if low { 768 } else { 1536 },
-            DEPTH,
-            1,
-            true,
-        );
+        let quality = requested.resolve(integrated);
         let linear = SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -277,48 +467,7 @@ impl Gpu {
             address_mode_v: AddressMode::Repeat,
             ..Default::default()
         };
-        let cloud_sampler = dev.create_sampler(&linear);
-        let sampler = dev.create_sampler(&SamplerDescriptor {
-            anisotropy_clamp: if low { 1 } else { 4 },
-            ..linear
-        });
-        let pcf = dev.create_sampler(&SamplerDescriptor {
-            compare: Some(CompareFunction::LessEqual),
-            min_filter: FilterMode::Linear,
-            mag_filter: FilterMode::Linear,
-            ..Default::default()
-        });
-        let load = |bytes: &[u8], levels| {
-            image(
-                &dev,
-                &q,
-                image::load_from_memory(bytes).expect("Textur").to_rgba8(),
-                levels,
-            )
-        };
-        let forest = load(include_bytes!("../assets/wald.png"), 7);
-        let snow = load(include_bytes!("../assets/snow.jpg"), 9);
-        let pano = load(include_bytes!("../assets/tux.jpg"), 1);
         let atlas = image(&dev, &q, canvas.atlas.clone(), 1);
-        let banners = image(&dev, &q, crate::ui::banners(), 8);
-        let cliff = load(include_bytes!("../assets/fels.jpg"), 9);
-        let cliff_n = load(include_bytes!("../assets/fels_n.jpg"), 9);
-        let hdr = image::load_from_memory_with_format(
-            include_bytes!("../assets/wolken.hdr"),
-            image::ImageFormat::Hdr,
-        )
-        .expect("Himmel")
-        .to_rgb32f();
-        let cloud_map = image::RgbaImage::from_fn(hdr.width(), hdr.height(), |x, y| {
-            let rgb = hdr.get_pixel(x, y).0;
-            let col = rgb.map(|c| (255. * (c / (c + 0.42)).sqrt()) as u8);
-            image::Rgba([col[0], col[1], col[2], 255])
-        });
-        let clouds = image(&dev, &q, cloud_map, 1);
-        let branches = load(include_bytes!("../assets/wald_astes.png"), 7);
-        let grain = load(include_bytes!("../assets/huette-holz.png"), 8);
-        let piste = load(include_bytes!("../assets/piste.png"), 11);
-        let terrain_light = load(include_bytes!("../assets/alpinlicht.png"), 1);
         let buf = |n: usize, usage| {
             dev.create_buffer(&BufferDescriptor {
                 label: None,
@@ -391,46 +540,12 @@ impl Gpu {
             samp(4),
         ]);
         let text = layout(&[samp(0), tex(1, false)]);
-        let group_fn = |layout: &BindGroupLayout, items: Vec<BindingResource>| {
-            dev.create_bind_group(&BindGroupDescriptor {
-                label: None,
-                layout,
-                entries: &items
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, resource)| BindGroupEntry {
-                        binding: i as u32,
-                        resource,
-                    })
-                    .collect::<Vec<_>>(),
-            })
-        };
         use BindingResource::{Sampler as S, TextureView as T};
-        let group = group_fn(
-            &global,
-            vec![
-                uni.as_entire_binding(),
-                S(&sampler),
-                T(&forest),
-                T(&pano),
-                T(&snow),
-                T(&banners),
-                T(&cliff),
-                T(&cliff_n),
-                T(&clouds),
-                T(&branches),
-                T(&grain),
-                T(&piste),
-                T(&terrain_light),
-            ],
-        );
+        let materials = low_materials::Materials::new(&dev, &q, &global, &uni, quality);
+        let linear_sampler = dev.create_sampler(&linear);
         let cloud_field = texture(&dev, &q, crate::clouds::field(), 6);
-        let field = cloud_field.create_view(&Default::default());
-        let shadow_group = group_fn(
-            &light,
-            vec![T(&shadow), T(&near), S(&pcf), T(&field), S(&cloud_sampler)],
-        );
-        let font = group_fn(&text, vec![S(&sampler), T(&atlas)]);
+        let shadows = Shadows::new(&dev, &light, &cloud_field, quality.shadow_size());
+        let font = bind(&dev, &text, vec![S(&linear_sampler), T(&atlas)]);
         let make_layout = |bind_group_layouts: &[&BindGroupLayout]| {
             dev.create_pipeline_layout(&PipelineLayoutDescriptor {
                 label: None,
@@ -454,7 +569,7 @@ impl Gpu {
             ),
         ]);
         let film_pipeline_layout = make_layout(&[&film_layout, &light]);
-        let (picture, film_group) = develop(&dev, width, height, &film_layout, &uni);
+        let targets = develop(&dev, width, height, &film_layout, &uni, quality);
         let film_shader = dev.create_shader_module(ShaderModuleDescriptor {
             label: Some("Objektiv"),
             source: ShaderSource::Wgsl(
@@ -472,126 +587,78 @@ impl Gpu {
                     include_str!("piste.wgsl"),
                     "\n",
                     include_str!("kitzbuehel/town.wgsl"),
+                    "\n",
+                    include_str!("low.wgsl"),
                 )
                 .into(),
             ),
         });
         let ui_shader = dev.create_shader_module(include_wgsl!("ui.wgsl"));
-        let data = [VertexBufferLayout {
-            array_stride: size_of::<Vertex>() as u64,
-            step_mode: VertexStepMode::Vertex,
-            attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4,3=>Float32x2,4=>Float32],
-        }];
         let ui_data = [VertexBufferLayout {
             array_stride: size_of::<UiVertex>() as u64,
             step_mode: VertexStepMode::Vertex,
             attributes: &vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Float32x4],
         }];
-        let make = |layout: &PipelineLayout,
-                    vs: &str,
-                    fs: &str,
-                    buffers: &[VertexBufferLayout],
-                    is_shadow: bool,
-                    is_ui: bool| {
-            let is_film = vs == "film_v";
-            let translucent = fs == "mist_f";
-            let module = if is_film {
-                &film_shader
-            } else if is_ui {
-                &ui_shader
-            } else {
-                &world_shader
-            };
-            let targets = [Some(ColorTargetState {
-                format: if is_ui || is_film { cfg.format } else { FILM },
-                blend: (is_ui || translucent).then_some(BlendState::ALPHA_BLENDING),
-                write_mask: if translucent {
-                    ColorWrites::COLOR
-                } else {
-                    ColorWrites::ALL
-                },
-            })];
-            dev.create_render_pipeline(&RenderPipelineDescriptor {
-                label: Some(vs),
-                layout: Some(layout),
-                vertex: VertexState {
-                    module,
-                    entry_point: Some(vs),
-                    compilation_options: Default::default(),
-                    buffers,
-                },
-                fragment: Some(FragmentState {
-                    module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: if is_shadow { &[] } else { &targets },
-                }),
-                primitive: PrimitiveState::default(),
-                depth_stencil: (!(is_ui || is_film)).then_some(DepthStencilState {
-                    format: DEPTH,
-                    depth_write_enabled: !translucent && vs != "sky_v",
-                    // Die orthografischen Schattenkarten bleiben vorwärts gerichtet.
-                    depth_compare: if is_shadow {
-                        CompareFunction::LessEqual
-                    } else {
-                        CompareFunction::GreaterEqual
-                    },
-                    stencil: Default::default(),
-                    bias: if is_shadow {
-                        DepthBiasState {
-                            constant: 1,
-                            slope_scale: 1.55,
-                            clamp: 0.,
-                        }
-                    } else {
-                        Default::default()
-                    },
-                }),
-                multisample: MultisampleState {
-                    count: if is_shadow || is_ui || is_film {
-                        1
-                    } else {
-                        sample_count
-                    },
-                    ..Default::default()
-                },
-                multiview: None,
-                cache: None,
-            })
+        let shadow = |vs| {
+            pipeline(
+                &dev,
+                &shadow_layout,
+                &world_shader,
+                cfg.format,
+                (vs, "shadow_f"),
+                VERTICES,
+                1,
+            )
         };
-        let sun = make(&shadow_layout, "shadow_v", "shadow_f", &data, true, false);
-        let tight = make(&shadow_layout, "close_v", "shadow_f", &data, true, false);
-        let world = make(&scene_layout, "vertex", "fragment", &data, false, false);
-        let mist = make(&scene_layout, "vertex", "mist_f", &data, false, false);
-        let sky = make(&scene_layout, "sky_v", "sky_f", &[], false, false);
-        let hud = make(&hud_layout, "vs", "fs", &ui_data, false, true);
-        let film = make(&film_pipeline_layout, "film_v", "film_f", &[], false, false);
-        let (course, course_v, course_i) = Self::upload(&dev);
+        let sun = shadow("shadow_v");
+        let tight = shadow("close_v");
+        let hud = pipeline(
+            &dev,
+            &hud_layout,
+            &ui_shader,
+            cfg.format,
+            ("vs", "fs"),
+            &ui_data,
+            1,
+        );
+        let film = pipeline(
+            &dev,
+            &film_pipeline_layout,
+            &film_shader,
+            cfg.format,
+            ("film_v", "film_f"),
+            &[],
+            1,
+        );
+        let scenes = ScenePipelines {
+            shader: world_shader,
+            layout: scene_layout,
+            low: OnceCell::new(),
+            single: OnceCell::new(),
+            msaa: OnceCell::new(),
+        };
+        scenes.get(&dev, quality);
+        let (course, course_v, course_i) = Self::upload(&dev, quality);
         Ok(Self {
             dev,
             q,
             surface,
             cfg,
-            sample_count,
-            color,
-            z,
-            shadow,
-            near,
+            quality,
+            integrated,
+            targets,
+            shadows,
+            light_layout: light,
             uni,
-            group,
-            shadow_group,
+            materials,
             cloud_field,
             font,
             sun,
             tight,
-            world,
-            mist,
-            sky,
+            scenes,
             hud,
             film,
             film_layout,
-            picture,
-            film_group,
             layout: Self::layout(),
             course,
             course_v,
@@ -601,12 +668,15 @@ impl Gpu {
             ui,
         })
     }
-    fn upload(dev: &Device) -> (Course, Buffer, Buffer) {
-        let mut course = Course::new();
+    fn upload(dev: &Device, quality: Quality) -> (Course, Buffer, Buffer) {
+        let mut course = Course::for_quality(quality == Quality::Low);
         eprintln!(
-            "Statische Geometrie: {} Punkte, {} Dreiecke",
+            "Statische Geometrie: {} Punkte, {} Dreiecke inkl. Detailstufen, {:.2} MiB",
             course.mesh.v.len(),
-            course.mesh.i.len() / 3
+            course.mesh.i.len() / 3,
+            (std::mem::size_of_val(course.mesh.v.as_slice())
+                + std::mem::size_of_val(course.mesh.i.as_slice())) as f64
+                / 1048576.
         );
         let static_buf = |data: &[u8], usage| {
             dev.create_buffer_init(&util::BufferInitDescriptor {
@@ -631,7 +701,7 @@ impl Gpu {
             write_mips(&self.q, &self.cloud_field, crate::clouds::field());
         }
         if self.layout != selected {
-            (self.course, self.course_v, self.course_i) = Self::upload(&self.dev);
+            (self.course, self.course_v, self.course_i) = Self::upload(&self.dev, self.quality);
             self.layout = selected;
         }
     }
@@ -644,10 +714,34 @@ impl Gpu {
         if let Some(s) = &self.surface {
             s.configure(&self.dev, &self.cfg);
         }
-        self.color = attachment(&self.dev, w, h, FILM, self.sample_count, false);
-        (self.picture, self.film_group) = develop(&self.dev, w, h, &self.film_layout, &self.uni);
-        self.z = attachment(&self.dev, w, h, DEPTH, self.sample_count, false);
+        self.targets = develop(&self.dev, w, h, &self.film_layout, &self.uni, self.quality);
     }
+
+    pub fn set_quality(&mut self, requested: Quality) {
+        let quality = requested.resolve(self.integrated);
+        if self.quality == quality {
+            return;
+        }
+        self.materials
+            .set_quality(&self.dev, &self.q, &self.uni, quality);
+        if (self.quality == Quality::Low) != (quality == Quality::Low) {
+            (self.course, self.course_v, self.course_i) = Self::upload(&self.dev, quality);
+            self.layout = Self::layout();
+        }
+        self.scenes.get(&self.dev, quality);
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        if quality.samples() != self.quality.samples() {
+            self.targets = develop(&self.dev, w, h, &self.film_layout, &self.uni, quality);
+        }
+        self.shadows = Shadows::new(
+            &self.dev,
+            &self.light_layout,
+            &self.cloud_field,
+            quality.shadow_size(),
+        );
+        self.quality = quality;
+    }
+
     fn draw(&self, pass: &mut RenderPass<'_>, range: std::ops::Range<u32>, n: u32) {
         pass.set_vertex_buffer(0, self.course_v.slice(..));
         pass.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
@@ -667,15 +761,25 @@ impl Gpu {
         canvas: &Canvas,
         s: f32,
     ) -> CommandEncoder {
+        let size = self.quality.shadow_size();
+        let scenery = self.course.scenery(self.quality == Quality::Low);
+        let materials = &self.materials.group;
+        let passes = self.scenes.get(&self.dev, self.quality);
         self.q.write_buffer(
             &self.uni,
             0,
             bytemuck::bytes_of(&Scene {
+                light: align_shadow(scene.light, size),
+                close_light: align_shadow(scene.close_light, size / 2),
                 lens: Vec4::new(
                     scene.lens.x,
                     scene.lens.y,
                     scene.lens.z,
-                    if self.sample_count == 1 { 1. } else { 0. },
+                    match self.quality {
+                        Quality::Low => 2.,
+                        Quality::Medium => 1.,
+                        _ => 0.,
+                    },
                 ),
                 ..*scene
             }),
@@ -684,6 +788,13 @@ impl Gpu {
             .write_buffer(&self.models_v, 0, bytemuck::cast_slice(&m.v));
         self.q
             .write_buffer(&self.models_i, 0, bytemuck::cast_slice(&m.i));
+        if !m.shadow_only.is_empty() {
+            self.q.write_buffer(
+                &self.models_i,
+                ((m.i.len() + m.translucent.len()) * size_of::<u32>()) as u64,
+                bytemuck::cast_slice(&m.shadow_only),
+            );
+        }
         if !m.translucent.is_empty() {
             self.q.write_buffer(
                 &self.models_i,
@@ -694,9 +805,14 @@ impl Gpu {
         self.q
             .write_buffer(&self.ui, 0, bytemuck::cast_slice(&canvas.v));
         let mut enc = self.dev.create_command_encoder(&Default::default());
-        for (map, pipeline, reach) in [
-            (&self.shadow, &self.sun, 124.),
-            (&self.near, &self.tight, 14.),
+        for (map, pipeline, reach, draw) in [
+            (
+                &self.shadows.far,
+                &self.sun,
+                124.,
+                self.quality != Quality::Low,
+            ),
+            (&self.shadows.near, &self.tight, 14., true),
         ] {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: None,
@@ -704,8 +820,14 @@ impl Gpu {
                 depth_stencil_attachment: Some(depth(map, 1.)),
                 ..Default::default()
             });
+            // Das gebackene Geländelicht deckt in Niedrig die Ferne ab.
+            // Die hintere Karte bleibt leer, die nahe behält die fahrenden
+            // Modelle und die Schatten unmittelbar neben der Piste.
+            if !draw {
+                continue;
+            }
             p.set_pipeline(pipeline);
-            p.set_bind_group(0, &self.group, &[]);
+            p.set_bind_group(0, materials, &[]);
             // Bei der Querung werfen die sonst im Panorama gezeichneten
             // Seile, Stützen und Kabinen weiterhin Schatten auf die Piste.
             for (crossing, range) in &self.course.lifts {
@@ -717,45 +839,67 @@ impl Gpu {
             }
             self.draw(
                 &mut p,
-                self.course.shadow_range(s, reach * 0.55, reach),
+                scenery.shadow_range(s, reach * 0.55, reach),
                 m.i.len() as u32,
             );
+            if !m.shadow_only.is_empty() {
+                let start = (m.i.len() + m.translucent.len()) as u32;
+                p.draw_indexed(start..start + m.shadow_only.len() as u32, 0, 0..1);
+            }
         }
-        let aa = self.sample_count > 1;
+        let targets = &self.targets;
         {
             let mut p = enc.begin_render_pass(&RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(RenderPassColorAttachment {
-                    view: if aa { &self.color } else { &self.picture },
-                    resolve_target: aa.then_some(&self.picture),
+                    view: targets.color.as_ref().unwrap_or(&targets.picture),
+                    resolve_target: targets.color.as_ref().map(|_| &targets.picture),
                     ops: Operations {
                         load: LoadOp::Clear(Color::BLACK),
-                        store: if aa { StoreOp::Discard } else { StoreOp::Store },
+                        store: if targets.color.is_some() {
+                            StoreOp::Discard
+                        } else {
+                            StoreOp::Store
+                        },
                     },
                 })],
-                depth_stencil_attachment: Some(depth(&self.z, 0.)),
+                depth_stencil_attachment: Some(depth(&targets.z, 0.)),
                 ..Default::default()
             });
-            p.set_bind_group(0, &self.group, &[]);
-            p.set_bind_group(1, &self.shadow_group, &[]);
+            p.set_bind_group(0, materials, &[]);
+            p.set_bind_group(1, &self.shadows.group, &[]);
             // Das Tiefenbild der Piste verdeckt meist den Großteil des Tals
             // und des Himmels. Die teuren Fernmaterialien erst danach zeichnen.
-            p.set_pipeline(&self.world);
+            p.set_pipeline(&passes.world);
             p.set_vertex_buffer(0, self.course_v.slice(..));
             p.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
-            self.course.visible(s, false, |indices, mask| {
+            scenery.visible(s, None, scene.vp, scene.eye.truncate(), |indices, mask| {
                 p.draw_indexed(indices, 0, mask..mask + 1);
             });
+            if let Some(rider) = &passes.rider {
+                p.set_pipeline(rider);
+            }
             self.draw_models(&mut p, m.i.len() as u32);
+            if let Some(landscape) = &passes.landscape {
+                p.set_pipeline(landscape);
+            }
             p.set_vertex_buffer(0, self.course_v.slice(..));
             p.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
-            p.draw_indexed(0..self.course.landscape, 0, 0..1);
-            p.set_pipeline(&self.sky);
-            p.draw(0..3, 0..1);
-            p.set_pipeline(&self.mist);
-            self.course.visible(s, true, |indices, mask| {
-                p.draw_indexed(indices, 0, mask..mask + 1);
+            scenery.landscape(scene.vp, scene.eye.truncate(), |range| {
+                p.draw_indexed(range, 0, 0..1);
             });
+            p.set_pipeline(&passes.sky);
+            p.draw(0..3, 0..1);
+            p.set_pipeline(&passes.mist);
+            scenery.visible(
+                s,
+                Some(&self.course.nets),
+                scene.vp,
+                scene.eye.truncate(),
+                |indices, mask| {
+                    p.draw_indexed(indices, 0, mask..mask + 1);
+                },
+            );
             if !m.translucent.is_empty() {
                 // Nach dem statischen Gelände liegen die Partikel wieder
                 // im dynamischen Modellpuffer. Beide Bindungen wechseln.
@@ -779,8 +923,8 @@ impl Gpu {
                 ..Default::default()
             });
             p.set_pipeline(&self.film);
-            p.set_bind_group(0, &self.film_group, &[]);
-            p.set_bind_group(1, &self.shadow_group, &[]);
+            p.set_bind_group(0, &targets.film_group, &[]);
+            p.set_bind_group(1, &self.shadows.group, &[]);
             p.draw(0..3, 0..1);
             p.set_pipeline(&self.hud);
             p.set_bind_group(0, &self.font, &[]);
@@ -809,8 +953,8 @@ impl Gpu {
         self.q.submit([enc.finish()]);
         frame.present();
     }
-    pub fn reduced(&self) -> bool {
-        self.sample_count == 1
+    pub fn quality(&self) -> Quality {
+        self.quality
     }
     pub fn benchmark(&self, mut next: impl FnMut(&mut dyn FnMut(&Scene, &Mesh, &Canvas, f32))) {
         let dst = attachment(
@@ -838,10 +982,11 @@ impl Gpu {
         }
         let seconds = start.elapsed().as_secs_f64();
         eprintln!(
-            "300 Bilder, {}x{}, {}x MSAA, {:.1} Bilder/s ({:.2} ms/Bild, ohne Bildschirmausgabe)",
+            "{} | 300 Bilder, {}x{}, {}x MSAA, {:.1} Bilder/s ({:.2} ms/Bild, ohne Bildschirmausgabe)",
+            self.quality.label(),
             self.cfg.width,
             self.cfg.height,
-            self.sample_count,
+            self.quality.samples(),
             300. / seconds,
             seconds * 1000. / 300.
         );
