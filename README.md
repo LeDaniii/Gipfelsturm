@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://ledaniii.github.io/Gipfelsturm/#trailer"><strong>▶ 20 Sekunden Gameplay</strong></a> &nbsp; · &nbsp;
   <a href="https://ledaniii.github.io/Gipfelsturm/#strecken">Alle 19 Strecken</a> &nbsp; · &nbsp;
-  <a href="https://github.com/LeDaniii/Gipfelsturm/releases/tag/v1.4.0">1.4.0 · Auf die Hundertstel</a>
+  <a href="https://github.com/LeDaniii/Gipfelsturm/releases/tag/v1.5.0">1.5.0 · Vollgas in Full HD</a>
 </p>
 
 ## Kostenlos spielen
@@ -21,6 +21,8 @@
 | **macOS** · Apple Silicon & Intel | [**Universal-ZIP herunterladen**][mac] | Entpacken und `Gipfelsturm.app` nach Programme ziehen |
 
 Entpacke den ganzen Ordner, damit das Spiel die Streckenmusik findet. Unter Linux brauchst du Vulkan und X11 oder XWayland. Bei fehlendem Tastaturmodul hilft unter Ubuntu das Paket `libxkbcommon-x11-0`. Die Mac-Testversion hat keine Apple Developer ID. macOS kann das erste Öffnen blockieren. [SHA-256-Prüfsummen][sha]
+
+**Neu in 1.5.0** · Mit <kbd>O</kbd> wählst du im Hauptmenü oder in der Pause zwischen **Niedrig**, **Mittel**, **Hoch** und **Ultra**. Alle Stufen nutzen die volle Fensterauflösung. Auf integrierter Grafik wählt **Auto** die Stufe **Niedrig**. [So sieht die Mausefalle in Full HD auf Niedrig aus.](docs/media/mausefalle.jpg)
 
 ## Schlägst du 01:23,93 in St. Moritz?
 
@@ -83,7 +85,7 @@ Wähle mit <kbd>S</kbd> im Hauptmenü **Schi**, mit <kbd>T</kbd> die Streif und 
 
 [Streckentipps](SPIELEN.txt) · [Handbuch](HANDBUCH.md) · [Selbst bauen](HANDBUCH.md#entwicklung) · [Fehler melden und Ideen teilen](https://github.com/LeDaniii/Gipfelsturm/issues)
 
-[win]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.4.0/Gipfelsturm-1.4.0-windows-x86_64.zip
-[linux]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.4.0/Gipfelsturm-1.4.0-linux-x86_64.tar.gz
-[mac]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.4.0/Gipfelsturm-1.4.0-macos-universal.zip
-[sha]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.4.0/SHA256SUMS.txt
+[win]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.5.0/Gipfelsturm-1.5.0-windows-x86_64.zip
+[linux]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.5.0/Gipfelsturm-1.5.0-linux-x86_64.tar.gz
+[mac]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.5.0/Gipfelsturm-1.5.0-macos-universal.zip
+[sha]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.5.0/SHA256SUMS.txt
