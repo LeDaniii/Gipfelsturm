@@ -9,7 +9,7 @@ pub(super) use stadium::{finish_arch, finish_area};
 
 pub(super) const OUTRUN: f32 = 100.;
 
-pub(super) fn gate_half(s: f32) -> f32 {
+pub(crate) fn gate_half(s: f32) -> f32 {
     let gates = gates();
     let i = gates.partition_point(|g| g.s < s);
     let a = gates[i.saturating_sub(1)];

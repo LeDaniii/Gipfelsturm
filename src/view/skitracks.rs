@@ -8,6 +8,10 @@ const SKI_TRACK: f32 = 51.;
 // Gleiche Teilung und Diagonale wie in geometry::terrain.
 // Die Abfahrten besitzen zusätzlich kurze Rippen zwischen den Höhenlinien.
 fn snow(p: Vec2) -> Vec3 {
+    floor(p) + Vec3::Y * 0.009
+}
+
+pub(super) fn floor(p: Vec2) -> Vec3 {
     let s = (p.y * 2.).floor() * 0.5;
     let v = (p.y - s) * 2.;
     let widths = [half_width(s), half_width(s + 0.5)];
@@ -32,7 +36,7 @@ fn snow(p: Vec2) -> Vec3 {
     } else {
         sample(1, k)
     };
-    a + (b - a) * u.min(v) + (mid - a) * (u - v).abs() + Vec3::Y * 0.009
+    a + (b - a) * u.min(v) + (mid - a) * (u - v).abs()
 }
 
 #[derive(Clone, Copy)]
@@ -42,20 +46,34 @@ struct Section {
     tint: Vec4,
 }
 
-fn section(t: &Trace, dir: Vec2, side: f32, fade: f32) -> Section {
-    let (sin, cos) = t.yaw.sin_cos();
-    let right = vec2(cos, sin);
-    let forward = vec2(-sin, cos);
-    // Versetzte Bindungen wie im Schimodell. Beim Aufkanten trägt der
-    // Außenschi mehr Last, nach dem Aufsetzen kurzzeitig wieder beide.
+// Derselbe Aufstandspunkt für die Spur und für lose Schollen.
+pub(super) fn binding_offset(
+    right: Vec2,
+    side: f32,
+    spacing: f32,
+    lean: f32,
+    advance: f32,
+) -> Vec2 {
     let rake = if crate::course::slalom() {
         0.147
     } else {
         0.087
     };
+    right * (side * spacing + 0.026 * lean) + right.perp() * (rake * side * lean + advance)
+}
+
+fn section(t: &Trace, dir: Vec2, side: f32, fade: f32) -> Section {
+    let (sin, cos) = t.yaw.sin_cos();
+    let right = vec2(cos, sin);
     let center = vec2(t.x, t.s)
-        + right * (side * t.spacing + 0.026 * t.lean)
-        + forward * (rake * side * t.lean + t.advance[(side > 0.) as usize]);
+        + binding_offset(
+            right,
+            side,
+            t.spacing,
+            t.lean,
+            t.advance[(side > 0.) as usize],
+        );
+    // Beim Aufkanten trägt der Außenschi mehr Last, nach dem Aufsetzen kurzzeitig wieder beide.
     let weight = 1. - 0.64 * side * t.lean * (1. - t.landing);
     let pressure = ((0.53 + 0.42 * t.load) * weight).clamp(0., 1.);
     // Quer zur tatsächlichen Fahrspur: nur die seitlich rutschende

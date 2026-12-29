@@ -83,6 +83,25 @@ fn edge_marks(p:vec2f, bend:f32, footprint:vec2f, grain:vec2f)->vec3f {
     return clamp(cut,vec3f(0.,0.,-1.),vec3f(1.));
 }
 
+// Bruchkanten der festgepressten Schneekruste unter den losen 3D-Stücken.
+// Ableitung der kubischen Interpolation in Pistenkoordinaten, damit die
+// zur Sonne gerichtete Flanke hell wird und die Kuppe flach bleibt.
+// xy kippt die Normale, z dunkelt die Fuge zwischen den Schollen ab.
+fn crust_relief(q:vec2f)->vec3f {
+    let cell=floor(q);
+    let f=fract(q);
+    let t=f*f*(3.-2.*f);
+    let a=hash(cell);
+    let b=hash(cell+vec2f(1.,0.));
+    let c=hash(cell+vec2f(0.,1.));
+    let d=hash(cell+1.);
+    let height=mix(mix(a,b,t.x),mix(c,d,t.x),t.y);
+    let slope=6.*f*(1.-f)*vec2f(mix(b-a,d-c,t.y),mix(c-a,d-b,t.x));
+    let wall=smoothstep(0.27,0.44,height)*(1.-smoothstep(0.52,0.73,height));
+    let light=mix(-0.115,0.052,smoothstep(0.24,0.61,height));
+    return vec3f(-slope*wall,light);
+}
+
 // Die Querwellen liegen maßgleich zu race/surface.rs. Politur und
 // Schiebewülste werden nur unter Kantendruck sichtbar.
 struct SnowWear {

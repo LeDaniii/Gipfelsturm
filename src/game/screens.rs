@@ -1227,8 +1227,14 @@ impl Game {
                 let pos = track(p.rider.s, p.rider.x)
                     + Vec3::Y * (if ski() { 2.02 } else { 1.59 } + p.rider.air);
                 let pt = self.view.scene.vp * (pos - self.view.scene.eye.truncate()).extend(1.);
-                let mut at =
-                    (pt.truncate() / pt.w).truncate() * vec2(w * 0.5, -h * 0.5) + vec2(x, h * 0.5);
+                if pt.w <= 0. {
+                    continue;
+                }
+                let ndc = self
+                    .view
+                    .scene
+                    .screen_ndc((pt.truncate() / pt.w).truncate());
+                let mut at = ndc * vec2(w * 0.5, -h * 0.5) + vec2(x, h * 0.5);
                 while labels
                     .iter()
                     .any(|other| (other.x - at.x).abs() < 131. && (other.y - at.y).abs() < 29.)
@@ -1242,7 +1248,7 @@ impl Game {
                 } else {
                     142.
                 };
-                if pt.w > 0. && at.y > top && at.x > 64. && at.x < w - 64. {
+                if at.y > top && at.x > 64. && at.x < w - 64. {
                     labels.push(at);
                     c.plate(at.x - 64., at.y - 27., 126., 25., DARK, 0.84);
                     c.plate(at.x - 64., at.y - 27., 5., 25., p.look.marker(p.id), 1.);

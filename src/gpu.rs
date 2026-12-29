@@ -22,6 +22,7 @@ pub struct Scene {
     pub lamps: [Vec4; 12],
     pub weather: Vec4,
     pub daylight: Vec4,
+    pub fisheye: Vec4,
     pub slalom_guide: Vec4,
     pub piste: Vec4,
     pub jumps: Vec4,

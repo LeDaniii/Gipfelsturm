@@ -36,6 +36,7 @@ pub(super) fn edges(
     };
     let eye = scene.eye.truncate();
     let sun = scene.sun.truncate();
+    let downhill = crate::race::streif::active_ski();
     let fresh = scene.weather.y;
     let night = scene.daylight.y;
     for (a, b) in trail.iter().rev().skip(1).zip(trail.iter().rev()) {
@@ -96,7 +97,11 @@ pub(super) fn edges(
             let at = s + lateral * sin + along * cos;
             let x = mix(a.x, b.x) + lateral * cos - along * sin;
             let f = frame(at);
-            let origin = f.at(x);
+            let origin = if downhill {
+                super::skitracks::floor(vec2(x, at))
+            } else {
+                f.at(x)
+            };
             let down = (f.forward() + Vec3::Y * f.grade).normalize();
             let across = (f.right() + Vec3::Y * f.bank).normalize();
             let normal = across.cross(down).normalize();
@@ -129,6 +134,13 @@ pub(super) fn edges(
                 * (1. - 0.54 * polish)
                 * force
                 * fade;
+            // Im Schatten bleibt der Auswurf durchsichtig, mit einer
+            // bodennahen, breiten Fahne am belasteten Außenschi.
+            let (aspect, opacity) = if downhill {
+                (1. + 0.39 * skid, 0.69 + 0.16 * skid)
+            } else {
+                (1., 1.)
+            };
             let phase = 100. + 17. * rand();
             if dust > 0.008
                 && delta.dot(normal) > -radius * 0.34
@@ -137,11 +149,11 @@ pub(super) fn edges(
                 mesh.mist(
                     center,
                     vec2(
-                        radius * (1.18 + 0.33 * turn),
-                        radius * (0.86 + 0.21 * landing),
+                        radius * (1.18 + 0.33 * turn) * aspect,
+                        radius * (0.86 + 0.21 * landing) / aspect,
                     ),
                     vec3(1.06, 1.09, 1.14),
-                    dust.min(0.76),
+                    dust.min(0.76) * opacity,
                     phase,
                 );
             }
@@ -162,7 +174,7 @@ pub(super) fn edges(
                 let alpha = blend(0., 0.055, 0.021 + d.dot(normal))
                     * (1. - blend(0.19, LIFE, age))
                     * blend(0.32, 1., p.distance(eye));
-                let radius = size * alpha * strength;
+                let radius = size * alpha * strength * if downhill { 0.64 } else { 1. };
                 if radius < 0.00087 {
                     continue;
                 }
@@ -171,7 +183,11 @@ pub(super) fn edges(
                 let flash = facet.dot((view + sun).normalize_or_zero()).max(0.).powi(24)
                     * (1. - night)
                     * (1. + 0.63 * hard);
-                let color = vec3(0.91, 0.957, 1.) * (tint + 1.72 * flash);
+                let color = if downhill {
+                    vec3(0.85, 0.912, 0.995) * (tint + 0.42 * flash)
+                } else {
+                    vec3(0.91, 0.957, 1.) * (tint + 1.72 * flash)
+                };
                 let motion = v - d * drag - Vec3::Y * (9.81 * age);
                 let dx = view.cross(motion).normalize_or_zero() * radius;
                 let dy = dx.cross(view) * (1.25 + 0.16 * motion.length().min(7.));

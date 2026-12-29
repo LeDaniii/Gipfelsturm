@@ -1,3 +1,4 @@
+mod fisheye;
 mod runout;
 pub use runout::Runout;
 mod streif_camera;
@@ -55,6 +56,7 @@ impl Trace {
     }
 }
 mod skitracks;
+mod snow_chunks;
 mod spindrift;
 mod spray;
 pub(crate) fn sun_direction(
@@ -88,6 +90,7 @@ pub(crate) fn sun_direction(
 pub struct View {
     pub runout: Option<Runout>,
     motion: streif_camera::Motion,
+    debris: snow_chunks::Debris,
     helmet_id: Option<u8>,
     scratch: rodel::Model,
     pub kits: [crate::kit::Kit; 8],
@@ -110,6 +113,7 @@ impl View {
         Self {
             runout: None,
             motion: Default::default(),
+            debris: Default::default(),
             helmet_id: None,
             mesh: Mesh::default(),
             scratch: rodel::Model::default(),
@@ -129,6 +133,7 @@ impl View {
         }
     }
     pub fn reset_gates(&mut self) {
+        self.debris = Default::default();
         self.gate_bends = vec![[[GateBend::default(); 2]; 2]; gates().len()];
         self.gate_previous.fill(None);
         self.gate_reactions.fill((0., 0.));
@@ -677,7 +682,8 @@ impl View {
         // Kamerarelative Projektion hält auch am Ziel millimetergroße Details stabil.
         // Reverse-Z: Die Nahgrenze liegt bei 1, der Himmel bei 0. So
         // behalten auch überlagerte Bergrücken im Float-Puffer ihre Tiefe.
-        let proj = Mat4::perspective_infinite_reverse_rh(
+        let fisheye = fisheye::lens(r.speed, pace, aspect, slalom, helmet);
+        let mut proj = Mat4::perspective_infinite_reverse_rh(
             fov.to_radians(),
             aspect,
             // Beim Aufrichten aus der Hocke kommen die Griffe dicht ans Visier.
@@ -692,6 +698,10 @@ impl View {
                 0.20
             },
         );
+        // Die zusätzliche Sicht kommt aus der 3D-Szene. Die Bildmitte wird
+        // in film.wgsl mit genau denselben Faktoren zurückgerechnet.
+        proj.x_axis.x *= 1. - fisheye.x;
+        proj.y_axis.y *= 1. - fisheye.y;
         // In der Werkstatt das Modell ohne Weitwinkelverzerrung neben dem Menü zeigen.
         let proj = if matches!(camera, Camera::Workshop(_)) {
             Mat4::from_translation(vec3(0.5, if ski() { 0.135 } else { 0.065 }, 0.)) * proj
@@ -760,6 +770,7 @@ impl View {
             ),
             sleds: [Vec4::splat(1e4); 8],
             weather: Vec4::new(surface.frost, surface.fresh, surface.fog, surface.snow),
+            fisheye,
             slalom_guide: Vec4::ZERO,
             piste: Vec4::new(
                 r.x,
@@ -846,6 +857,9 @@ impl View {
         if ski() && on_course {
             supporters::draw(&mut self.mesh, s, t);
             spindrift::draw(&mut self.mesh, s, t, surface);
+        }
+        if racing && ski() && !slalom {
+            self.debris.draw(&mut self.mesh, r);
         }
         // Auch die Rauchfahnen der Hütten folgen dem Wind der Strecke.
         let wind = self.scene.wind.truncate();

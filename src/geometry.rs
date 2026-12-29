@@ -11,7 +11,7 @@ mod hahnenkamm;
 pub(crate) mod planai;
 pub(crate) mod slalom_finish;
 pub(crate) mod supporters;
-pub(crate) use hahnenkamm::finish_clock;
+pub(crate) use hahnenkamm::{finish_clock, gate_half};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -142,9 +142,9 @@ fn rotate_since(m: &mut Mesh, first: usize, p: Vec3, s: f32) {
     }
 }
 
-struct Rand(u32);
+pub(crate) struct Rand(pub(crate) u32);
 impl Rand {
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -487,6 +487,76 @@ fn edge_load(s: f32, line: impl Fn(f32) -> f32) -> f32 {
     load * blend(start, start + 5., s) * (1. - blend(length() - 8., length(), s))
 }
 
+// Strecke ab der Schanzenspitze, die für die Landung frei bleibt.
+fn landing_runout(height: f32, span: f32) -> f32 {
+    (span * 4.).max(76.) + 28. * (height - 1.5).max(0.)
+}
+
+// Auf der Abfahrt liegt der Schiebeschnee erst am Scheitel und beim Lösen
+// der Kante. Die Krümmung der Piste zählt hier, kein bloßer Torversatz.
+// Das Vorzeichen zeigt zur Außenseite der gefahrenen Kurve.
+pub(crate) fn downhill_deposit(s: f32) -> f32 {
+    if !crate::race::streif::active_ski() || s < 45. || s > length() - 70. {
+        return 0.;
+    }
+    let curve = frame(s).curvature;
+    if curve.abs() <= 0.0075 {
+        return 0.;
+    }
+    let sign = curve.signum();
+    let track = crate::course::active();
+    // In den markierten Rennkurven der anderen Abfahrten reicht bei
+    // höherem Tempo auch ein längerer Radius. Erst die anhaltende
+    // Krümmung und das Nachlassen am Ausgang geben den Wall frei.
+    let scale = if track == crate::course::Track::Streif {
+        1.
+    } else {
+        let distance = track
+            .info()
+            .turns
+            .iter()
+            .fold(f32::INFINITY, |d, &apex| d.min((s - apex).abs()));
+        1. + 0.40 * (1. - blend(18., 45., distance))
+    };
+    let before = frame(s - 9.).curvature * sign;
+    let after = frame(s + 9.).curvature * sign;
+    let mut load = blend(0.0105, 0.0158, curve.abs() * scale)
+        * blend(0.0126, 0.0225, before * scale)
+        * blend(-0.001, 0.0035, before - after);
+    // Anfahrt, Kante und Landefächer bis hinter die letzte blaue Querlinie.
+    if track == crate::course::Track::Streif {
+        // Die Streif hat einzeln gesetzte Absprung- und Landemarken.
+        for (lip, mark) in lips().into_iter().zip(crate::course::jump_marks()) {
+            load *= 1. - zone(s, lip - 6., mark + 58., 6.);
+        }
+    } else {
+        // Auch die zusätzlichen Kuppen der Saslong haben einen Auslauf.
+        for &(crest, height, span) in crate::course::info().ramps {
+            load *= 1. - zone(s, crest - span, crest + landing_runout(height, span), 6.);
+        }
+    }
+    -sign * load
+}
+
+// Mitte des ausgefransten Außenwalls relativ zur Torlinie.
+// Im engen Karussell trägt es die Fahrer beim Driften weiter nach außen.
+pub(crate) fn deposit_offset(s: f32, side: f32) -> f32 {
+    let extra = blend(0.022, 0.039, frame(s - 8.).curvature.abs());
+    side * (1.55 + 0.98 * extra + 0.13 * (s * 0.43).sin() + 0.055 * (s * 1.31).sin())
+}
+
+// Das freie Byte des zweiten Laufs trägt in der Abfahrt Seite, Höhe und
+// Abstand des Walls. Die Position wird vor der Rasterung interpoliert.
+fn deposit_profile(s: f32) -> f32 {
+    let load = downhill_deposit(s);
+    if load == 0. {
+        return 0.;
+    }
+    let distance = ((deposit_offset(s, 1.) - 1.32) * 5.).round().clamp(0., 7.);
+    let height = (load.abs() * 15.).round();
+    load.signum() * (16. * distance + height) / 127.
+}
+
 // Drei Bytes passen verlustfrei als ganze Zahl in den grünen f32-Kanal.
 // Der Vertex-Shader trennt Eisanteil und beide Läufe vor der Interpolation.
 fn snow_profile(s: f32, first: f32, second: f32) -> f32 {
@@ -523,7 +593,7 @@ fn terrain(m: &mut Mesh, start: f32) {
             [a(s), profile, b(s), w]
         } else {
             let half = hahnenkamm::gate_half(s);
-            let profile = snow_profile(s, edge_load(s, racing_line), 0.);
+            let profile = snow_profile(s, edge_load(s, racing_line), deposit_profile(s));
             [racing_line(s), profile, half, w]
         };
         let id = m.v.len() as u32;
@@ -1362,6 +1432,29 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snow_profile_keeps_all_ramps_and_landings_clear() {
+        use crate::course::{Track, ALL};
+        crate::sport::Sport::Schi.during(|| {
+            for track in ALL {
+                track.during(|| {
+                    for &(crest, height, span) in track.info().ramps {
+                        let end = if track == Track::Streif {
+                            crest + 56.
+                        } else {
+                            crest + landing_runout(height, span)
+                        };
+                        let mut s = crest - if track == Track::Streif { 10. } else { span };
+                        while s <= end {
+                            assert_eq!(deposit_profile(s), 0., "{track:?} {s}");
+                            s += 0.5;
+                        }
+                    }
+                });
+            }
+        });
+    }
 
     #[test]
     fn ski_cuts_alternate_and_clear_the_jumps_on_every_course() {

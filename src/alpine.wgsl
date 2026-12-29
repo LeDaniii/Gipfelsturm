@@ -11,6 +11,7 @@ struct Scene {
     lamps: array<vec4f,12>,
     weather: vec4f, // Eis, lockerer Schnee, Nebel, Schneefall
     daylight: vec4f, // Sonne, Flutlicht, gewähltes Wetter, Rodel -1 / Abfahrt 0 / Slalom 1
+    fisheye: vec4f,
     slalom_guide: vec4f, // Rennmeter, untere Stange, Mitte x, halbe Breite oder negative Länge
     piste: vec4f, // Querposition, Rennmeter, halbe Breite, Slalomlauf 0/1 oder negative Abfahrtslänge
     jumps: vec4f, // vier markierte Absprungkanten oder im Slalom die Länge in x
@@ -48,6 +49,7 @@ struct Pixel {
     @location(3) uv: vec2f,
     @location(4) @interpolate(flat) kind: u32,
     @location(5) bend: f32,
+    @location(6) deposit: vec2f, // Höhe mit Vorzeichen, Abstand von der Rennlinie
 }
 struct Fabric {
     p: vec3f,
@@ -116,19 +118,25 @@ fn world(v: Vtx, light:bool) -> vec3f {
 @vertex fn vertex(v:Vtx)->Pixel{
     if v.kind==37. {
         let cloth=flag(v);
-        return Pixel(scene.vp*vec4f(cloth.p-scene.eye.xyz,1.),cloth.p,cloth.n,v.col,v.uv,37u,0.);
+        return Pixel(scene.vp*vec4f(cloth.p-scene.eye.xyz,1.),cloth.p,cloth.n,v.col,v.uv,37u,0.,vec2f(0.));
     }
     let p=world(v,false);
     var col=v.col;
     var bend=0.;
+    var deposit=vec2f(0.);
     if v.kind==1. {
         // snow_profile: Eis, Kantendruck im ersten und im zweiten Lauf.
         let profile=u32(v.col.g);
         let shift=select(8u,16u,scene.piste.w>0.5);
         bend=(f32((profile>>shift)&255u)-127.)/127.;
         col.g=f32(profile&255u)/255.;
+        if scene.daylight.w==0. {
+            let code=f32(profile>>16u)-127.;
+            deposit=vec2f(sign(code)*f32(u32(abs(code))&15u)/15.,
+                          1.32+0.20*floor(abs(code)/16.));
+        }
     }
-    return Pixel(scene.vp*vec4f(p-scene.eye.xyz,1.),p,v.n,col,v.uv,u32(v.kind),bend);
+    return Pixel(scene.vp*vec4f(p-scene.eye.xyz,1.),p,v.n,col,v.uv,u32(v.kind),bend,deposit);
 }
 struct ShadowPixel{
     @builtin(position) clip: vec4f,
@@ -580,12 +588,56 @@ fn slalom_line(snow_color:vec3f,i:Pixel)->vec3f{
         let pressure=abs(i.bend);
         let traffic=(1.-edge)*(1.-soft*0.79)*(1.-smoothstep(20.,64.,dist));
         let turn=vec2f(axis,s);
-        let cuts=edge_marks(turn,i.bend*traffic,fwidth(turn),wind)*traffic;
+        let downhill=scene.daylight.w==0.;
+        var cuts=edge_marks(turn,i.bend*traffic,fwidth(turn),wind)*traffic;
+        if downhill {
+            // Der Schneidgrat bricht beim Lösen ab. Nur kurze Stellen
+            // sind tief eingeschliffen, dazwischen bleibt Abrieb liegen.
+            let scrape=noise(vec2f(axis*1.65+0.24*s,s*0.42)+0.4*wind);
+            cuts*=0.29+0.46*smoothstep(0.24,0.77,scrape);
+        }
         let wear=race_wear(uv,axis,dist,pressure);
         // Auf blankem Schnee bleibt wenig von der Riffelung der Pistenraupe.
         // Der weich aufgeschobene Rand fängt dagegen grobe Schneekörner auf.
         let hard=wear.polish*(1.-soft*0.82);
-        let bump=dn*(1.-0.69*hard+0.42*wear.bank)+vec2f(cuts.z*0.258,0.)-wear.gradient;
+        var flakes=vec3f(0.);
+        var pile=0.;
+        var bank=wear.bank;
+        if downhill {
+            // Schiebeschnee nur am belasteten Außengrat. Dasselbe Profil
+            // steuert die beweglichen Plättchen in view/snow_chunks.rs.
+            let out=sign(i.deposit.x)*axis;
+            let load=abs(i.deposit.x)*(1.-edge)*(1.-smoothstep(20.,52.,dist));
+            let broken=0.086*wind.x+0.15*marks.y+0.078*micro.x;
+            let rim=out-i.deposit.y+broken;
+            let breadth=0.64+0.25*wind.y+0.10*grain.y;
+            let flank=1.-smoothstep(0.015,breadth,abs(rim));
+            let ridge=load*flank;
+            let drift=noise(vec2f(0.83*axis,s*0.52)+wind*0.14);
+            pile=ridge*(0.23+0.96*smoothstep(0.22,0.79,drift));
+            bank=pile;
+            let size=max(length(dx),length(dy));
+            if dist<30. && size<0.145 {
+                // Scharf ausgefahrene Einfahrt, ausgefranste Schübe am
+                // Ausgang. Nahes Korn blendet vor dem Flimmern aus.
+                let q=uv+0.026*wind+0.008*grain;
+                let visible=(1.-smoothstep(0.039,0.145,size))*(1.-smoothstep(13.,30.,dist));
+                let loose=visible*(0.084+1.24*pile)*(1.-0.65*hard);
+                flakes=loose*crust_relief(q*vec2f(12.7,9.3));
+                if size<0.046 && scene.lens.w<0.5 {
+                    let fine=crust_relief(vec2f(q.x+q.y,q.y-q.x)*28.3);
+                    flakes+=(0.10*visible+loose)*0.63*(1.-smoothstep(0.012,0.046,size))
+                        *vec3f(0.707*(fine.x-fine.y),0.707*(fine.x+fine.y),fine.z);
+                }
+            }
+            // Talseitiger Bruch im Grat und verdichtete Spur direkt daneben.
+            let face=sign(i.deposit.x)*clamp(5.2*rim,-1.,1.);
+            flakes.x+=0.61*pile*face;
+            let lip=1.-smoothstep(0.,0.19,abs(rim+0.23));
+            flakes.z-=0.138*load*lip*(0.32+0.82*drift);
+            cuts*=1.-0.8*flank*load;
+        }
+        let bump=dn*(1.-0.69*hard+0.42*bank)+vec2f(cuts.z*0.258,0.)-wear.gradient+flakes.xy*0.46;
         let normal=normalize(n+across*bump.x+along*bump.y);
         let terrain=terrain_at(uv,width);
         let light=visibility(p,n)*terrain.x*sun_patch(p);
@@ -627,10 +679,20 @@ fn slalom_line(snow_color:vec3f,i:Pixel)->vec3f{
         let ice_area=i.col.g*(1.-scene.weather.y)*(1.-0.68*scene.daylight.x);
         let glazing=mix(max(ice_area,0.43*trafficPolish+0.23*cuts.x),1.,scene.weather.x);
         let icePatch=glazing*(1.-edge)*mix(smoothstep(0.13,0.67,sheet+0.14*wind.x),0.92,0.68*scene.weather.x);
-        let ice=max(icePatch,saturate(hard*(0.69+0.35*sheet+0.14*marks.x)))*(1.-0.64*wear.bank);
+        let ice=max(icePatch,saturate(hard*(0.69+0.35*sheet+0.14*marks.x)))*(1.-0.64*bank);
         let fresnel=pow(1.-saturate(dot(view,normal)),4.);
         let polished=mix(sheen*vec3f(0.71,0.854,0.973),env(reflect(-view,normal)),0.075+0.33*fresnel)+gleam*0.28*light;
         c=mix(sheen,polished,ice*0.86)*tint*ao;
+        if downhill {
+            // Rückstreuung vom hellen Schneefeld gerade im Bergschatten.
+            // Das Eis behält seine bläuliche Tiefe. Die Pulverschicht liegt
+            // vor allem zwischen den polierten Stellen und auf dem Grat.
+            let dust=saturate(0.58+0.22*sheet+0.19*marks.g-0.31*ice);
+            let back=vec3f(0.174,0.145,0.115)*(1.-0.84*light)*dust;
+            c+=back*tint*ao;
+            // Die feinen Schatten müssen auch bei Sonne im Weiß bleiben.
+            c*=1.-light*(0.023+0.063*pile);
+        }
         let glaze=scene.weather.x*(1.-edge);
         c=mix(c,c*vec3f(0.81,0.924,1.024)+vec3f(0.096,0.109,0.128)*(1.-f)*sheet,glaze);
         let reflec=pow(max(0.,dot(reflect(-view,normal),sun)),56.);
@@ -645,9 +707,9 @@ fn slalom_line(snow_color:vec3f,i:Pixel)->vec3f{
         c*=vec3f(1.)-vec3f(0.31,0.274,0.228)*cuts.x+0.164*cuts.y;
         // Lichtkante an der Kuppe, unmittelbar dahinter die dunklere Mulde.
         // Auch im diffusen Flutlicht sind die Lastwechsel dadurch lesbar.
-        let loose=wear.bank*(0.87+0.31*marks.y+0.19*micro.y);
+        let loose=bank*(0.87+0.31*marks.y+0.19*micro.y);
         let ridge=0.134*wear.wave-0.16*wear.gradient.y;
-        c*=1.+ridge+loose*0.12-0.19*wear.gradient.x;
+        c*=1.+ridge+loose*0.12-0.19*wear.gradient.x+flakes.z;
         c+=vec3f(0.07,0.085,0.109)*loose*smoothstep(0.36,0.88,crystal);
         let scraped=pow(saturate(dot(normal,h)),42.);
         c+=vec3f(0.18,0.21,0.27)*scraped*light*(trafficPolish+0.8*cuts.x+0.64*hard);
@@ -659,7 +721,7 @@ fn slalom_line(snow_color:vec3f,i:Pixel)->vec3f{
         if dist<34. {
             let near=(1.-smoothstep(9.,34.,dist))*(1.-edge);
             let scuff=noise(vec2f(uv.x*2.7+0.38*s,s*1.85)+wind*0.19);
-            let cut=smoothstep(0.58,0.96,scuff)*(0.55+0.45*abs(marks.r));
+            let cut=smoothstep(0.58,0.96,scuff)*(0.55+0.45*abs(marks.r))*select(1.,0.46,downhill);
             let rib=sin(uv.x*16.+0.7*s+3.1*wind.r)*0.014;
             c*=1.+near*(rib+0.049*marks.g-0.137*cut);
         }
@@ -833,6 +895,23 @@ fn slalom_line(snow_color:vec3f,i:Pixel)->vec3f{
         if k==14u {c=mix(snow_lighting(n,visibility(p,n)*sun_patch(p),0.,0.),c,smoothstep(45.,125.,dist));}
     } else if k==34u {
         c=snow_lighting(n,visibility(p,n),0.,0.)*base;
+    } else if k==55u {
+        // Lokales Bruchmuster und poröser, durchscheinender Fuß. Deckung
+        // und Relief lösen sich bei kleiner Bildschirmgröße zusammen auf.
+        let q=(i.col.xy+vec2f(0.32,-0.46)*i.col.z)*82.;
+        let detail=1.-smoothstep(4.,15.,dist);
+        let crust=crust_relief(q)*detail;
+        let speck=(noise(q*1.81)-0.5)*detail;
+        let bump=normalize(n+0.29*vec3f(crust.x,0.,crust.y));
+        let terrain=terrain_at(uv,scene.piste.z);
+        let light=visibility(p,n)*terrain.x*sun_patch(p);
+        let ambient=mix(0.48+0.52*terrain.y,1.,light*0.63);
+        let scatter=0.075*pow(saturate(dot(-view,sun)),4.);
+        let dust=vec3f(0.157,0.13,0.102)*(1.-0.75*light);
+        let face=snow_lighting(bump,light,0.,scatter)*ambient+dust;
+        let foot=smoothstep(-0.004,0.014,i.col.z);
+        let shade=0.79+0.261*foot+0.19*speck+1.06*crust.z+0.09*i.col.w;
+        c=face*shade;
     } else if k==13u {
         let grain=textureSample(wood,linear_s,uv).r;
         c=lit(base*(1.+1.15*(grain-0.5)),n,visibility(p,n));
@@ -951,7 +1030,7 @@ fn slalom_line(snow_color:vec3f,i:Pixel)->vec3f{
     }
     if scene.daylight.y>0.5 {
         let alps = k==14u || k==36u;
-        let road = k==1u || k==5u || k==6u;
+        let road = k==1u || k==5u || k==6u || k==55u;
         let racer = (k>=20u && k<=31u) || k==7u || k==13u || k==15u;
         let mist=vec3f(0.239,0.306,0.479);
         if k==39u {return vec4f(base*(1.09+0.22*abs(dot(n,view))),depth);}

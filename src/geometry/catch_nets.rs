@@ -28,7 +28,7 @@ pub(super) fn extra_rows(s: f32, side: f32) -> usize {
     // hohen Schanzen wie der Russisprung brauchen einen längeren Auslauf.
     for &(crest, height, span) in info.ramps {
         let d = mid - crest;
-        let end = (span * 4.).max(76.) + 28. * (height - 1.5).max(0.);
+        let end = landing_runout(height, span);
         if (-8. ..end).contains(&d)
             && info
                 .lips
