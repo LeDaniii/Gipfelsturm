@@ -7,6 +7,8 @@ const arrows = document.querySelector('#arrows');
 const photo = viewer.querySelector('img');
 const video = viewer.querySelector('video');
 const trailer = document.querySelector('#trailer');
+const clip = document.querySelector('#kurvenclip');
+const trailerPoster = video.poster;
 let active = 0;
 
 function pictureTitle(figure) {
@@ -25,11 +27,15 @@ function showPicture(index) {
   title.textContent = pictureTitle(figures[active]);
 }
 
-function openViewer(asVideo) {
+function openViewer(asVideo, link = trailer) {
   photo.hidden = asVideo;
   arrows.hidden = asVideo;
   video.hidden = !asVideo;
-  if (asVideo) title.textContent = 'Gameplay-Trailer';
+  if (asVideo) {
+    title.textContent = link === clip ? 'Wengen, Bormio und Kvitfjell' : 'Gameplay-Trailer';
+    video.poster = link === clip ? clip.closest('figure').querySelector('img').src : trailerPoster;
+    if (video.src !== link.href) video.src = link.href;
+  }
   viewer.showModal();
   if (asVideo) video.play().catch(() => { /* Wiedergabe über die Videosteuerung starten. */ });
 }
@@ -81,6 +87,7 @@ viewer.addEventListener('close', () => {
   video.pause();
   if (location.hash === '#trailer') history.replaceState(null, '', location.href.split('#')[0]);
 });
+mediaLink(clip, () => openViewer(true, clip));
 mediaLink(trailer, () => {
   video.muted = false;
   openViewer(true);

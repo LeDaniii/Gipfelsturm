@@ -98,11 +98,13 @@ h1 { margin: .05em 0 .14em -.025em; font-size: min(10vw, 10.1rem); letter-spacin
 .gallery .frame { position: relative; --ratio: 58%; --gap: 5.5% }
 figure { display: grid; grid-template-columns: var(--ratio) 1fr; gap: var(--gap); align-items: center }
 figure + figure { margin-top: 1.5rem }
-figure a { position: relative; display: block; cursor: zoom-in; background: var(--night) }
+figure > a { position: relative; display: block; cursor: zoom-in; background: var(--night) }
 figure img, #thumbnails img, dialog img, video { width: 100%; height: auto; aspect-ratio: 16/9; object-fit: cover }
 figure a svg { position: absolute; bottom: 1rem; right: 1rem; background: #04152dbf; color: white; width: 44px; height: 44px; padding: 10px }
 figure a:hover svg, figure a:focus-visible svg { background: var(--orange); color: var(--night) }
 figcaption { min-width: 0 }
+figcaption a { display: inline-block; margin-top: .8rem; text-decoration: underline; text-underline-offset: .25em; text-decoration-color: var(--orange); text-decoration-thickness: 2px }
+figcaption a:hover { text-decoration-color: currentColor }
 figcaption span { display: flex; align-items: center; gap: .7rem; color: var(--slate); font-size: 1.02rem }
 figcaption span::before { content: ""; height: 1em; width: 1.9em; transform: skewX(-22deg); background: repeating-linear-gradient(90deg, var(--orange) 0 23%, transparent 23% 34%) }
 figcaption h2 { margin: .15em 0 .3em }
@@ -113,7 +115,7 @@ figcaption p, .controls p { color: var(--slate) }
   position: absolute;
   inset: auto 0 0 calc(var(--ratio) + var(--gap));
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2%;
 }
 #thumbnails button { position: relative; padding-block: .35rem; min-height: 44px }

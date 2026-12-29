@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://ledaniii.github.io/Gipfelsturm/#trailer"><strong>▶ 20 Sekunden Gameplay</strong></a> &nbsp; · &nbsp;
   <a href="https://ledaniii.github.io/Gipfelsturm/#strecken">Alle 19 Strecken</a> &nbsp; · &nbsp;
-  <a href="https://github.com/LeDaniii/Gipfelsturm/releases/tag/v1.2.0">1.2.0 · Unter Flutlicht</a>
+  <a href="https://github.com/LeDaniii/Gipfelsturm/releases/tag/v1.3.0">1.3.0 · Auf der Kante</a>
 </p>
 
 ## Kostenlos spielen
@@ -21,6 +21,16 @@
 | **macOS** · Apple Silicon & Intel | [**Universal-ZIP herunterladen**][mac] | Entpacken und `Gipfelsturm.app` nach Programme ziehen |
 
 Entpacke den ganzen Ordner, damit das Spiel die Streckenmusik findet. Unter Linux brauchst du Vulkan und X11 oder XWayland. Bei fehlendem Tastaturmodul hilft unter Ubuntu das Paket `libxkbcommon-x11-0`. Die Mac-Testversion hat keine Apple Developer ID. macOS kann das erste Öffnen blockieren. [SHA-256-Prüfsummen][sha]
+
+## Auf der Kante
+
+Am Kurvenausgang von Bøygen zeigt der Tacho 89 km/h. Du rutschst über blankes Eis, dann greift der Außenschi in den aufgeschobenen Schnee. In der Zeitlupe siehst du die Brocken hinter den Bindungen wegfliegen.
+
+[![Die Abfahrt in Kvitfjell aus der Verfolgerkamera](docs/media/kurvenschnee.jpg)](https://ledaniii.github.io/Gipfelsturm/media/kurvenschnee.mp4)
+
+[**▶ Wengen, Bormio und Kvitfjell in 13 Sekunden**](https://ledaniii.github.io/Gipfelsturm/media/kurvenschnee.mp4)
+
+Auf allen zwölf Abfahrten liegt der lose Schnee außen am Kurvenausgang. Je schneller du fährst, desto mehr siehst du an den Bildrändern. Das nächste Tor bleibt in der Bildmitte ruhig. Probier den Unterschied mit der Helmkamera auf der Streif aus.
 
 ## Heute Abend auf der Planai
 
@@ -58,7 +68,7 @@ Wähle mit <kbd>S</kbd> im Hauptmenü **Schi**, mit <kbd>T</kbd> die Streif und 
 
 [Streckentipps](SPIELEN.txt) · [Handbuch](HANDBUCH.md) · [Selbst bauen](HANDBUCH.md#entwicklung) · [Fehler melden und Ideen teilen](https://github.com/LeDaniii/Gipfelsturm/issues)
 
-[win]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.2.0/Gipfelsturm-1.2.0-windows-x86_64.zip
-[linux]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.2.0/Gipfelsturm-1.2.0-linux-x86_64.tar.gz
-[mac]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.2.0/Gipfelsturm-1.2.0-macos-universal.zip
-[sha]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.2.0/SHA256SUMS.txt
+[win]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.3.0/Gipfelsturm-1.3.0-windows-x86_64.zip
+[linux]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.3.0/Gipfelsturm-1.3.0-linux-x86_64.tar.gz
+[mac]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.3.0/Gipfelsturm-1.3.0-macos-universal.zip
+[sha]: https://github.com/LeDaniii/Gipfelsturm/releases/download/v1.3.0/SHA256SUMS.txt
