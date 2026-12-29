@@ -565,7 +565,7 @@ fn snow_profile(s: f32, first: f32, second: f32) -> f32 {
     (ice | (encode(first) << 8) | (encode(second) << 16)) as f32
 }
 
-fn terrain(m: &mut Mesh, start: f32) {
+fn terrain(m: &mut Mesh, start: f32, distant: &mut Vec<u32>) {
     const CROSS: [f32; 18] = [
         0., 0.22, 0.42, 0.63, 0.89, 1.15, 1.48, 1.88, 2.4, 3.2, 4.4, 6., 8., 10., 13., 16., 19.,
         23.,
@@ -584,6 +584,7 @@ fn terrain(m: &mut Mesh, start: f32) {
     let rows = std::iter::once(start)
         .chain(edge)
         .chain((1..=100).map(|j| start + j as f32 * 0.5));
+    let mut previous = m.v.len() as u32;
     for (j, s) in rows.enumerate() {
         let w = half_width(s);
         let snow = if let Some((first, second)) = runs {
@@ -631,10 +632,20 @@ fn terrain(m: &mut Mesh, start: f32) {
             });
         }
         if j > 0 {
-            for j in 0..row as u32 - 1 {
-                let i = id + j;
-                let b = i - row as u32;
-                m.i.extend([b, b + 1, i + 1, b, i + 1, i]);
+            let join = |indices: &mut Vec<u32>, from: u32| {
+                for col in 0..row as u32 - 1 {
+                    let i = id + col;
+                    let b = from + col;
+                    indices.extend([b, b + 1, i + 1, b, i + 1, i]);
+                }
+            };
+            join(&mut m.i, id - row as u32);
+            // Dieselben Querschnitte, in der Ferne nur alle 2,5 m. Die
+            // Randreihen bleiben an jeder Naht vollständig deckungsgleich,
+            // auch im Startabschnitt mit der zusätzlichen Reihe am Stab.
+            if j % 5 == 0 || s == start + 50. {
+                join(distant, previous);
+                previous = id;
             }
         }
     }
@@ -1200,9 +1211,29 @@ pub fn terrace(s: f32, side: f32) -> Vec3 {
     ground(s, side * (half_width(s) + 9.4))
 }
 
+// Das Sommergelände ist unter der Piste abgesenkt. Die Schneedecke und
+// die großen Silhouetten müssen deshalb unabhängig von der Kamera bestehen
+// bleiben. Das Fernmodell benötigt nur Indizes, keine zweiten Vertexdaten.
+fn distant_scenery(mesh: &Mesh, first: usize, distant: &mut Vec<u32>) {
+    for tri in mesh.i[first..].chunks_exact(3) {
+        let v = &mesh.v[tri[0] as usize];
+        // Die Baumkarten werden erst im Shader aufgespannt. Einzelne
+        // Nadelzweige der detaillierten Bäume lohnen sich hier nicht.
+        if v.kind == 12. {
+            continue;
+        }
+        let a = mesh.v[tri[1] as usize].p - v.p;
+        let b = mesh.v[tri[2] as usize].p - v.p;
+        if v.kind == TREE || v.kind == CLOTH || a.cross(b).length_squared() >= 4. {
+            distant.extend_from_slice(tri);
+        }
+    }
+}
+
 pub struct Course {
     pub mesh: Mesh,
     offsets: Vec<u32>,
+    distant: Vec<u32>,
     nets: Vec<u32>,
     pub landscape: u32,
     pub lifts: Vec<(f32, std::ops::Range<u32>)>,
@@ -1211,6 +1242,8 @@ impl Course {
     pub fn new() -> Self {
         let mut mesh = Mesh::default();
         let mut offsets = vec![];
+        let mut distant = vec![];
+        let mut far_indices = vec![];
         let mut nets = vec![];
         let mut rng = Rand(531937);
         let alps = crate::alpen::Alpen::load();
@@ -1256,7 +1289,9 @@ impl Course {
             let s = k as f32 * 50.;
             offsets.push(mesh.i.len() as u32);
             nets.push(mesh.translucent.len() as u32);
-            terrain(&mut mesh, s);
+            distant.push(far_indices.len() as u32);
+            terrain(&mut mesh, s, &mut far_indices);
+            let scenery = mesh.i.len();
             barriers(&mut mesh, s);
             broadcast::area(&mut mesh, s);
             crew::area(&mut mesh, s);
@@ -1398,8 +1433,14 @@ impl Course {
             if saslong() {
                 crate::saslong::landmarks(&mut mesh, s);
             }
+            distant_scenery(&mesh, scenery, &mut far_indices);
         }
         offsets.push(mesh.i.len() as u32);
+        distant.push(far_indices.len() as u32);
+        for at in &mut distant {
+            *at += mesh.i.len() as u32;
+        }
+        mesh.i.append(&mut far_indices);
         // Die Fangnetze als letzten Teil desselben statischen Puffers hochladen.
         // Der Höhenpuffer bleibt so an durchsichtigen Stellen unverändert.
         nets.push(mesh.translucent.len() as u32);
@@ -1410,20 +1451,44 @@ impl Course {
         Self {
             mesh,
             offsets,
+            distant,
             nets,
             landscape,
             lifts,
         }
     }
-    pub fn range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
-        self.section(&self.offsets, s, back, front)
+    // Ganze gleichartige Abschnitte in einem Zug zeichnen. Nur im
+    // Übergang gibt es zwei komplementäre Pixelmasken (siehe alpine.wgsl).
+    // Beim Zurückblicken bleibt auch die bereits befahrene Piste erhalten.
+    pub fn visible(&self, s: f32, nets: bool, mut draw: impl FnMut(std::ops::Range<u32>, u32)) {
+        let near = if nets { &self.nets } else { &self.offsets };
+        let coverage = |index: usize| {
+            let ahead = (index as f32 - 2.) * 50. - s;
+            let front = 1. - blend(200., 290., ahead);
+            let back = 1. - blend(24., 70., -ahead - 50.);
+            (256. * front * back).round() as u32
+        };
+        let mut first = 0;
+        while first + 1 < near.len() {
+            let weight = coverage(first);
+            let mut end = first + 1;
+            while end + 1 < near.len() && coverage(end) == weight {
+                end += 1;
+            }
+            if weight > 0 {
+                draw(near[first]..near[end], weight % 256);
+            }
+            if !nets && weight < 256 {
+                let mask = if weight == 0 { 0 } else { 256 + weight };
+                draw(self.distant[first]..self.distant[end], mask);
+            }
+            first = end;
+        }
     }
-    pub fn net_range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
-        self.section(&self.nets, s, back, front)
-    }
-    fn section(&self, offsets: &[u32], s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
+    pub fn shadow_range(&self, s: f32, back: f32, front: f32) -> std::ops::Range<u32> {
         let id = |s: f32| {
-            offsets[((s / 50.).floor() as i32 + 2).clamp(0, offsets.len() as i32 - 1) as usize]
+            self.offsets
+                [((s / 50.).floor() as i32 + 2).clamp(0, self.offsets.len() as i32 - 1) as usize]
         };
         id(s - back)..id(s + front + 50.)
     }
@@ -1432,6 +1497,75 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distant_snow_shares_full_seams_on_every_course() {
+        use crate::course::{ALL, SLALOMS};
+        crate::sport::Sport::Schi.during(|| {
+            for track in ALL.into_iter().chain(SLALOMS) {
+                track.during(|| {
+                    let mut mesh = Mesh::default();
+                    let mut far = Vec::new();
+                    terrain(&mut mesh, 0., &mut far);
+                    let count = mesh.v.len();
+                    let width = mesh.v.iter().take_while(|v| v.uv.y == 0.).count();
+                    let seam = far.len();
+                    terrain(&mut mesh, 50., &mut far);
+                    assert!(far.len() * 4 < mesh.i.len());
+                    let strip = 6 * (width - 1);
+                    for i in 0..width {
+                        let last = (count - width + i) as u32;
+                        let next = (count + i) as u32;
+                        assert!(far[..strip].contains(&(i as u32)));
+                        assert!(far[seam - strip..seam].contains(&last));
+                        assert!(far[seam..seam + strip].contains(&next));
+                        assert_eq!(mesh.v[last as usize].p, mesh.v[next as usize].p);
+                    }
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn every_section_has_one_complete_surface_through_the_lod_change() {
+        // Pro Block ein Index in jedem der drei Bereiche.
+        const N: u32 = 96;
+        let course = Course {
+            mesh: Mesh::default(),
+            offsets: (0..=N).collect(),
+            distant: (N..=2 * N).collect(),
+            nets: (2 * N..=3 * N).collect(),
+            landscape: 0,
+            lifts: Vec::new(),
+        };
+        let mut previous = [0u32; N as usize];
+        for s in 0..4600 {
+            let mut near = [0u32; N as usize];
+            let mut far = near;
+            let mut nets = near;
+            course.visible(s as f32, false, |indices, mask| {
+                for i in indices {
+                    if i < N {
+                        near[i as usize] += if mask == 0 { 256 } else { mask };
+                    } else {
+                        far[(i - N) as usize] += if mask == 0 { 256 } else { 512 - mask };
+                    }
+                }
+            });
+            course.visible(s as f32, true, |indices, mask| {
+                for i in indices {
+                    nets[(i - 2 * N) as usize] += if mask == 0 { 256 } else { mask };
+                }
+            });
+            assert_eq!(nets, near);
+            for i in 0..N as usize {
+                assert_eq!(near[i] + far[i], 256);
+                assert!(s == 0 || near[i].abs_diff(previous[i]) <= 9);
+            }
+            assert_eq!(near[(s / 50 + 2) as usize], 256);
+            previous = near;
+        }
+    }
 
     #[test]
     fn snow_profile_keeps_all_ramps_and_landings_clear() {

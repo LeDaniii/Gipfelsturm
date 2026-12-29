@@ -132,8 +132,11 @@ Mittel   A oder D ohne W oder S. Du lenkst so stark wie in der
 Eng      Zum Andriften bei gehaltenem A oder D kurz S dazunehmen.
          S hat Vorrang, auch wenn du W hältst.
 
-In beiden Modi entsprechen die Pfeiltasten oben und unten W und S,
-links und rechts A und D. S allein bremst wie gewohnt.
+Fein aufkanten geht in beiden Modi. Halte auf der Geraden W oder Pfeil
+nach oben und tippe den linken oder rechten Pfeil an. Auch beim Halten
+bleibt der Kantendruck leicht. Mit A/D fährst du stärkere Bögen.
+Außerhalb der Hocke und beim Bremsen lenken die Pfeile wie A/D.
+Pfeil nach unten bremst wie S.
 
 Drücke Shift kurz vor einer Kante, um flacher zu springen. Nur am
 Seidlalmsprung auf der Streif kannst du auf Schi schon bis zu
@@ -319,8 +322,24 @@ Weltcup-Schi für die Schiabfahrt und Weltcup-Slalom für den Slalom.
 AM SELBEN PC
 
 Namen mit N wechseln und abwechselnd „Zeitfahren“ spielen.
-„Bestzeiten“ zeigt die acht schnellsten Namen unter diesem Windows-Konto.
-Deine schnellste Solofahrt kannst du als Geist einblenden.
+Unter „Bestzeiten“ eine Fahrt wählen und „Duell starten“ drücken.
+„Fahrten“ zeigt auch langsamere Zielfahrten und eigene Rennläufe.
+„Zeitfahren“ vergleicht dich mit deiner eigenen Bestfahrt. G schaltet den
+Geist ein oder aus. R wiederholt die gewählte Fahrt.
+
+GEIST UND ZEIT TEILEN
+
+Im Menü „Bestzeiten“ exportierst du deine Fahrten mit Geist und Strafen.
+E   Eine eigene Fahrt (.gst) mit der angezeigten Zeit
+B   Alle eigenen Bestzeiten über alle Strecken (.gstpack)
+A   Alle gespeicherten eigenen Zielfahrten über alle Strecken (.gstpack)
+I   Eine Fahrt oder ein Paket importieren
+„Ordner öffnen“ zeigt den Export. Zum Import kannst du die Datei auch
+ins Hauptmenü ziehen. Dein persönlicher Rekord bleibt erhalten.
+Unter „Bestzeiten“ → „Fahrten“ einen Eintrag mit „IMPORT“ auswählen.
+Entf   Diese Fahrt löschen
+X      Alle Importe dieses Fahrers auf allen Strecken löschen
+Mit „Löschen“ bestätigen oder mit Esc abbrechen.
 
 FAHREN
 
@@ -406,6 +425,7 @@ In Zauchensee im oberen Teil früh auf die Linie zum Hot Air achten.
 Die Kante mit Shift drücken und vor dem engen Schlussabschnitt bremsen.
 
 A / D oder Pfeile links / rechts      Lenken
+W + Pfeil links / rechts              In der Schiabfahrt fein aufkanten
 W oder Pfeil nach oben                Hocke halten
 S oder Pfeil nach unten               Bremsen, bei Schiabfahrt mit A/D andriften
 Shift                                 Kante drücken, im Slalom anschieben

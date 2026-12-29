@@ -1,8 +1,45 @@
 //! Klassische Abfahrtslenkung und optional drei Lenkradien mit der Tastatur.
 //! Die Eingabe wird in Physikschritten ausgewertet, unabhängig von der Bildrate.
+use super::{Game, Key};
 use crate::race::{blend, demand, streif, Input, Rider, STEP};
 
 const WIDE: f32 = 0.60;
+// Engerer Carvingbogen knapp unter der Driftgrenze von 0,37 (ski_feedback).
+const GLIDE_EDGE: f32 = 0.36;
+
+impl Game {
+    pub fn steering_input(&self, down: impl Fn(Key) -> bool) -> Input {
+        use Key::*;
+        let tuck = down(KeyW) || down(ArrowUp);
+        let brake = down(KeyS) || down(ArrowDown);
+        let left = down(KeyA);
+        let right = down(KeyD);
+        let direction =
+            (right || down(ArrowRight)) as u8 as f32 - (left || down(ArrowLeft)) as u8 as f32;
+        // Nur die Pfeile in der Abfahrtshocke liefern einen analogen Wert.
+        // Er bleibt auch bei langem Halten und über Kuppen hinweg gleich.
+        let edge = tuck
+            && !brake
+            && !left
+            && !right
+            && direction != 0.
+            && self.active_sport() == crate::sport::Sport::Schi
+            && !self.active_course().is_slalom();
+        Input {
+            steer: if edge {
+                direction * GLIDE_EDGE
+            } else {
+                direction
+            },
+            tuck,
+            brake,
+            // Schon beim Einhocken die geringere Seitenführung verwenden.
+            downhill_keys: edge,
+            glide_edge: edge,
+            ..Default::default()
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Steering {
@@ -95,7 +132,7 @@ impl Steering {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{course::Track, game::Game, race::gates, sport::Sport};
+    use crate::{course::Track, race::gates, sport::Sport};
 
     fn rider() -> Rider {
         Rider {
@@ -114,6 +151,105 @@ mod tests {
             tuck: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn arrows_only_feather_edges_in_downhill_tuck() {
+        use Key::*;
+        Sport::Schi.during(|| {
+            let mut game = Game::new(false);
+            for track in crate::course::ALL.into_iter().chain(crate::course::SLALOMS) {
+                game.track = track;
+                for (arrow, letter, dir) in [(ArrowLeft, KeyA, -1.), (ArrowRight, KeyD, 1.)] {
+                    let keys = |list: &[Key]| game.steering_input(|k| list.contains(&k));
+                    let normal = key(dir);
+                    let edge = keys(&[KeyW, arrow]);
+                    assert_eq!(edge, keys(&[ArrowUp, arrow]));
+                    assert_eq!(keys(&[KeyW, letter]), normal);
+                    assert_eq!(keys(&[KeyW, letter, arrow]), normal);
+                    assert_eq!(keys(&[arrow]), keys(&[letter]));
+                    assert_eq!(keys(&[KeyW, arrow, ArrowDown]), keys(&[KeyW, letter, KeyS]));
+                    assert_eq!(keys(&[KeyW, ArrowLeft, ArrowRight]), key(0.));
+                    if track.is_slalom() {
+                        assert_eq!(edge, normal);
+                    } else {
+                        assert_eq!(edge.steer, GLIDE_EDGE * dir);
+                        assert!(edge.tuck && !edge.brake && edge.downhill_keys && edge.glide_edge);
+                    }
+                }
+            }
+            game.track = Track::Streif;
+            game.sport = Sport::Rodel;
+            assert_eq!(
+                game.steering_input(|k| matches!(k, KeyW | ArrowLeft)),
+                key(-1.)
+            );
+        });
+    }
+
+    #[test]
+    fn held_arrow_glides_across_the_straight_without_skidding() {
+        use Key::*;
+        Track::Streif.during(|| {
+            Sport::Schi.during(|| {
+                let game = Game::new(false);
+                for (arrow, dir) in [(ArrowLeft, -1.), (ArrowRight, 1.)] {
+                    for essig in [false, true] {
+                        let mut keys = Steering::default();
+                        let mut glide = rider();
+                        let mut free = glide;
+                        let edge = game.steering_input(|k| k == KeyW || k == arrow);
+                        for _ in 0..240 {
+                            free.step(key(0.));
+                            let control = keys.apply(essig, &glide, edge);
+                            assert_eq!(control, edge);
+                            glide.step(control);
+                            assert!(glide.tuck > 0.99 && glide.ski_feedback().skid.abs() < 0.01);
+                            if free.s >= 810. {
+                                break;
+                            }
+                        }
+                        assert!(free.s >= 810.);
+                        let shift = (glide.x - free.x) * dir;
+                        let loss = (free.speed - glide.speed) * 3.6;
+                        println!("{arrow:?} Essig={essig} 50 m: {shift:.3} m, {loss:.3} km/h");
+                        assert!((2.10..2.25).contains(&shift), "Versatz {shift} m");
+                        assert!(loss.abs() < 0.8, "Differenz {loss} km/h");
+                        assert_eq!(keys.apply(essig, &glide, key(0.)).steer, 0.);
+                        let other = Input {
+                            steer: -edge.steer,
+                            press: true,
+                            ease: true,
+                            ..edge
+                        };
+                        assert_eq!(keys.apply(essig, &glide, other), other);
+                    }
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn brief_arrow_taps_keep_their_fine_control() {
+        Track::Streif.during(|| {
+            Sport::Schi.during(|| {
+                let game = Game::new(false);
+                for arrow in [Key::ArrowLeft, Key::ArrowRight] {
+                    let edge = game.steering_input(|k| k == Key::KeyW || k == arrow);
+                    let mut tap = rider();
+                    let mut reference = tap;
+                    for i in 0..120 {
+                        let input = if i < 10 { edge } else { key(0.) };
+                        tap.step(input);
+                        reference.step(Input {
+                            glide_edge: false,
+                            ..input
+                        });
+                    }
+                    assert_eq!(tap, reference);
+                }
+            });
+        });
     }
 
     #[test]

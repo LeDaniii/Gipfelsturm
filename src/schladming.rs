@@ -43,7 +43,7 @@ pub const INFO: CourseInfo = CourseInfo {
     turns: &[],
     huts: &[],
     lifts: &[],
-    highlights: "Planai bei Flutlicht  /  65 Tore  /  63 Richtungswechsel",
+    highlights: "Oberhang  /  Steilhang  /  63 Richtungswechsel",
     preview: 290.,
     menu: 330.,
 };

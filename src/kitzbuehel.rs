@@ -54,6 +54,7 @@ fn ridge(q: Vec2) -> f32 {
 // und der Ortsboden bleiben unverändert. Im Fernraster werden vorhandene
 // Kämme angehoben und durch immer kleinere, versetzte Felsrippen gebrochen.
 fn rock_relief(m: &mut Mesh) {
+    let sun = crate::geometry::daylight::sun();
     let line: Vec<_> = (-40..=crate::course::length() as i32 + 140)
         .step_by(50)
         .map(|s| {
@@ -107,10 +108,10 @@ fn rock_relief(m: &mut Mesh) {
         // vorgelagerten Hang in Richtung der Streif-Wintersonne.
         let mut horizon = 0f32;
         for t in [72., 150., 295., 550., 970., 1660., 2800.] {
-            let top = altitude(p + vec2(-0.725, -0.55) * t);
+            let top = altitude(p + vec2(sun.x, sun.z) * t);
             horizon = horizon.max((top - v.p.y) / t);
         }
-        v.uv = vec2(crest, blend(0.34, 0.50, horizon)) * strength;
+        v.uv = vec2(crest, blend(sun.y - 0.08, sun.y + 0.08, horizon)) * strength;
     }
     // Flächengewichtet mit den tatsächlichen Dreiecken schattieren, auch
     // dort, wo die Auflösung zwischen zwei Ringen wechselt.

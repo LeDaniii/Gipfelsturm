@@ -3,7 +3,7 @@ use crate::{
     geometry::*,
     look::Look,
     race::*,
-    records::Records,
+    records::{Records, Run},
     session::{Phase, Session},
     sport::{self, ski, Sport},
     ui::*,
@@ -24,6 +24,7 @@ use crate::weather::{Setup, Tune, Weather};
 use garage::{Garage, Tool};
 mod options;
 use options::{Options, Setting};
+mod scores;
 mod screens;
 mod steering;
 use crate::course::{self, Track};
@@ -40,6 +41,7 @@ enum Page {
     Garage,
     Outfit,
     Help,
+    Sources,
     Name,
     Waiting,
     Run,
@@ -59,7 +61,20 @@ enum Act {
     Preview(Track),
     ConfirmTrack,
     Solo,
+    Duel,
+    Import,
+    RemoveImport,
+    RemoveDriverImports,
+    ConfirmRemoval,
+    Pack(bool),
+    PickRun(usize),
+    ChangeRun(isize),
+    Layout,
+    History(bool),
+    Export,
+    OpenExports,
     Help,
+    Sources,
     Edit,
     Save,
     Start,
@@ -216,6 +231,10 @@ pub struct Game {
     ghost: bool,
     slalom_help: bool,
     records: Records,
+    // Vorschau unter Bestzeiten, danach nur für das gewählte Duell behalten.
+    rival: Option<Run>,
+    scores: scores::Scores,
+    exported: Option<std::path::PathBuf>,
     error: String,
     buttons: Vec<Button>,
     selected: usize,
@@ -287,6 +306,9 @@ impl Game {
             sled_only: false,
             ghost: true,
             slalom_help: true,
+            rival: None,
+            scores: scores::Scores::default(),
+            exported: None,
             records: if interactive {
                 Records::load(setup.weather)
             } else {
@@ -364,13 +386,15 @@ impl Game {
         self.selected = 0;
         self.buttons.clear();
         self.error.clear();
+        self.exported = None;
         self.page = page;
         self.steering = Default::default();
         if !matches!(page, Page::Run | Page::Results | Page::Pause) {
             self.view.runout = None;
         }
         if page == Page::Home {
-            course::set_second_run(false);
+            self.rival = None;
+            self.restore_scores();
         }
         self.outfits.drag = None;
         self.extras.drag = None;
@@ -382,6 +406,18 @@ impl Game {
                 a.play(cue);
             }
         }
+    }
+    pub fn mouse_left(&mut self) {
+        self.cursor = Vec2::splat(-10.);
+    }
+    pub fn cursor_visible(&self) -> bool {
+        // Das Ergebnis steht schon fest, während der Fahrer noch ausschwingt.
+        self.options.open
+            || match self.page {
+                Page::Run => false,
+                Page::Results => self.view.runout.is_none(),
+                _ => true,
+            }
     }
     pub fn mouse(&mut self, p: Vec2) {
         self.cursor = p;
@@ -406,9 +442,6 @@ impl Game {
         if let Some(idx) = self.buttons.iter().position(|b| b.hit(p)) {
             self.selected = idx;
         }
-    }
-    pub fn clickable(&self) -> bool {
-        self.buttons.iter().any(|b| b.hit(self.cursor))
     }
     pub fn click(&mut self) {
         if let Some(b) = self.buttons.iter().find(|b| b.hit(self.cursor)) {
@@ -520,6 +553,16 @@ impl Game {
             }
         }
         match key {
+            Delete if self.page == Page::Scores => self.act(Act::RemoveImport),
+            KeyX if self.page == Page::Scores => self.act(Act::RemoveDriverImports),
+            KeyE if self.page == Page::Scores => self.act(Act::Export),
+            KeyI if self.page == Page::Scores => self.act(Act::Import),
+            KeyA if self.page == Page::Scores => self.act(Act::Pack(false)),
+            KeyB if self.page == Page::Scores => self.act(Act::Pack(true)),
+            ArrowLeft if self.page == Page::Scores => self.act(Act::ChangeRun(-1)),
+            ArrowRight if self.page == Page::Scores => self.act(Act::ChangeRun(1)),
+            PageUp if self.page == Page::Scores => self.act(Act::ChangeRun(-8)),
+            PageDown if self.page == Page::Scores => self.act(Act::ChangeRun(8)),
             KeyL if self.page == Page::Home => self.act(Act::Slalom),
             KeyH if self.active_course().is_slalom()
                 && matches!(
@@ -549,7 +592,7 @@ impl Game {
             KeyF if self.page == Page::Home => self.act(Act::Outfit),
             KeyN if matches!(self.page, Page::Home | Page::Cup) => self.act(Act::Edit),
             F1 if self.page == Page::Home => self.act(Act::Help),
-            F1 if self.page == Page::Help => self.act(Act::Back),
+            F1 if matches!(self.page, Page::Help | Page::Sources) => self.go(Page::Home),
             KeyR if matches!(self.page, Page::Run | Page::Pause | Page::Results)
                 && (self.session.is_none()
                     || self.page != Page::Results && !self.r.done() && !self.r.out()) =>
@@ -582,6 +625,61 @@ impl Game {
             self.go(Page::Pause);
         }
     }
+    fn discipline_label(&self) -> &'static str {
+        if self.cup_session() {
+            "WELTCUP"
+        } else if self.cpu() {
+            "KI-RENNEN"
+        } else if self.rival.is_some() {
+            "DUELL"
+        } else {
+            "ZEITFAHREN"
+        }
+    }
+
+    // Die beiden angezeigten Zeiten einzeln auf Hundertstel runden.
+    // Andernfalls kann eine sichtbare Hundertstel Differenz als 0,00 erscheinen.
+    fn finish_gap(&self) -> Option<(&str, i32)> {
+        if !self.r.finished() {
+            return None;
+        }
+        let cs = |t: f32| (t * 100.).round() as i32;
+        let Some(session) = &self.session else {
+            return Some((
+                self.rival.as_ref().map_or("BESTZEIT", Run::name),
+                cs(self.r.result()) - cs(self.records.previous_result()?),
+            ));
+        };
+        if let Some(cup) = &session.cup {
+            // Im Weltcup ist das gesamte Feld vor uns gestartet. Nach Lauf
+            // zwei zählt im Slalom die Summe, beim Rodeln der bessere Lauf.
+            let stage = cup.current(true);
+            let race = stage / cup.runs_per_race();
+            let me = cup.index(&session.local()?.name)?;
+            let best = (0..cup.field.len())
+                .filter(|&i| i != me)
+                .filter_map(|i| cup.race_time(i, race))
+                .min()?;
+            let label = if cup.runs_per_race() == 1 || stage % 2 == 0 {
+                "BESTE KI"
+            } else if cup.slalom() {
+                "SUMME"
+            } else {
+                "BESTLAUF"
+            };
+            return Some((label, cup.race_time(me, race)? as i32 - best as i32));
+        }
+        // Im Einzelrennen treffen die Gegner auch während des Auslaufs ein.
+        let (crate::session::TimingPoint::Finish, rows) = session.standings() else {
+            return None;
+        };
+        let best = rows
+            .iter()
+            .filter(|row| row.player.id != session.me)
+            .find_map(|row| row.time)?;
+        Some(("BESTE KI", cs(self.r.result()) - best as i32))
+    }
+
     fn new_run(&mut self) {
         self.view.runout = None;
         self.go(Page::Run);
@@ -609,8 +707,10 @@ impl Game {
         self.acc = 0.;
         self.personal = false;
         if self.session.is_none() {
-            self.records.begin(&self.name);
+            self.records.begin(&self.name, self.rival.as_ref());
             self.records.record(&self.r);
+        } else if self.interactive {
+            self.records.begin_race(&self.name, &self.r);
         }
         if self
             .grid
@@ -622,6 +722,17 @@ impl Game {
         }
     }
     fn act(&mut self, a: Act) {
+        if self.page == Page::Scores {
+            if self.scores.busy() {
+                return;
+            }
+            if self.scores.confirming() {
+                if matches!(a, Act::Back | Act::ConfirmRemoval) {
+                    self.score_action(a);
+                }
+                return;
+            }
+        }
         self.active_sport().activate();
         self.sound(Cue::Click);
         match a {
@@ -661,7 +772,9 @@ impl Game {
             Act::ConfirmTrack => self.close_courses(true),
             Act::Back if self.page == Page::Courses => self.close_courses(false),
             Act::Quit => self.done = true,
+            Act::Back if self.page == Page::Sources => self.go(Page::Help),
             Act::Help => self.go(Page::Help),
+            Act::Sources => self.go(Page::Sources),
             Act::Showcase => self.sled_only = !self.sled_only,
             Act::Outfit => {
                 self.outfits.open(self.look);
@@ -744,8 +857,48 @@ impl Game {
                     self.new_run();
                 }
             }
-            Act::Solo => self.new_run(),
-            Act::Scores => self.go(Page::Scores),
+            Act::Solo => {
+                // R und „Noch einmal“ wiederholen das laufende Duell.
+                if matches!(self.page, Page::Home | Page::Scores) {
+                    self.rival = None;
+                }
+                self.new_run();
+            }
+            Act::Scores => self.open_scores(None),
+            Act::Duel => {
+                if self.page == Page::Scores && self.rival.is_some() && self.session.is_none() {
+                    self.new_run();
+                }
+            }
+            Act::Export
+            | Act::Import
+            | Act::RemoveImport
+            | Act::RemoveDriverImports
+            | Act::ConfirmRemoval
+            | Act::Pack(_)
+            | Act::PickRun(_)
+            | Act::ChangeRun(_)
+            | Act::History(_)
+            | Act::Layout => self.score_action(a),
+            Act::OpenExports => {
+                if let Some(dir) = self.exported.as_ref().and_then(|path| path.parent()) {
+                    let opener = if cfg!(target_os = "windows") {
+                        "explorer.exe"
+                    } else if cfg!(target_os = "macos") {
+                        "open"
+                    } else {
+                        "xdg-open"
+                    };
+                    match std::process::Command::new(opener).arg(dir).spawn() {
+                        Ok(mut child) => {
+                            std::thread::spawn(move || {
+                                let _ = child.wait();
+                            });
+                        }
+                        Err(_) => self.error = format!("Exportordner   {}", dir.display()),
+                    }
+                }
+            }
             Act::Resume => self.go(Page::Run),
             Act::Back | Act::Leave => {
                 self.session = None;
@@ -763,6 +916,9 @@ impl Game {
         }
     }
     pub fn update(&mut self, dt: f32, input: Input) {
+        if self.page == Page::Scores {
+            self.score_update();
+        }
         self.active_sport().activate();
         self.active_course().activate();
         if matches!(self.page, Page::Courses | Page::Garage) {
@@ -778,7 +934,12 @@ impl Game {
             // Auch die KI wartet, solange ein lokales Rennen pausiert ist.
         } else if let Some(session) = &mut self.session {
             if self.interactive {
-                session.update_player(dt, |r| self.steering.apply(self.options.essig, r, input));
+                session.update_player(dt, |r| {
+                    // Nur der eigene Fahrer läuft durch diesen Callback, auch
+                    // wenn mehrere Physikschritte in einem Bild liegen.
+                    self.records.record(r);
+                    self.steering.apply(self.options.essig, r, input)
+                });
             } else {
                 session.update(dt, input);
             }
@@ -788,6 +949,13 @@ impl Game {
             }
             let (phase, count) = session.local_clock(session.me);
             let r = session.local().map(|p| p.rider).unwrap_or_default();
+            // Sofort beim eigenen Zieleinlauf sichern. Das KI-Feld kann
+            // noch unterwegs sein, die Solo-Bestzeit bleibt unberührt.
+            let archive_error = if self.interactive && !prev.finished() && r.finished() {
+                self.records.finish_race(&r, session.weather).err()
+            } else {
+                None
+            };
             if phase != old_phase {
                 match phase {
                     Phase::Ready => {
@@ -802,6 +970,9 @@ impl Game {
                     }
                     _ => {}
                 }
+            }
+            if let Some(message) = archive_error {
+                self.error = message;
             }
             self.flight.observe(prev, r);
             self.r = r;
@@ -1281,7 +1452,7 @@ impl Game {
             c.plate(42., 196., 292., 39., DARK, 0.9);
             c.fit(self.music_label(), 61., 223., 19., 254., ICE);
         }
-        if self.page != Page::Garage && !self.error.is_empty() {
+        if !matches!(self.page, Page::Garage | Page::Scores) && !self.error.is_empty() {
             c.plate(62., c.h - 118., 652., 39., 0x922410, 0.98);
             c.fit(&self.error, 82., c.h - 92., 19., 608., WHITE);
         }
@@ -1567,6 +1738,33 @@ impl Game {
 mod tests {
     use super::*;
     #[test]
+    fn help_sources_and_driver_name_return_to_the_right_menu() {
+        let mut game = Game::new(false);
+        let mut canvas = Canvas::new(1440, 810);
+        game.key(Key::F1, None);
+        game.draw(&mut canvas);
+        assert!(game.page == Page::Help);
+        let link = game.buttons.iter().find(|b| b.act == Act::Sources).unwrap();
+        game.mouse(link.pos + link.size * 0.5);
+        game.click();
+        assert!(game.page == Page::Sources);
+        game.key(Key::Escape, None);
+        assert!(game.page == Page::Help);
+        game.key(Key::Escape, None);
+        assert!(game.page == Page::Home);
+        game.draw(&mut canvas);
+        game.mouse(vec2(120., 302.));
+        game.click();
+        assert!(game.page == Page::Name);
+        game.key(Key::Delete, None);
+        game.key(Key::KeyA, Some("Alina"));
+        game.draw(&mut canvas);
+        game.key(Key::Enter, None);
+        assert!(game.page == Page::Home);
+        assert_eq!(game.name, "Alina");
+    }
+
+    #[test]
     fn changing_discipline_separates_ghosts_and_equipment() {
         Sport::Rodel.during(|| {
             Track::Streif.during(|| {
@@ -1593,7 +1791,7 @@ mod tests {
                 game.key(Key::KeyS, None);
                 assert_eq!(game.setup.tune.kit, kit);
                 assert_eq!(game.records.best("Gast"), Some(ski_time));
-                game.records.begin("Gast");
+                game.records.begin("Gast", None);
                 assert!(game.records.ghost(ski_time).unwrap().finished());
                 game.key(Key::KeyS, None);
                 assert_eq!(game.records.best("Gast"), Some(sled_time));
@@ -1770,6 +1968,137 @@ mod tests {
     }
 
     #[test]
+    fn duel_from_scores_survives_restarts_and_does_not_leak_into_solo() {
+        Sport::Schi.during(|| {
+            Track::Corviglia.during(|| {
+                let mut g = Game::new(false);
+                let mut c = Canvas::new(1280, 720);
+                g.act(Act::Scores);
+                g.draw(&mut c);
+                assert_eq!(g.buttons[0].act, Act::Duel);
+                assert!(!g.buttons.iter().any(|b| b.act == Act::Export));
+                g.key(Key::Enter, None);
+                assert!(g.page == Page::Run && g.rival.is_some());
+                let opponent = g.rival.as_ref().unwrap().result();
+                assert_eq!(g.records.previous_result(), Some(opponent));
+                assert!(g.records.ghost(12.).unwrap().s > 0.);
+                g.key(Key::KeyG, None);
+                g.key(Key::Escape, None);
+                g.key(Key::KeyR, None);
+                assert!(!g.ghost && g.records.split(1).is_some());
+                g.phase = Phase::Racing;
+                g.r.s = length() - 0.8;
+                g.r.speed = 31.;
+                g.r.time = 80.;
+                g.r.next_gate = gates().len();
+                g.update(0.1, Input::default());
+                let best = g.r.result();
+                let expected = (best * 100.).round() as i32 - 8393;
+                assert!(g.page == Page::Results && expected < 0);
+                assert_eq!(g.finish_gap(), Some((crate::records::RIVAL, expected)));
+                assert_eq!(g.records.best("Gast"), Some(best));
+                g.key(Key::KeyR, None);
+                assert_eq!(g.records.previous_result(), Some(opponent));
+                g.key(Key::Escape, None);
+                g.act(Act::Leave);
+                assert!(g.rival.is_none());
+                g.act(Act::Scores);
+                g.draw(&mut c);
+                assert!(g.buttons.iter().any(|b| b.act == Act::Export));
+                let solo = g.buttons.iter().find(|b| b.act == Act::Solo).unwrap();
+                g.mouse(solo.pos + solo.size * 0.5);
+                g.click();
+                assert!(g.page == Page::Run && g.rival.is_none());
+                assert_eq!(g.records.previous_result(), Some(best));
+            })
+        });
+    }
+
+    #[test]
+    fn finish_gap_keeps_the_old_record_and_counts_penalties() {
+        Track::Streif.during(|| {
+            Sport::Schi.during(|| {
+                let mut g = Game::new(false);
+                for (time, penalty, expected) in [
+                    (95., 2., None),
+                    (96., 0., Some(-100)),
+                    (96., 0., Some(0)),
+                    (95., 2., Some(100)),
+                ] {
+                    g.new_run();
+                    assert_eq!(g.finish_gap(), None);
+                    g.phase = Phase::Racing;
+                    g.r.s = length() - 0.8;
+                    g.r.speed = 31.;
+                    g.r.time = time;
+                    g.r.penalty = penalty;
+                    g.r.next_gate = gates().len();
+                    g.update(0.1, Input::default());
+                    assert!(g.view.runout.is_some());
+                    assert_eq!(g.finish_gap().map(|(_, cs)| cs), expected);
+                    g.key(Key::Enter, None);
+                    assert_eq!(g.finish_gap().map(|(_, cs)| cs), expected);
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn finish_gap_excludes_unfinished_and_stopped_opponents() {
+        let mut g = Game::new(false);
+        let mut session = Session::computer("Gast", crate::bots::Field::default()).unwrap();
+        let finish = Rider {
+            s: length(),
+            time: 70.,
+            ..Rider::default()
+        };
+        g.r = finish;
+        session.players[0].rider = finish;
+        session.players[1].rider = Rider {
+            time: 42.,
+            fall: 1,
+            ..finish
+        };
+        g.session = Some(session);
+        assert_eq!(g.finish_gap(), None);
+        g.session.as_mut().unwrap().players[2].rider = Rider {
+            time: 71.,
+            ..finish
+        };
+        assert_eq!(g.finish_gap(), Some(("BESTE KI", -100)));
+        g.session.as_mut().unwrap().players[3].rider = Rider {
+            time: 69.,
+            ..finish
+        };
+        assert_eq!(g.finish_gap(), Some(("BESTE KI", 100)));
+        g.r.time = 69.004;
+        g.session.as_mut().unwrap().players[3].rider.time = 69.006;
+        assert_eq!(g.finish_gap(), Some(("BESTE KI", -1)));
+        g.r.time = 69.0055;
+        assert_eq!(g.finish_gap(), Some(("BESTE KI", 0)));
+        g.r.fall = 1;
+        assert_eq!(g.finish_gap(), None);
+    }
+
+    #[test]
+    fn finish_gap_in_second_slalom_run_uses_the_combined_time() {
+        let mut g = Game::new(false);
+        let mut session = Session::computer("Gast", crate::bots::Field::default()).unwrap();
+        let mut cup = crate::cup::Cup::draw();
+        cup.format = crate::cup::CupFormat::Slalom;
+        for player in &session.players {
+            cup.register(&player.name, player.look).unwrap();
+        }
+        cup.finish([4100, 4000, 3900, 4200, 0, 0, 0, 0]);
+        cup.finish([4200, 4250, crate::cup::DNF, 4200, 0, 0, 0, 0]);
+        session.cup = Some(cup);
+        g.r.s = length();
+        g.r.time = 42.;
+        g.session = Some(session);
+        assert_eq!(g.finish_gap(), Some(("SUMME", 50)));
+    }
+
+    #[test]
     fn enter_skips_runout_without_changing_result() {
         for sport in [Sport::Schi, Sport::Rodel] {
             sport.during(|| {
@@ -1795,6 +2124,7 @@ mod tests {
                             sport == Sport::Schi || course == Track::Streif
                         );
                         if g.view.runout.is_some() {
+                            assert!(!g.cursor_visible());
                             g.update(0.25, Input::default());
                             let moving = g.view.runout.as_ref().unwrap();
                             assert!(moving.rider.s > finish.s && moving.rider.speed < finish.speed);
@@ -1802,12 +2132,65 @@ mod tests {
                             g.key(Key::Enter, None);
                         }
                         assert!(g.page == Page::Results && g.view.runout.is_none());
+                        assert!(g.cursor_visible());
                         assert_eq!(g.r, finish);
                         assert_eq!(g.records.best("Gast"), Some(finish.result()));
                     });
                 }
             });
         }
+    }
+
+    #[test]
+    fn pointer_returns_on_reentry_and_pause() {
+        let mut game = Game::new(false);
+        let mut c = Canvas::new(1440, 810);
+        game.draw(&mut c);
+        let start = vec2(255., 384.);
+        for _ in 0..3 {
+            game.mouse(start);
+            assert!(game.buttons[game.selected].hit(start));
+            assert!(game.cursor_visible());
+            game.mouse_left();
+            game.focus_lost();
+            assert!(game.cursor_visible());
+            assert!(!game.buttons.iter().any(|b| b.hit(game.cursor)));
+        }
+        game.mouse(start);
+        game.click();
+        assert!(!game.cursor_visible());
+        game.key(Key::Space, None);
+        game.draw(&mut c);
+        let resume = vec2(700., 375.);
+        game.mouse_left();
+        game.focus_lost();
+        game.mouse(resume);
+        assert!(game.buttons[game.selected].hit(resume));
+        assert!(game.cursor_visible());
+        game.click();
+        assert!(!game.cursor_visible());
+        game.focus_lost();
+        assert!(game.cursor_visible());
+    }
+
+    #[test]
+    fn cursor_follows_the_menu_even_without_mouse_motion() {
+        let mut game = Game::new(false);
+        assert!(game.cursor_visible());
+        game.new_run();
+        assert!(!game.cursor_visible());
+        game.mouse(vec2(255., 384.));
+        assert!(!game.cursor_visible());
+        game.key(Key::Escape, None);
+        assert!(game.cursor_visible());
+        game.key(Key::KeyO, None);
+        assert!(game.options.open && game.cursor_visible());
+        game.key(Key::Escape, None);
+        assert!(game.cursor_visible());
+        game.key(Key::Escape, None);
+        assert!(!game.cursor_visible());
+        game.focus_lost();
+        assert!(game.cursor_visible());
     }
 
     #[test]
@@ -2144,7 +2527,7 @@ mod course_tests {
                 g.key(Key::Enter, None);
                 assert_eq!(g.track, t);
                 assert_eq!(g.records.best("Gast"), Some(score));
-                g.records.begin("Gast");
+                g.records.begin("Gast", None);
                 assert_eq!(g.records.ghost(score).unwrap().s, finish);
             }
         })
@@ -2163,7 +2546,7 @@ mod course_tests {
                     let mut canvas = Canvas::new(1440, 810);
                     g.draw(&mut canvas);
                     g.mouse(vec2(position.0, position.1));
-                    assert!(g.clickable());
+                    assert!(g.cursor_visible() && g.buttons[g.selected].hit(g.cursor));
                     g.click();
                     assert!(g.page == expected);
                 }

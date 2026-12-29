@@ -13,6 +13,7 @@ struct Scene {
     lamps: array<vec4f,12>,
     weather: vec4f,
     daylight: vec4f,
+    cloud_layer: vec4f, // Versatz in Weltmetern, Höhe, geschlossene Bewölkung
     fisheye: vec4f,
 };
 @group(0) @binding(0) var frame: texture_2d<f32>;
@@ -53,7 +54,7 @@ fn shaft() -> vec3f {
     }
     let gap = smoothstep(0.08,0.84,open/8.)*smoothstep(0.018,0.28,fringe/17.);
     let angle = smoothstep(-0.07,0.46,light.w);
-    let brightness = gap * clear * angle * smoothstep(3.,13.,scene.lens.x);
+    let brightness = gap * clear * angle * sun_patch(scene.eye.xyz) * smoothstep(3.,13.,scene.lens.x);
     return vec3f(uv,brightness);
 }
 struct Film {

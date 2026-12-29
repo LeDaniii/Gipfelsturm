@@ -50,7 +50,9 @@ Mit einem Häkchen bei **Essig** aktivierst du **drei Lenkstufen**.
 | Mittel | **A** oder **D** allein | Ohne **W** oder **S** lenkst du so stark wie in der klassischen Hocke. |
 | Eng | **S** mit **A** oder **D** | Beim Einlenken zum Andriften kurz **S** dazunehmen. **S** hat Vorrang, auch wenn du **W** hältst. |
 
-In beiden Modi entsprechen **↑/↓** den Tasten **W/S** und **←/→** den Tasten **A/D**. Mit **S** allein bremst du wie gewohnt. Auf Eis greifen die Kanten später wieder. Die Anzeige über dem Tacho zeigt den Drift an.
+**Fein aufkanten** geht in beiden Modi. Halte auf langen Geraden **W** oder **↑** und tippe **←** oder **→** kurz an. Hältst du den Pfeil länger, bleibt der Kantendruck leicht. Für einen stärkeren Bogen wechselst du zu **A/D**.
+
+Außerhalb der Hocke und beim Bremsen lenkst du mit **←/→** wie mit **A/D**. **↓** bremst wie **S**. Auf Eis greifen die Kanten später wieder. Die Anzeige über dem Tacho zeigt den Drift an.
 
 Je nach Linie triffst du auf andere Rillen. Beide Schi federn einzeln, die Beine fangen die Schläge ab. Du hörst die stärker belastete Kante. Beim Carven ziehen die Schi zwei schmale Spuren, beim Driften schaben sie den Schnee breit auf. Gegen Ende der Fahrt wird der Atem schneller.
 
@@ -90,7 +92,12 @@ Mit **W** in die Abfahrtshocke gehen und mit **A/D** aufkanten. Vor engen Toren 
 Alle zwölf Abfahrten haben vier präparierte Absprungkanten. Die Platzierung im Ziel ergibt sich aus der Fahrzeit plus zwei Sekunden pro verpasstem Tor. Im KI-Einzelrennen vergleichst du an jeder Zwischenzeit die Fahrzeiten bis zu dieser Messstelle. Erst wenn dort mindestens zwei Zeiten vorliegen, erscheint eine Platzierung. Das Feld fährt ohne gegenseitige Kollisionen.
 
 - **KI-Rennen** mit einem bis sieben Gegnern. Du kannst einen einzelnen Hang fahren oder im Weltcup über die gesamte Saison Punkte sammeln.
-- **Zeitfahren** mit lokaler Top 8, persönlichem Geist und Vergleich an den Zwischenzeiten. Für eine Runde am selben Rechner im Menü mit N den Namen wechseln.
+- **Zeitfahren** startet gegen deine persönliche Bestfahrt. Für eine Runde am selben Rechner im Menü mit **N** den Namen wechseln.
+- **Bestzeiten → Fahrten** zeigt auch langsamere Zielfahrten und eigene Läufe aus KI-Rennen und Weltcup. Mit **← / →** wählst du eine Fahrt, mit **Bild ↑ / ↓** blätterst du. Beim Slalom wechselst du zwischen **Lauf 1** und **Lauf 2**.
+- **Duell starten** vergleicht dich an den Zwischenzeiten und im Ziel mit dem gewählten Geist. **G** blendet ihn ein oder aus. **R** wiederholt das Duell.
+- **E** exportiert eine eigene Fahrt mit Geist, Zeit und Strafen als `.gst`. Ist ein fremder Geist gewählt, gilt die angezeigte eigene Bestzeit. **B** exportiert alle eigenen Bestzeiten, **A** alle eigenen gespeicherten Zielfahrten über alle Strecken und Wetterlagen als `.gstpack`. **Ordner öffnen** führt zu den Dateien.
+- **I** importiert eine Einzeldatei oder ein Paket. Du kannst die Datei auch ins Hauptmenü oder auf **Bestzeiten** ziehen. Importierte Geister bleiben von deinen Rekorden getrennt. Nur bei alten Einzeldateien muss der ursprüngliche Dateiname erhalten bleiben.
+- Unter **Bestzeiten → Fahrten** einen Eintrag mit **IMPORT** auswählen. **Entf** entfernt diese einzelne Fahrt, **X** alle Importe mit genau diesem Fahrernamen auf allen Strecken. Prüfe die Auswahl und bestätige mit **Löschen**. **Esc** bricht ab. Eigene Zeiten, mitgelieferte Geister und die ursprüngliche Importdatei bleiben erhalten.
 
 ## KI-Rennen und Werkstatt
 

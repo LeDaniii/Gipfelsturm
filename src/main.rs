@@ -9,6 +9,7 @@ mod audio;
 mod beaver;
 mod bots;
 mod campiglio;
+mod clouds;
 mod cortina;
 mod corviglia;
 mod course;
@@ -26,6 +27,7 @@ mod kvitfjell;
 mod levi;
 mod look;
 mod nationale;
+mod pointer;
 mod profile;
 mod race;
 mod records;
@@ -59,11 +61,12 @@ use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
     keyboard::{KeyCode, PhysicalKey},
-    window::{CursorIcon, Fullscreen, Window, WindowId},
+    window::{Fullscreen, Window, WindowId},
 };
 
 struct Play {
     window: Arc<Window>,
+    pointer: pointer::Pointer,
     gpu: Gpu,
     canvas: Canvas,
     game: Game,
@@ -142,9 +145,11 @@ impl ApplicationHandler for App {
         if !self.smoke && std::env::args().any(|arg| arg == "--ki") {
             game.key(KeyCode::KeyK, None);
         }
+        let pointer = pointer::Pointer::new(&window, game.cursor_visible());
         window.set_visible(!self.smoke);
         self.play = Some(Play {
             window,
+            pointer,
             gpu,
             canvas,
             game,
@@ -158,6 +163,7 @@ impl ApplicationHandler for App {
     }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, evt: WindowEvent) {
         let Some(p) = &mut self.play else { return };
+        p.pointer.observe(&evt);
         match evt {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(sz) if sz.width > 0 && sz.height > 0 => {
@@ -170,10 +176,19 @@ impl ApplicationHandler for App {
                 p.ease_buffer = 0.;
                 p.game.focus_lost();
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 if let PhysicalKey::Code(k) = event.physical_key {
                     if event.state == ElementState::Pressed {
                         p.keys.insert(k);
+                        // Beim Fokuswechsel meldet winit bereits gehaltene Tasten
+                        // erneut. Keine zweite Menüaktion (z. B. Esc → Weiter).
+                        if is_synthetic {
+                            return;
+                        }
                         // Kurze Tastendrücke auch zwischen zwei Simulationsschritten mitnehmen.
                         if !course::slalom()
                             && !event.repeat
@@ -201,17 +216,14 @@ impl ApplicationHandler for App {
                     }
                 }
             }
+            WindowEvent::DroppedFile(path) if !p.smoke => p.game.import_file(path),
+            WindowEvent::CursorLeft { .. } => p.game.mouse_left(),
             WindowEvent::CursorMoved { position, .. } => {
                 let size = p.window.inner_size();
                 p.game.mouse(glam::vec2(
                     position.x as f32 * p.canvas.w / size.width as f32,
                     position.y as f32 * p.canvas.h / size.height as f32,
                 ));
-                p.window.set_cursor(if p.game.clickable() {
-                    CursorIcon::Pointer
-                } else {
-                    CursorIcon::Default
-                });
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
@@ -230,15 +242,11 @@ impl ApplicationHandler for App {
                 p.last = now;
                 let down = |k| p.keys.contains(&k);
                 let input = Input {
-                    steer: (down(KeyD) || down(ArrowRight)) as u8 as f32
-                        - (down(KeyA) || down(ArrowLeft)) as u8 as f32,
-                    tuck: down(KeyW) || down(ArrowUp),
-                    brake: down(KeyS) || down(ArrowDown),
                     // Ein Impuls pro Tastendruck. Auch über eine Landung
                     // hinweg darf gehaltenes E die Knie nicht erneut anziehen.
                     ease: p.ease_buffer > 0.,
                     press: p.press_buffer > 0. || down(ShiftLeft) || down(ShiftRight),
-                    ..Default::default()
+                    ..p.game.steering_input(down)
                 };
                 p.press_buffer = (p.press_buffer - dt).max(0.);
                 p.ease_buffer = (p.ease_buffer - dt).max(0.);
@@ -290,6 +298,20 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+        let dialog = p.game.take_import_request();
+        if dialog {
+            let file = rfd::FileDialog::new()
+                .set_parent(p.window.as_ref())
+                .set_title("Fahrt oder Fahrtenpaket importieren")
+                .add_filter("Gipfelsturm", &["gst", "gstpack"])
+                .pick_file();
+            p.keys.clear();
+            p.last = Instant::now();
+            if let Some(path) = file {
+                p.game.import_file(path);
+            }
+        }
+        p.pointer.sync(&p.window, p.game.cursor_visible(), dialog);
         if p.game.done {
             el.exit();
         }

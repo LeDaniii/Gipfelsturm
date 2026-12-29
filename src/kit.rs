@@ -8,29 +8,14 @@ pub struct Kit {
     pub rail: usize,
 }
 pub const MODELS: [(&str, &str); 3] = [
-    ("Klassik", "Esche, handgeflochtener Sitz. Direkte Lenkung."),
-    (
-        "Tourenrodel",
-        "Breite Spur und langer Radstand. Ruhige Landungen.",
-    ),
-    (
-        "Rennrodel",
-        "Flacher Bug, schmale Spur. Schnell, aber nervöser.",
-    ),
+    ("Klassik", "Direkte Lenkung"),
+    ("Tourenrodel", "Ruhige Landung"),
+    ("Rennrodel", "Schnell · nervös"),
 ];
 pub const RAILS: [(&str, &str); 3] = [
-    (
-        "Universal",
-        "Ausgewogener Schliff für wechselnde Bedingungen.",
-    ),
-    (
-        "Eiskante",
-        "Mehr Halt und Bremskraft auf Eis. Weniger Gleittempo.",
-    ),
-    (
-        "Pulver",
-        "Breite Auflage im Neuschnee. Weniger Halt auf Eis.",
-    ),
+    ("Universal", "Für wechselnde Bedingungen"),
+    ("Eiskante", "Mehr Griff auf Eis · weniger Tempo"),
+    ("Pulver", "Für Neuschnee · weniger Griff auf Eis"),
 ];
 impl Kit {
     pub const CLASSIC: Self = Self { sled: 0, rail: 0 };

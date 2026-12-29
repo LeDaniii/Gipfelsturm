@@ -70,9 +70,6 @@ impl Look {
             self.paint(id)
         }
     }
-    pub fn name(self) -> &'static str {
-        RACERS[self.racer as usize]
-    }
     fn file(root: &Path, name: &str) -> PathBuf {
         // Hexadezimal, damit auch Sonderzeichen keine Pfadbestandteile bilden.
         use std::fmt::Write;

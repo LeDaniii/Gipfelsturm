@@ -101,16 +101,14 @@ impl Game {
         c.grad(0., 0., 626., c.h, 0x04172a, 0.99, 0.92);
         c.grad(626., 0., 302., c.h, 0x04172a, 0.92, 0.);
         c.peak(x, y + 38., 29.);
-        c.label("GIPFELSTURM", x + 56., y + 61., 18., WHITE);
-        c.rect(x + 191., y + 46., 2., 16., FIRE, 1.);
-        c.fit(&self.name, x + 208., y + 61., 19., 280., ICE);
-        c.big("FAHRER & OUTFIT", x - 2., y + 140., 80., WHITE);
-        let labels = ["FIGUR", "JACKE", "HELM", "SKIBRILLE"];
+        c.fit(&self.name, x + 56., y + 61., 20., w - 56., ICE);
+        c.big("OUTFIT", x - 2., y + 140., 80., WHITE);
+        let labels = ["FAHRER", "JACKE", "HELM", "SKIBRILLE"];
         let names = [
-            look.name(),
-            SUITS[look.suit as usize],
-            HELMETS[look.helmet as usize],
-            LENSES[look.lens as usize].0,
+            None,
+            Some(SUITS[look.suit as usize]),
+            Some(HELMETS[look.helmet as usize]),
+            Some(LENSES[look.lens as usize].0),
         ];
         let choices = look.bytes();
         for row in 0..4 {
@@ -132,7 +130,9 @@ impl Game {
                 20.,
                 if current { WHITE } else { ICE },
             );
-            c.right(0, names[row], x + w - 5., yy, 20., WHITE);
+            if let Some(name) = names[row] {
+                c.right(0, name, x + w - 5., yy, 20., WHITE);
+            }
             let n = COUNTS[row];
             let gap = if row == 1 { 7. } else { 10. };
             let width = (w + gap) / n as f32 - gap;
@@ -243,7 +243,6 @@ impl Game {
             }
             c.label(txt, x + dx + 42., y + 770., 18., ICE);
         }
-        c.label("Maus ziehen zum Drehen", x + 315., y + 770., 18., ICE);
         let pos = c.w * 0.72;
         let bottom = y + 717.;
         for (offset, width, act, txt) in [

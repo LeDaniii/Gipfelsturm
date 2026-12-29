@@ -5,7 +5,7 @@ fn town_material(i: Pixel, sun: vec3f, dist: f32) -> vec3f {
     let n=normalize(i.n);
     let uv=i.uv;
     let seed=i.col.a;
-    let direct=max(0.,dot(n,sun));
+    let direct=max(0.,dot(n,sun))*sun_patch(i.p);
     let sunlit=vec3f(0.54,0.61,0.71)+vec3f(0.67,0.57,0.46)*direct;
     if i.kind==48u {
         // Schneereste am First. Die Traufe hat einen dunkleren, nassen Saum.

@@ -1,8 +1,30 @@
 //! Aus den Messdaten und dem Saatwert des Spiels ein vereinfachtes
 //! Schattenmodell für Unreal Geometry Script erstellen (art/alpinlicht).
 use super::*;
-use crate::{course, weather::Weather};
+use crate::course;
 use std::io::{BufWriter, Write};
+
+// Wintersonne. Der Winkel bleibt beim Wetterwechsel stabil, damit die
+// Schatten der Berge, der Bäume und beider Echtzeitkarten zusammenpassen.
+// Nach einer Änderung auch den Atlas mit examples/sonnenatlas.rs erneuern.
+pub(crate) fn sun() -> Vec3 {
+    use course::Track::*;
+    match course::active() {
+        Streif => vec3(-0.725, 0.29, -0.55),
+        Lauberhorn => vec3(-0.52, 0.306, 0.59),
+        Saslong => vec3(-0.75, 0.253, 0.59),
+        Stelvio => vec3(0.68, 0.311, 0.58),
+        Kandahar => vec3(0.89, 0.377, -0.46),
+        Corviglia => vec3(0.62, 0.265, -0.67),
+        Nationale => vec3(-0.74, 0.324, 0.48),
+        _ => {
+            crate::tour::active()
+                .expect("Lichtrichtung der Strecke")
+                .sun
+        }
+    }
+    .normalize()
+}
 
 #[derive(Default)]
 pub(super) struct Terrain {
@@ -111,7 +133,7 @@ pub fn export() -> std::io::Result<()> {
                 samples.push(unreal(p + Vec3::Y * 0.55));
             }
         }
-        let v = crate::view::sun_direction(Weather::Original, Weather::Original.at(0.));
+        let v = sun();
         let path = dir.join(format!("{:02}.bin", course as u8));
         let mut file = BufWriter::new(std::fs::File::create(path)?);
         file.write_all(bytemuck::cast_slice(&[
@@ -136,6 +158,23 @@ pub fn export() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn winter_sun_is_low_and_normalized() {
+        for track in course::ALL.into_iter().chain(course::SLALOMS) {
+            if track.floodlit() {
+                continue;
+            }
+            track.during(|| {
+                let v = sun();
+                let angle = v.y.asin().to_degrees();
+                assert!(
+                    v.is_normalized() && (12.0..=23.0).contains(&angle),
+                    "{track:?} {angle}"
+                );
+            });
+        }
+    }
 
     #[test]
     fn light_atlas_covers_every_piste_and_copies_the_finish() {

@@ -488,38 +488,30 @@ impl Game {
         c.grad(691., 0., 266., c.h, DARK, 0.958, 0.);
         c.peak(x, y + 33., 29.);
         let info = course::info();
-        c.label(
+        c.fit(
             &format!("{}   /   {}", info.name, info.town).to_uppercase(),
             x + 54.,
             y + 56.,
             20.,
+            if fixed { 416. } else { 535. },
             ICE,
         );
-        c.right(
-            0,
-            if self.cup_session() {
-                "WELTCUP"
-            } else if self.session.is_some() {
-                "KI-RENNEN"
-            } else {
-                "RENNVORBEREITUNG"
-            },
-            x + 589.,
-            y + 56.,
-            17.,
-            ICE,
-        );
-        c.big(
-            if ski() {
-                "WETTER & SCHI"
-            } else {
-                "WETTER & RODEL"
-            },
-            x - 2.,
-            y + 126.,
-            67.,
-            WHITE,
-        );
+        if fixed {
+            c.right(0, "WELTCUP", x + 589., y + 56., 17., ICE);
+        }
+        c.big("WETTER", x - 2., y + 126., 67., WHITE);
+        let condition = match weather {
+            Weather::Ice => Some("Längerer Bremsweg"),
+            Weather::Snow => Some("Weniger Kontrast"),
+            Weather::Fog => Some("Kurze Sichtweite"),
+            Weather::Powder => Some("Schneller in der Spur"),
+            Weather::Night if course::active().floodlit() => Some("Weniger Halt"),
+            Weather::Sunny => Some("Mehr Gleittempo"),
+            _ => None,
+        };
+        if let Some(hint) = condition {
+            c.fit(hint, x + 222., y + 114., 19., 182., ICE);
+        }
         if !fixed {
             let p = vec2(x + 424., y + 85.);
             let hot = self.tool_hit(Tool::Roll, p, vec2(166., 43.));
@@ -580,7 +572,7 @@ impl Game {
         c.right(
             0,
             &if free == 0 {
-                "100 / 100 PUNKTE".to_owned()
+                "100 / 100".to_owned()
             } else {
                 format!("{free} PUNKTE FREI")
             },
@@ -665,16 +657,7 @@ impl Game {
                 if sel { MINT } else { ICE },
             );
         }
-        if self.error.is_empty() {
-            c.fit(
-                "− gibt Punkte frei. Bei 100 nimmt + fünf vom höchsten anderen Wert.",
-                x,
-                y + 660.,
-                17.,
-                585.,
-                ICE,
-            );
-        } else {
+        if !self.error.is_empty() {
             c.fit(&self.error, x, y + 660., 19., 585., GOLD);
         }
         let hot = self.tool_hit(Tool::Save, vec2(x, y + 685.), vec2(398., 59.));
@@ -695,83 +678,11 @@ impl Game {
         c.big("ÜBERNEHMEN", x + 28., y + 726., 34., WHITE);
         c.right(0, "ENTER", x + 371., y + 721., 17., WHITE);
         self.button(c, Act::Back, "ZURÜCK", "ESC", x + 411., y + 685., 178., 59.);
-        c.label(
-            "Balken ziehen oder Pfeile nutzen   •   Speichert je Fahrer, Strecke und Wetter",
-            x,
-            y + 782.,
-            16.,
-            ICE,
-        );
+        c.label("Mit Pfeiltasten ändern", x, y + 782., 17., ICE);
 
-        let (heading, tip, more) = match weather {
-            Weather::Original if course::active().floodlit() => (
-                "NACHTSLALOM",
-                "Flutlicht und harter Schnee im Steilhang.",
-                "Kantengriff hilft bei den kurzen Schwüngen.",
-            ),
-            Weather::Original if course::slalom() => (
-                "TAGSLALOM",
-                "Präparierter Rennhang bei Tageslicht.",
-                "Im Steilhang früh auf die neue Kante wechseln.",
-            ),
-            Weather::Original => (
-                "ORIGINAL",
-                "Wie bei der bisherigen Abfahrt.",
-                "Die bisherigen Bestzeiten und Geister bleiben hier.",
-            ),
-            Weather::Sunny if course::active().floodlit() => (
-                "KLARE NACHT",
-                "Die schnelle Spur macht den Schwungwechsel enger.",
-                "Schon vor der Stange die Kanten wechseln.",
-            ),
-            Weather::Sunny => (
-                "SONNIG",
-                "Die feste Spur trägt, du gleitest leichter.",
-                "Auf den Geraden in die Hocke gehen.",
-            ),
-            Weather::Ice => (
-                "VEREIST",
-                "Du driftest länger und bremst schwächer.",
-                "Mehr Kantengriff wählen und früher einlenken.",
-            ),
-            Weather::Snow => (
-                "SCHNEEFALL",
-                "Neuschnee kostet Tempo und schluckt Kontrast.",
-                "Mehr Gleiten hilft auf den flachen Abschnitten.",
-            ),
-            Weather::Fog => (
-                "NEBEL",
-                "Die Sicht reicht nur noch wenige Tore weit.",
-                "Vor Kuppen aufrichten und auf die Pfeile achten.",
-            ),
-            Weather::Powder => (
-                "TIEFSCHNEE",
-                "Die blaue Spur zwischen den Toren ist schneller.",
-                "Stabilität hilft im lockeren Schnee am Rand.",
-            ),
-            Weather::Night if course::active().floodlit() => (
-                "NACHTFROST",
-                "Auf dem gefrorenen Hang rutschen die Schi länger.",
-                "Mehr Kantengriff wählen und früher umkanten.",
-            ),
-            Weather::Night => (
-                "FLUTLICHT",
-                "Die Leuchten markieren den Pistenrand.",
-                "Den Blick zum nächsten Tor richten.",
-            ),
-            Weather::Alpine => (
-                "DYNAMISCH",
-                if course::active().floodlit() {
-                    "Oben klar, im Mittelteil eine eisige Nebelbank."
-                } else {
-                    "Oben Sonne, im Mittelteil eine eisige Nebelbank."
-                },
-                "Im Zielhang fällt Schnee. In der Spur bleiben.",
-            ),
-        };
-        let px = c.w - 592.;
-        let py = c.h - 209.;
         if weather == Weather::Alpine {
+            let px = c.w - 592.;
+            let py = c.h - 59.;
             let s = Weather::preview_distance(self.course_clock);
             let stage = weather.stage(s);
             for (j, (symbol_weather, title)) in [
@@ -811,11 +722,6 @@ impl Game {
                 1.,
             );
         }
-        c.plate(px, py, 531., 146., DARK, 0.93);
-        c.plate(px, py, 6., 146., FIRE, 1.);
-        c.big(heading, px + 33., py + 51., 45., WHITE);
-        c.fit(tip, px + 31., py + 88., 21., 466., WHITE);
-        c.fit(more, px + 31., py + 119., 19., 460., ICE);
     }
 }
 
@@ -950,7 +856,7 @@ mod tests {
                 g.key(Digit2, None);
                 g.key(Enter, None);
                 assert_eq!(g.records.best("Gast"), Some(score));
-                g.records.begin("Gast");
+                g.records.begin("Gast", None);
                 assert!(g.records.ghost(score).unwrap().finished());
             }
         });

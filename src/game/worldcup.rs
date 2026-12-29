@@ -466,51 +466,40 @@ impl Game {
         trophy(c, x + 17., y + 35., 32.);
         c.label(
             if cup.slalom() {
-                "SLALOM    /    KI-WELTCUP"
+                "SLALOM    /    WELTCUP"
             } else if ski() {
-                "SCHI ALPIN    /    KI-WELTCUP"
+                "ABFAHRT    /    WELTCUP"
             } else {
-                "RODEL    /    KI-WELTCUP"
+                "RODEL    /    WELTCUP"
             },
             x + 53.,
             y + 59.,
             19.,
             GOLD,
         );
-        c.right(
-            0,
-            if home {
-                "SAISON"
-            } else if results
-                && cup.slalom()
+        if !home {
+            let context = if !results {
+                "VORBEREITUNG"
+            } else if cup.slalom()
                 && stage % 2 == 1
                 && cup.field[0].times[stage - 1] == crate::cup::DNF
             {
                 "AUS IN LAUF 1"
-            } else if results && self.r.out() {
+            } else if self.r.out() {
                 "STURZ   /   DNF"
-            } else if results && cup.slalom() && cup.second_run() {
+            } else if cup.slalom() && cup.second_run() {
                 "ZWISCHENSTAND"
-            } else if results {
-                "ERGEBNIS"
             } else {
-                "VORBEREITUNG"
-            },
-            x + 632.,
-            y + 59.,
-            17.,
-            ICE,
-        );
+                "ERGEBNIS"
+            };
+            c.right(0, context, x + 632., y + 59., 17., ICE);
+        }
         let title = if self.season.confirm && home {
             "NEUE SAISON?"
         } else if total {
             "GESAMTWERTUNG"
         } else if home && !finished {
-            if cup.slalom() {
-                "SLALOM-WELTCUP"
-            } else {
-                "KI-WELTCUP"
-            }
+            "RENNKALENDER"
         } else {
             track.town
         };
@@ -542,17 +531,14 @@ impl Game {
         }
         if home && self.season.confirm {
             c.label(
-                "Der bisherige Stand wird als Datei archiviert.",
+                "Die bisherige Saison wird archiviert.",
                 x,
                 y + 253.,
                 26.,
                 WHITE,
             );
             c.label(
-                &format!(
-                    "Die neue Saison beginnt in {}.",
-                    cup.tracks()[0].info().town
-                ),
+                &format!("Auftakt in {}", cup.tracks()[0].info().town),
                 x,
                 y + 293.,
                 23.,
@@ -564,7 +550,7 @@ impl Game {
                 "ABBRECHEN",
                 "ESC",
                 x,
-                y + 651.,
+                y + 346.,
                 260.,
                 58.,
             );
@@ -574,38 +560,48 @@ impl Game {
                 "ARCHIVIEREN & NEU",
                 "",
                 x + 279.,
-                y + 651.,
+                y + 346.,
                 349.,
                 58.,
             );
             return;
         }
         let status = if total {
-            format!(
-                "{} VON {} RENNEN GEWERTET",
-                cup.completed_races(),
-                cup.tracks().len()
-            )
-        } else if home && !finished && runs == 1 {
-            format!("RENNKALENDER     /     {} ABFAHRTEN", cup.tracks().len())
+            format!("{} / {} RENNEN", cup.completed_races(), cup.tracks().len())
         } else if home && !finished {
-            format!(
-                "RENNKALENDER     /     {} ORTE     ·     {} LÄUFE",
-                cup.tracks().len(),
-                cup.runs()
-            )
+            let format = match cup.format {
+                CupFormat::Downhill => "ABFAHRTEN    ·    JE 1 LAUF",
+                CupFormat::Slalom => "RENNEN    ·    SUMME BEIDER LÄUFE",
+                CupFormat::Sled => "RENNEN    ·    BESSERER LAUF ZÄHLT",
+            };
+            format!("{} {format}", cup.tracks().len())
         } else if runs == 1 {
             format!("{}   /   {}", track.name, w.title()).to_uppercase()
         } else {
             format!(
-                "{}   /   {}   /   LAUF {} VON 2",
+                "{}   /   {}   /   LAUF {}",
                 track.name,
                 w.title(),
                 stage % 2 + 1
             )
             .to_uppercase()
         };
-        c.fit(&status, x, y + 214., 20., 636., ICE);
+        let gap = if results && !total {
+            self.finish_gap()
+        } else {
+            None
+        };
+        c.fit(
+            &status,
+            x,
+            y + 214.,
+            20.,
+            if gap.is_some() { 484. } else { 636. },
+            ICE,
+        );
+        if let Some((_, cs)) = gap {
+            Self::draw_gap(c, cs, x + 632., y + 214., 29.);
+        }
         if total || results || finished {
             ranking(c, &cup, x, y + 255., local, (!total).then_some(race));
         } else if home {
@@ -674,21 +670,11 @@ impl Game {
                 slalom_cup::start_list(c, &cup, n, x, y + 255.);
             }
         } else if let Some(n) = &self.session {
-            c.label(
-                &format!("STARTFELD     {} / 8", n.players.len()),
-                x,
-                y + 255.,
-                17.,
-                ICE,
-            );
-            c.right(
-                0,
-                "GLEITEN  /  GRIFF  /  STABILITÄT",
-                x + 475.,
-                y + 255.,
-                15.,
-                ICE,
-            );
+            c.label("STARTFELD", x, y + 255., 17., ICE);
+            let columns = [292., 374., 463.];
+            for (dx, label) in columns.into_iter().zip(["GLEITEN", "GRIFF", "STABILITÄT"]) {
+                c.mid(0, label, x + dx, y + 255., 15., ICE);
+            }
             // Im Weltcup ist der eigene Start immer der letzte.
             for (j, p) in n.players[1..].iter().chain(&n.players[..1]).enumerate() {
                 let yy = y + 297. + j as f32 * 44.;
@@ -702,22 +688,12 @@ impl Game {
                 );
                 c.plate(x, yy - 30., 6., 40., p.look.marker(p.id), 1.);
                 c.fit(&p.name, x + 22., yy, 21., 189., WHITE);
-                c.label(
-                    if p.id == n.me { "DU" } else { "KI" },
-                    x + 217.,
-                    yy,
-                    16.,
-                    ICE,
-                );
-                let [a, b, d] = p.tune.bytes();
-                c.right(
-                    0,
-                    &format!("{a}   /   {b}   /   {d}"),
-                    x + 444.,
-                    yy,
-                    19.,
-                    WHITE,
-                );
+                if p.id == n.me {
+                    c.label("DU", x + 217., yy, 16., MINT);
+                }
+                for (dx, value) in columns.into_iter().zip(p.tune.bytes()) {
+                    c.mid(0, &value.to_string(), x + dx, yy, 19., WHITE);
+                }
                 c.right(
                     0,
                     if p.editing { "RÜSTET" } else { "BEREIT" },
@@ -754,42 +730,10 @@ impl Game {
                 367.,
                 WHITE,
             );
-        } else if home {
-            c.plate(right, bottom, 516., 149., DARK, 0.93);
-            c.plate(right, bottom, 6., 149., GOLD, 1.);
-            c.big(
-                if runs == 1 {
-                    "EIN LAUF PRO ABFAHRT"
-                } else {
-                    "ZWEI LÄUFE PRO RENNEN"
-                },
-                right + 31.,
-                bottom + 48.,
-                38.,
-                WHITE,
-            );
-            c.label(
-                match cup.format {
-                    CupFormat::Slalom => "Beide Zeiten inklusive Torstrafen zählen.",
-                    CupFormat::Downhill => "Deine Zeit inklusive Torstrafen zählt.",
-                    CupFormat::Sled => "Die bessere Zeit inklusive Strafen zählt.",
-                },
-                right + 31.,
-                bottom + 85.,
-                21.,
-                WHITE,
-            );
-            c.label(
-                "Du startest als Letzter und hast die Piste für dich.",
-                right + 31.,
-                bottom + 120.,
-                19.,
-                ICE,
-            );
         } else if results {
             c.plate(right, bottom, 516., 149., DARK, 0.94);
             c.plate(right, bottom, 6., 149., GOLD, 1.);
-            c.label("ALS NÄCHSTES", right + 34., bottom + 36., 17., GOLD);
+            c.label("WEITER IN", right + 34., bottom + 36., 17., GOLD);
             let (next, w) = cup.event(false);
             let town = next.info().town.to_uppercase();
             let scale = (459. / c.width(1, &town, 48.)).min(1.);
@@ -821,7 +765,7 @@ impl Game {
                     if self.season.saved {
                         "FORTSETZEN"
                     } else {
-                        "ZUM AUFTAKT"
+                        "ZUM START"
                     },
                     "ENTER",
                     x,
@@ -843,16 +787,11 @@ impl Game {
                 );
             }
             if let Some(field) = cup.computer {
-                hint = format!(
-                    "{}    ·    {}    ·    Fahrer ändern [N]",
-                    self.name,
-                    field.label()
-                );
+                hint = format!("{}   [N]    ·    {}", self.name, field.label());
             }
         } else if results {
             if finished {
                 self.button(c, Act::Back, "HAUPTMENÜ", "ESC", x, foot, 280., 58.);
-                hint = "Saison abgeschlossen.".into();
             } else {
                 self.button(
                     c,
@@ -868,32 +807,10 @@ impl Game {
                     414.,
                     58.,
                 );
-                hint = if cup.slalom() && cup.second_run() {
-                    "Zwischenstand inklusive Strafen. Die KI fährt vor dir."
-                } else {
-                    "Stand gespeichert. Mit Esc kannst du die Saison unterbrechen."
-                }
-                .into();
+                hint = "Gespeichert".into();
             }
         } else if let Some(n) = &self.session {
-            c.plate(right, bottom + 23., 516., 126., DARK, 0.93);
-            c.label("KI-GEGNER", right + 31., bottom + 61., 17., ICE);
-            c.fit(
-                &n.computer.label(),
-                right + 31.,
-                bottom + 94.,
-                24.,
-                456.,
-                WHITE,
-            );
-            c.fit(
-                "P   Abstimmung     ·     R   Werkstatt",
-                right + 31.,
-                bottom + 126.,
-                18.,
-                459.,
-                ICE,
-            );
+            hint = n.computer.label();
             self.button(c, Act::Start, "LAUF STARTEN", "ENTER", x, foot, 373., 58.);
             self.garage_badge(c);
         }

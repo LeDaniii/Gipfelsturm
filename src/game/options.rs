@@ -241,14 +241,7 @@ impl Game {
         c.big("OPTIONEN", x + 78., y + 92., 75., WHITE);
         c.label("LAUTSTÄRKE", x + 2., y + 147., 21., ICE);
         if self.muted {
-            c.right(
-                0,
-                "Ton stumm   ·   M zum Einschalten",
-                x + WIDTH,
-                y + 147.,
-                19.,
-                GOLD,
-            );
+            c.right(0, "STUMM", x + WIDTH, y + 147., 19., GOLD);
         }
         for (i, label) in ["Gesamt", "Musik", "Effekte"].into_iter().enumerate() {
             let top = y + 161. + i as f32 * 58.;
@@ -320,7 +313,7 @@ impl Game {
             (Setting::Camera, "Rennkamera", camera),
             (
                 Setting::Essig,
-                "Essig (Kann mi net für an Spielstil entscheiden)",
+                "Essig",
                 if self.options.essig {
                     "Drei Lenkstufen"
                 } else {
@@ -370,11 +363,24 @@ impl Game {
             if focus {
                 c.plate(x, top, 5., 38., FIRE, 1.);
             }
-            c.label(label, x + 24., top + 26., 21., WHITE);
+            let label_x = x + 24.;
+            let value_x = x + WIDTH - 55.;
+            c.label(label, label_x, top + 26., 21., WHITE);
+            if act == Setting::Essig {
+                let note_x = label_x + c.width(0, label, 21.) + 12.;
+                c.fit(
+                    "(Kann mi net für an Spielstil entscheiden)",
+                    note_x,
+                    top + 26.,
+                    18.,
+                    value_x - c.width(0, value, 21.) - note_x - 16.,
+                    ICE,
+                );
+            }
             c.right(
                 0,
                 value,
-                x + WIDTH - 55.,
+                value_x,
                 top + 26.,
                 21.,
                 if value == "Aus" { ICE } else { MINT },
@@ -411,23 +417,27 @@ impl Game {
             }
         }
         self.button(c, Act::Options, "ZURÜCK", "ESC", x, y + 722., 212., 50.);
-        let hint = if self
+        if self.options.failed {
+            c.fit(
+                "Speichern fehlgeschlagen. Gilt nur für diese Sitzung.",
+                x + 244.,
+                y + 754.,
+                19.,
+                WIDTH - 250.,
+                GOLD,
+            );
+        } else if self
             .buttons
             .get(self.selected)
             .is_some_and(|b| b.act == Act::Setting(Setting::Essig))
         {
-            "Schiabfahrt mit Essig   ·   W weit, A/D mittel, S eng"
-        } else {
-            "Pfeiltasten zum Ändern   ·   Regler mit der Maus ziehen"
-        };
-        c.fit(hint, x + 244., y + 754., 19., WIDTH - 250., ICE);
-        if self.options.failed {
-            c.label(
-                "Speichern fehlgeschlagen. Die Änderungen gelten bis zum Spielende.",
-                x,
-                y + 798.,
+            c.fit(
+                "Abfahrt    ·    A/D mittel    ·    mit W weit    ·    mit S eng",
+                x + 244.,
+                y + 754.,
                 19.,
-                GOLD,
+                WIDTH - 250.,
+                ICE,
             );
         }
     }

@@ -512,6 +512,8 @@ pub struct Input {
     pub ease: bool,
     // Die Tastatur hat drei Radien. Die KI gibt den Kantendruck stufenlos vor.
     pub downhill_keys: bool,
+    // Reine Kantensteuerung in der Abfahrtshocke, unabhängig vom Essig-Modus.
+    pub glide_edge: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1178,7 +1180,13 @@ impl Rider {
             // Griff bereits über den tatsächlichen Driftwinkel reduziert.
             let edge = self.steering_tuck(input);
             let brake = if input.downhill_keys { 0. } else { self.brake };
-            let grip = steering(s, edge, brake) * (v / 7.).min(1.);
+            let mut grip = steering(s, edge, brake) * (v / 7.).min(1.);
+            if input.glide_edge {
+                // Erst wenn die Kante steht, zieht der Schi enger in den Bogen.
+                // Kurze Korrekturen und das Umkanten bleiben fein dosierbar.
+                let settled = 1. - blend(0., 0.14, (input.steer - self.lean).abs());
+                grip *= 1. + 0.13 * settled;
+            }
             let slip = slide(s, v, edge, brake);
             let damping = (if slalom {
                 crate::slalom::damping(s, self.tuck, self.brake)

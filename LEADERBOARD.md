@@ -1,5 +1,21 @@
 # Gipfelsturm auf zwei Raspberry Pis
 
+## Geprüfte Rangliste und Geisterrennen
+
+**Vorschlag für Rennen gegen andere.** Unter **Bestzeiten** eine Person wählen, **Gegen Geist fahren** drücken und an jeder Zwischenzeit sowie im Ziel den Abstand sehen. Der ausgewählte Geist fährt auf derselben Strecke unter denselben Bedingungen. Die eigene Bestzeit bleibt getrennt gespeichert. Für diesen Modus müssen die Spieler nicht gleichzeitig online sein.
+
+**Wer ermittelt die Zeit?** Pi 1 rechnet die Fahrt mit der offiziellen Physik nach. Er speichert die gewertete Zeit, alle Zwischenzeiten, die Strafen und den zugehörigen Geist. Pi 2 sichert die Ergebnisse. Das Prinzip der [serverseitigen Spielwertung](https://docs.unity.com/en-us/cloud-code/3.2/server-authority) funktioniert auch bei offenem Quellcode. Ein vom Spieler gemeldeter Datei-Hash belegt weder die ausgeführte Spielversion noch eine gültige Fahrt.
+
+### Erster Test auf der Corviglia
+
+1. **Start freigeben.** Nach der Anmeldung gibt der Server eine einmalige, befristete Lauf-ID aus. Er bindet sie an Profil, Disziplin, Strecke, Torsetzung, Wetter, Physikversion, Essig-Modus und zulässige Ausrüstung. Er prüft die Werte einschließlich des 100-Punkte-Budgets. Für den ersten Versuch gelten feste Bedingungen.
+2. **Tasten aufzeichnen.** Im Zeitfahren pro aktivem Physikschritt vor [Steering::apply](src/game/steering.rs) die effektiven Eingaben aus [Game::update](src/game.rs) erfassen. Zwei Bits für links, rechts oder neutral und je ein Bit für Kantenmodus, Hocke, Bremsen, Shift und E genügen. Die kurzen Eingabepuffer aus [main.rs](src/main.rs) sind dann schon berücksichtigt. Ein Byte je Schritt ergibt bei 120 Hz für zwei Minuten 14.400 Bytes plus Kopfzeile. Pausen und Neustarts müssen eindeutig geregelt sein. Für den Prototyp beendet beides den gewerteten Versuch. Das lokale Training bleibt verfügbar.
+3. **Auf dem Pi nachfahren.** Einen gemeinsamen Rust-Simulationskern ohne Grafik oder Audio aus dem Spiel herauslösen. Der Server akzeptiert nur bekannte Eingabekombinationen und begrenzt Laufdauer, Datenmenge und Prüfanfragen. Er startet aus dem definierten Startzustand und berechnet Lenkung, Tore, Stürze und Zieleinlauf mit [Rider::step](src/race.rs). Nur ein vollständig beendeter Lauf erhält eine Platzierung. Die Gesamtzeit samt Strafen wird einmal auf Hundertstel gerundet.
+4. **Bestzeit und Geist gemeinsam speichern.** Je Lauf-ID nur ein Ergebnis zulassen. Wiederholte Übertragungen derselben Daten liefern dasselbe Ergebnis. Der Server bildet einen [SHA-256-Prüfwert](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) über das eindeutig kodierte Regelpaket und die Eingaben, um Aufzeichnungen wiederzuerkennen. Die Zeit kommt aus der Simulation. Der Server erzeugt die Geisterspur aus den berechneten Zuständen und liefert sie mit den Vergleichszeiten aus. Die örtlichen [`.gst`-Dateien](src/records.rs) enthalten Stichproben der Fahrt und reichen für diese Prüfung nicht aus.
+5. **Freigabe prüfen.** Identische Eingaben auf x86-64 und ARM64 testen, besonders an Toren, Sprungkanten und bei Landungen. Die [Rust-Dokumentation zu Gleitkommafunktionen](https://doc.rust-lang.org/std/primitive.f32.html#method.sin) beschreibt mögliche Plattformunterschiede. Bei abweichenden Entscheidungen zuerst die Simulation vereinheitlichen. Vorher keine plattformübergreifende Wertung freigeben. Mit einem Testclient zusätzlich falsche Endzeiten, ungültige Ausrüstung und doppelte Uploads prüfen.
+
+Die Prüfung belegt, dass eine Eingabefolge unter den Serverregeln die Zeit erreicht. Sie erkennt automatisierte, aber physikalisch gültige Eingaben nicht zuverlässig. Die folgenden Abschnitte beschreiben die einfachere Hausrangliste. Deren Zeitmeldungen dürfen niemals in die geprüfte Wertung gelangen.
+
 **Vorschlag für eine Hausrangliste.** Ein Pi nimmt die Zeiten entgegen und zeigt sie im Browser an. Der zweite Pi verwahrt die Sicherungen. Die erste Version umfasst das Zeitfahren. Der Laptop kann auch bei ausgeschalteten Pis Rennen fahren.
 
 Die Rollen, Namen und Adressen unten sind Beispiele. Auf den Pis wurde nichts eingerichtet.
@@ -47,10 +63,10 @@ Das Beispiel ergibt **50,22 Sekunden**. Die Fahrzeit stammt aus `r.time` und wir
 ## 3. Spiel und Browser verbinden
 
 - **Zieleinlauf.** In [Game::update](src/game.rs) bei `self.r.finished()` neben `self.records.finish(...)` eine Meldung je interaktivem Zeitfahren erzeugen. Auch ein zweiter gültiger Lauf darf übertragen werden. Der Rückgabewert von `Records::finish` betrifft die lokale Bestzeit. Ausfälle, Abbrüche, Testfahrten und KI bleiben draußen.
-- **Lokale Ablage.** [Records::load](src/records.rs) nutzt dasselbe Profilverzeichnis wie die KI-Saisons. Darunter liegen `Gipfelsturm/Bestzeiten-Schi` und `Gipfelsturm/Bestzeiten`, weiter getrennt nach Hang und Wetter. Die aktuelle Torsetzung hat auf der Planai den Unterordner `Haarnadeln` und auf den zwölf Schiabfahrten `Linienwahl`. Die Dateien mit der Endung `.gst` enthalten persönliche Rekorde samt Geist. Sie erfassen keine vollständige Laufhistorie.
+- **Lokale Ablage.** [Records::load](src/records.rs) nutzt die Profilordner `Bestzeiten-Schi` und `Bestzeiten`, getrennt nach Hang, Torsetzung und Wetter. Die persönlichen Zeitfahrrekorde liegen direkt dort. Weitere eigene Zielfahrten liegen unter `Fahrten`, empfangene Geister unter `Importe`. [Der Dateiaustausch](src/records/transfer.rs) bündelt nur eigene Aufzeichnungen. Die Prüfsumme erkennt beschädigte Daten. Sie beweist keine regelkonforme Fahrt.
 - **Linux.** [Das Profilverzeichnis](src/profile.rs) bevorzugt einen absoluten Pfad in `LOCALAPPDATA`. Sonst nutzt das Spiel `$XDG_DATA_HOME/Gipfelsturm` oder `~/.local/share/Gipfelsturm`. Die geplante Sendewarteschlange erhält einen eigenen Unterordner.
 - **Ausfälle.** Jede Meldung mit stabiler `run_id` lokal ablegen. Ein Hintergrundprozess sendet sie nach dem Zieleinlauf, bei Fehlern mit wachsenden Abständen und nach dem nächsten Start erneut. Erst nach bestätigter Speicherung lokal entfernen. Bei identischen Wiederholungen dieselbe Bestätigung senden. Bei widersprüchlichem Inhalt zur selben ID den Eintrag zur Prüfung zurückhalten. Fehlende Berechtigung oder voller Speicher müssen im Spiel sichtbar sein.
-- **Anzeige.** In [Page::Scores](src/game/screens.rs) neben „Auf diesem PC“ den Reiter „Hausrangliste“ ergänzen. `GET /v1/leaderboard` liefert für die gewählte Klasse die ersten acht Plätze und den eigenen Rang. Die Webseite zeigt dieselben Daten. Bei Ausfall den letzten Stand mit Zeitpunkt und Anzahl ausstehender Meldungen anzeigen.
+- **Anzeige.** In [Page::Scores](src/game/screens.rs) neben der lokalen Liste den Reiter „Hausrangliste“ ergänzen. `GET /v1/leaderboard` liefert für die gewählte Klasse die ersten acht Plätze und den eigenen Rang. Die Webseite zeigt dieselben Daten. Bei Ausfall den letzten Stand mit Zeitpunkt und Anzahl ausstehender Meldungen anzeigen.
 
 ## 4. In drei Schritten umsetzen
 
@@ -69,4 +85,4 @@ Die erste Version ist abgenommen, wenn diese Prüfungen gelingen.
 - Ein Rennen bei abgeschaltetem Pi läuft flüssig. Nach Neustart von Spiel und Pi erscheint die Zeit genau einmal, auch wenn die erste Empfangsbestätigung verloren geht.
 - Ein unberechtigter Schreibversuch scheitert. Eine Sicherung vom zweiten Pi stellt die erwarteten Zeiten wieder her.
 
-**Später denkbar.** Eine eigene Rangliste für die lokalen KI-Weltcups könnte ausschließlich Zeiten des menschlichen Fahrers übernehmen. Es gelten die Regeln aus [Cup::race_time](src/cup.rs). In der Abfahrt zählt der bessere gültige Lauf, im Slalom die Summe zweier gültiger Läufe inklusive Strafen.
+**Später denkbar.** Eine eigene Rangliste für die lokalen KI-Weltcups könnte ausschließlich Zeiten des menschlichen Fahrers übernehmen. Es gelten die Regeln aus [Cup::race_time](src/cup.rs). Bei der Schiabfahrt zählt ein Lauf, bei der Rodel der bessere gültige Lauf und im Slalom die Summe zweier gültiger Läufe inklusive Strafen.

@@ -22,6 +22,7 @@ pub struct Scene {
     pub lamps: [Vec4; 12],
     pub weather: Vec4,
     pub daylight: Vec4,
+    pub cloud_layer: Vec4,
     pub fisheye: Vec4,
     pub slalom_guide: Vec4,
     pub piste: Vec4,
@@ -41,6 +42,7 @@ pub struct Gpu {
     uni: Buffer,
     group: BindGroup,
     shadow_group: BindGroup,
+    cloud_field: Texture,
     font: BindGroup,
     sun: RenderPipeline,
     tight: RenderPipeline,
@@ -62,6 +64,9 @@ pub struct Gpu {
 }
 
 fn image(dev: &Device, q: &Queue, im: image::RgbaImage, mips: u32) -> TextureView {
+    texture(dev, q, im, mips).create_view(&Default::default())
+}
+fn texture(dev: &Device, q: &Queue, im: image::RgbaImage, mips: u32) -> Texture {
     let (width, height) = im.dimensions();
     let t = dev.create_texture(&TextureDescriptor {
         label: None,
@@ -77,12 +82,16 @@ fn image(dev: &Device, q: &Queue, im: image::RgbaImage, mips: u32) -> TextureVie
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let mut level = im;
+    write_mips(q, &t, im);
+    t
+}
+fn write_mips(q: &Queue, t: &Texture, mut level: image::RgbaImage) {
+    let mips = t.mip_level_count();
     for mip in 0..mips {
         let (w, h) = level.dimensions();
         q.write_texture(
             TexelCopyTextureInfo {
-                texture: &t,
+                texture: t,
                 mip_level: mip,
                 origin: Origin3d::ZERO,
                 aspect: TextureAspect::All,
@@ -108,7 +117,6 @@ fn image(dev: &Device, q: &Queue, im: image::RgbaImage, mips: u32) -> TextureVie
             );
         }
     }
-    t.create_view(&Default::default())
 }
 fn attachment(
     dev: &Device,
@@ -261,14 +269,18 @@ impl Gpu {
             1,
             true,
         );
-        let sampler = dev.create_sampler(&SamplerDescriptor {
+        let linear = SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
             mipmap_filter: FilterMode::Linear,
             address_mode_u: AddressMode::Repeat,
             address_mode_v: AddressMode::Repeat,
-            anisotropy_clamp: if low { 1 } else { 4 },
             ..Default::default()
+        };
+        let cloud_sampler = dev.create_sampler(&linear);
+        let sampler = dev.create_sampler(&SamplerDescriptor {
+            anisotropy_clamp: if low { 1 } else { 4 },
+            ..linear
         });
         let pcf = dev.create_sampler(&SamplerDescriptor {
             compare: Some(CompareFunction::LessEqual),
@@ -375,6 +387,8 @@ impl Gpu {
             tex(0, true),
             tex(1, true),
             entry(2, BindingType::Sampler(SamplerBindingType::Comparison)),
+            tex(3, false),
+            samp(4),
         ]);
         let text = layout(&[samp(0), tex(1, false)]);
         let group_fn = |layout: &BindGroupLayout, items: Vec<BindingResource>| {
@@ -410,7 +424,12 @@ impl Gpu {
                 T(&terrain_light),
             ],
         );
-        let shadow_group = group_fn(&light, vec![T(&shadow), T(&near), S(&pcf)]);
+        let cloud_field = texture(&dev, &q, crate::clouds::field(), 6);
+        let field = cloud_field.create_view(&Default::default());
+        let shadow_group = group_fn(
+            &light,
+            vec![T(&shadow), T(&near), S(&pcf), T(&field), S(&cloud_sampler)],
+        );
         let font = group_fn(&text, vec![S(&sampler), T(&atlas)]);
         let make_layout = |bind_group_layouts: &[&BindGroupLayout]| {
             dev.create_pipeline_layout(&PipelineLayoutDescriptor {
@@ -436,12 +455,19 @@ impl Gpu {
         ]);
         let film_pipeline_layout = make_layout(&[&film_layout, &light]);
         let (picture, film_group) = develop(&dev, width, height, &film_layout, &uni);
-        let film_shader = dev.create_shader_module(include_wgsl!("film.wgsl"));
+        let film_shader = dev.create_shader_module(ShaderModuleDescriptor {
+            label: Some("Objektiv"),
+            source: ShaderSource::Wgsl(
+                concat!(include_str!("film.wgsl"), "\n", include_str!("clouds.wgsl")).into(),
+            ),
+        });
         let world_shader = dev.create_shader_module(ShaderModuleDescriptor {
             label: Some("Alpinlicht"),
             source: ShaderSource::Wgsl(
                 concat!(
                     include_str!("alpine.wgsl"),
+                    "\n",
+                    include_str!("clouds.wgsl"),
                     "\n",
                     include_str!("piste.wgsl"),
                     "\n",
@@ -554,6 +580,7 @@ impl Gpu {
             uni,
             group,
             shadow_group,
+            cloud_field,
             font,
             sun,
             tight,
@@ -600,6 +627,9 @@ impl Gpu {
     }
     pub fn sync_course(&mut self) {
         let selected = Self::layout();
+        if self.layout.0 != selected.0 {
+            write_mips(&self.q, &self.cloud_field, crate::clouds::field());
+        }
         if self.layout != selected {
             (self.course, self.course_v, self.course_i) = Self::upload(&self.dev);
             self.layout = selected;
@@ -622,6 +652,9 @@ impl Gpu {
         pass.set_vertex_buffer(0, self.course_v.slice(..));
         pass.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
         pass.draw_indexed(range, 0, 0..1);
+        self.draw_models(pass, n);
+    }
+    fn draw_models(&self, pass: &mut RenderPass<'_>, n: u32) {
         pass.set_vertex_buffer(0, self.models_v.slice(..));
         pass.set_index_buffer(self.models_i.slice(..), IndexFormat::Uint32);
         pass.draw_indexed(0..n, 0, 0..1);
@@ -684,7 +717,7 @@ impl Gpu {
             }
             self.draw(
                 &mut p,
-                self.course.range(s, reach * 0.55, reach),
+                self.course.shadow_range(s, reach * 0.55, reach),
                 m.i.len() as u32,
             );
         }
@@ -708,14 +741,21 @@ impl Gpu {
             // Das Tiefenbild der Piste verdeckt meist den Großteil des Tals
             // und des Himmels. Die teuren Fernmaterialien erst danach zeichnen.
             p.set_pipeline(&self.world);
-            self.draw(&mut p, self.course.range(s, 44., 290.), m.i.len() as u32);
+            p.set_vertex_buffer(0, self.course_v.slice(..));
+            p.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
+            self.course.visible(s, false, |indices, mask| {
+                p.draw_indexed(indices, 0, mask..mask + 1);
+            });
+            self.draw_models(&mut p, m.i.len() as u32);
             p.set_vertex_buffer(0, self.course_v.slice(..));
             p.set_index_buffer(self.course_i.slice(..), IndexFormat::Uint32);
             p.draw_indexed(0..self.course.landscape, 0, 0..1);
             p.set_pipeline(&self.sky);
             p.draw(0..3, 0..1);
             p.set_pipeline(&self.mist);
-            p.draw_indexed(self.course.net_range(s, 44., 290.), 0, 0..1);
+            self.course.visible(s, true, |indices, mask| {
+                p.draw_indexed(indices, 0, mask..mask + 1);
+            });
             if !m.translucent.is_empty() {
                 // Nach dem statischen Gelände liegen die Partikel wieder
                 // im dynamischen Modellpuffer. Beide Bindungen wechseln.

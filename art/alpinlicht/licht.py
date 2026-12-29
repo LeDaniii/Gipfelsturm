@@ -1,6 +1,6 @@
 """Lichtatlas für Gipfelsturm, UE 5.9 Geometry Script. Kein Editorfenster nötig.
 Input aus gipfelsturm --lichtmodell. 33 Messpunkte je Querschnitt, alle 2 m.
-Die Sonne der Originalstrecke sowie zwei Wetter-Sonnenstände belegen RGB.
+Die direkte Sicht zur Wintersonne ist je Strecke für alle Wetterlagen gleich.
 Alpha enthält das unverschattete Himmelslicht der Umgebung.
 """
 import math
@@ -51,9 +51,10 @@ def bake(path):
     # Nahschatten kommen in voller Auflösung aus den Echtzeit-Schattenkarten.
     # Für entfernte Bergrücken wird die geometrische Sicht zur Sonne gespeichert.
     pixels=bytearray(ns*4)
-    for k,d in enumerate((sun,(-0.49,-0.68,0.56),(-0.49,-0.68,0.85))):
-        hits = trace(*d)
-        pixels[k::4]=bytes(255 if h==0 else round(255*max(0.,min(1.,(6500.-h)/4500.))) for h in hits)
+    hits = trace(*sun)
+    direct = bytes(255 if h==0 else round(255*max(0.,min(1.,(6500.-h)/4500.))) for h in hits)
+    for k in range(3):
+        pixels[k::4]=direct
     # Gleichmäßig verteilte Richtungen am unteren Himmelshalbraum. Nahe
     # Fichten und Böschungen nehmen der Piste besonders viel Umgebungslicht.
     n=18
@@ -67,7 +68,7 @@ def bake(path):
                 weights[i]+=0.4+0.6/(1.+h/5500.)
     pixels[3::4]=bytes(round(255*(1.-v/n)) for v in weights)
     assert len(pixels)==ns*4 and min(pixels[3::4])<255
-    ue.log(f'[Licht] {path.stem}: {ns*(n+3):,} rays, sky {sum(pixels[3::4])/ns:.1f}, sun {sum(pixels[0::4])/ns:.1f}')
+    ue.log(f'[Licht] {path.stem}: {ns*(n+1):,} rays, sky {sum(pixels[3::4])/ns:.1f}, sun {sum(pixels[0::4])/ns:.1f}')
     return pixels
 
 

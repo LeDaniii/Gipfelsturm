@@ -14,7 +14,7 @@ fn catch_net(i:Pixel)->vec4f {
     let thread=saturate((thread_area(a+0.5*stride,width)-thread_area(a-0.5*stride,width))/stride);
     let cover=thread.x+thread.y-thread.x*thread.y;
     let wrap=0.82+0.18*abs(dot(scene.sun.xyz,i.n));
-    let light=wrap*sun_patch(i.p)*visibility(i.p,vec3f(0.,1.,0.));
+    let light=wrap*visibility(i.p,vec3f(0.,1.,0.));
     let nylon=0.945+0.055*cos(7.*(q.x+q.y))*(1.-smoothstep(0.15,0.89,length(stride)));
     let base=i.col.rgb*nylon*mix(vec3f(0.58,0.705,0.773),vec3f(1.11,1.15,1.07),light);
     let knot=0.17*thread.x*thread.y;
@@ -32,7 +32,7 @@ fn edge_mist(i:Pixel,q:vec2f)->vec4f{
     let powder=noise(q*8.33+whirl+seed);
     let fringe=noise(q*23.1+vec2f(seed,whirl));
     let density=max(0.,0.88-dot(q,q)+0.27*(whirl-0.5)+0.16*(powder-0.5));
-    let light=visibility(i.p,vec3f(0.,1.,0.))*sun_patch(i.p);
+    let light=visibility(i.p,vec3f(0.,1.,0.));
     let against=pow(saturate(dot(scene.sun.xyz,normalize(i.p-scene.eye.xyz))),6.);
     let tint=mix(vec3f(0.571,0.692,0.841),vec3f(1.29,1.22,1.108)+against*0.68,light);
     let opacity=density*density*(0.39+0.65*whirl+0.48*powder+0.43*fringe);

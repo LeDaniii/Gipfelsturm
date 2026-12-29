@@ -3,24 +3,15 @@ type Options = [(&'static str, &'static str); 3];
 fn models() -> Options {
     if course::slalom() {
         [
-            ("Slalom", "165 cm. Direkt und wendig beim Umkanten."),
-            ("Slalom Flex", "165 cm. Ruhige Führung, weniger aggressiv."),
-            (
-                "Slalom Pro",
-                "165 cm. Viel Griff, reagiert auf kleine Impulse.",
-            ),
+            ("Slalom", "165 cm · wendig"),
+            ("Slalom Flex", "165 cm · laufruhig"),
+            ("Slalom Pro", "165 cm · griffig und direkt"),
         ]
     } else if ski() {
         [
-            (
-                "Allround",
-                "184 cm. Direkt beim Einlenken, gut ausbalanciert.",
-            ),
-            ("Super-G", "198 cm. Gedämpft und ruhig bei der Landung."),
-            (
-                "Abfahrt",
-                "218 cm. Schnell im Schuss, sensibel auf der Kante.",
-            ),
+            ("Allround", "184 cm · ausgewogen"),
+            ("Super-G", "198 cm · ruhige Landung"),
+            ("Abfahrt", "218 cm · schnell und direkt"),
         ]
     } else {
         MODELS
@@ -29,9 +20,9 @@ fn models() -> Options {
 fn rails() -> Options {
     if ski() {
         [
-            ("Universal", "Mittlerer Schliff für wechselnde Bedingungen."),
-            ("Rennschliff", "Scharfe Kanten für harte, eisige Pisten."),
-            ("Neuschnee", "Offene Belagstruktur für weichen Schnee."),
+            ("Universal", "Für wechselnde Bedingungen"),
+            ("Rennschliff", "Mehr Griff auf Eis"),
+            ("Neuschnee", "Für weichen Schnee"),
         ]
     } else {
         RAILS
@@ -258,41 +249,34 @@ impl Game {
             ICE,
         );
         c.big(
-            if ai {
-                "KI-RENNEN"
-            } else if ski() {
-                "SCHIWERKSTATT"
-            } else {
-                "RODELWERKSTATT"
-            },
+            if ai { "KI-RENNEN" } else { "WERKSTATT" },
             x - 2.,
             y + 139.,
             if ai { 82. } else { 69. },
             WHITE,
         );
         for row in 0..2 {
-            let yy = y + if row == 0 {
-                196.
-            } else if ai {
-                512.
-            } else {
-                416.
+            let yy = y + match (ai, row) {
+                (true, 0) => 204.,
+                (true, _) => 497.,
+                (false, 0) => 196.,
+                (false, _) => 416.,
             };
             let title = match (ai, row) {
                 (true, 0) => "SCHWIERIGKEIT",
-                (true, _) => "ANZAHL DER GEGNER",
+                (true, _) => "GEGNER",
                 (false, 0) => {
                     if ski() {
-                        "01    SCHI"
+                        "SCHI"
                     } else {
-                        "01    RODEL"
+                        "RODEL"
                     }
                 }
                 (false, _) => {
                     if ski() {
-                        "02    SCHLIFF"
+                        "SCHLIFF"
                     } else {
-                        "02    KUFEN"
+                        "KUFEN"
                     }
                 }
             };
@@ -304,21 +288,20 @@ impl Game {
                 if row == self.extras.row { MINT } else { ICE },
             );
             if ai && row == 0 {
-                for (i, (level, desc)) in LEVELS.iter().enumerate() {
-                    let py = yy + 17. + i as f32 * 84.;
+                for (i, level) in LEVELS.iter().enumerate() {
+                    let py = yy + 18. + i as f32 * 77.;
                     self.option_card(
                         c,
                         vec2(x, py),
-                        vec2(584., 75.),
+                        vec2(584., 66.),
                         Extra::Level(i),
                         field.level == i,
                     );
-                    c.big(&level.to_uppercase(), x + 27., py + 34., 30., WHITE);
-                    c.fit(desc, x + 23., py + 60., 18., 518., ICE);
+                    c.big(&level.to_uppercase(), x + 27., py + 45., 34., WHITE);
                     for j in 0..3 {
                         c.plate(
                             x + 500. + j as f32 * 19.,
-                            py + 30. - j as f32 * 6.,
+                            py + 33. - j as f32 * 6.,
                             13.,
                             12. + j as f32 * 6.,
                             if j <= i { GOLD } else { 0x365877 },
@@ -399,26 +382,15 @@ impl Game {
             }
         }
         if ai {
-            c.label(
-                if self.track.is_slalom() {
-                    "Slalom-Weltcup   /   7 Rennen mit je zwei Läufen"
-                } else {
-                    "Der KI-Weltcup hat einen eigenen Spielstand."
-                },
-                x,
-                y + 636.,
-                19.,
-                ICE,
-            );
             self.button(
                 c,
                 Act::Extra(Extra::Single),
                 "EINZELRENNEN",
                 "ENTER",
                 x,
-                y + 666.,
+                y + 633.,
                 303.,
-                61.,
+                64.,
             );
             self.button(
                 c,
@@ -426,95 +398,50 @@ impl Game {
                 "WELTCUP",
                 "W",
                 x + 320.,
-                y + 666.,
+                y + 633.,
                 264.,
-                61.,
+                64.,
             );
-        } else {
-            self.button(
-                c,
-                Act::Extra(Extra::Tip),
-                "EMPFEHLUNG",
-                "E",
-                x,
-                y + 589.,
-                248.,
-                43.,
-            );
-            let tip = Kit::for_weather(setup.weather);
-            c.fit(
-                &format!("{}  /  {}", models()[tip.sled].0, rails()[tip.rail].0),
-                x + 274.,
-                y + 619.,
-                21.,
-                310.,
-                if tip == kit { MINT } else { ICE },
-            );
-            self.button(
-                c,
-                Act::Extra(Extra::Fit),
-                "MONTIEREN",
-                "ENTER",
-                x,
-                y + 666.,
-                368.,
-                61.,
-            );
-            self.button(c, Act::Back, "ZURÜCK", "ESC", x + 384., y + 666., 200., 61.);
+            self.action(c, Act::Back, "Esc   Zurück", x, y + 754., 137.);
+            return;
         }
+        self.button(
+            c,
+            Act::Extra(Extra::Tip),
+            "EMPFEHLUNG",
+            "E",
+            x,
+            y + 589.,
+            248.,
+            43.,
+        );
+        let tip = Kit::for_weather(setup.weather);
+        c.fit(
+            &format!("{}  /  {}", models()[tip.sled].0, rails()[tip.rail].0),
+            x + 274.,
+            y + 619.,
+            21.,
+            310.,
+            if tip == kit { MINT } else { ICE },
+        );
+        self.button(
+            c,
+            Act::Extra(Extra::Fit),
+            "MONTIEREN",
+            "ENTER",
+            x,
+            y + 666.,
+            368.,
+            61.,
+        );
+        self.button(c, Act::Back, "ZURÜCK", "ESC", x + 384., y + 666., 200., 61.);
         c.label(
-            if ai {
-                "Pfeiltasten zum Ändern     •     Esc zurück"
-            } else {
-                "Pfeiltasten zum Ändern     •     A / D oder Maus zum Drehen"
-            },
+            "Pfeiltasten   Auswahl     ·     A / D   Drehen",
             x,
             y + 772.,
             17.,
             ICE,
         );
-        let px = c.w - 574.;
-        let py = c.h - 181.;
-        c.plate(px, py, 514., 122., DARK, 0.935);
-        c.plate(px, py, 5., 122., GOLD, 1.);
-        if ai {
-            c.big(
-                &format!("{} AM START", field.count + 1),
-                px + 31.,
-                py + 48.,
-                40.,
-                WHITE,
-            );
-            c.fit(
-                "Gleiche Piste und Fahrphysik für dich und die KI.",
-                px + 30.,
-                py + 88.,
-                20.,
-                455.,
-                ICE,
-            );
-        } else {
-            c.big(
-                &models()[kit.sled].0.to_uppercase(),
-                px + 33.,
-                py + 47.,
-                40.,
-                WHITE,
-            );
-            c.fit(
-                &format!(
-                    "{}    /    {}      ·      {}",
-                    if ski() { "Schliff" } else { "Kufen" },
-                    rails()[kit.rail].0,
-                    self.name
-                ),
-                px + 30.,
-                py + 87.,
-                20.,
-                450.,
-                ICE,
-            );
-        }
     }
 }
 
@@ -588,6 +515,31 @@ impl Game {
 mod tests {
     use super::*;
     use crate::cup::{Cup, RUNS};
+
+    #[test]
+    fn ai_menu_selects_level_and_count_by_mouse_and_keyboard() {
+        let mut game = Game::new(false);
+        let mut c = Canvas::new(1440, 810);
+        let click = |game: &mut Game, x, y| {
+            game.mouse(vec2(x, y));
+            game.click();
+        };
+        game.key(Key::KeyK, None);
+        game.draw(&mut c);
+        click(&mut game, 260., 410.);
+        click(&mut game, 610., 547.);
+        assert_eq!(game.extras.field, Field { level: 2, count: 7 });
+        game.key(Key::ArrowLeft, None);
+        game.key(Key::ArrowUp, None);
+        game.key(Key::ArrowLeft, None);
+        assert_eq!(game.extras.field, Field { level: 1, count: 6 });
+        click(&mut game, 120., 744.);
+        assert!(game.page == Page::Home);
+        game.key(Key::KeyK, None);
+        game.draw(&mut c);
+        click(&mut game, 225., 667.);
+        assert!(game.page == Page::Waiting);
+    }
 
     #[test]
     fn legacy_cup_from_before_equipment_update_still_loads() {

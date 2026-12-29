@@ -78,22 +78,6 @@ impl Game {
         let spec = self.draft_course.info();
         c.grad(0., 0., 858., c.h, 0x04172a, 0.995, 0.935);
         c.grad(858., 0., 223., c.h, 0x04172a, 0.935, 0.);
-        c.peak(x, y + 38., 29.);
-        c.label("GIPFELSTURM", x + 56., y + 61., 18., WHITE);
-        c.rect(x + 191., y + 46., 2., 16., FIRE, 1.);
-        c.label(
-            if self.session.is_some() {
-                "KI-RENNEN"
-            } else if ski() {
-                "SCHI ALPIN"
-            } else {
-                "ALPINRODELN"
-            },
-            x + 208.,
-            y + 61.,
-            18.,
-            ICE,
-        );
         let slalom = self.draft_course.is_slalom();
         let list: &[Track] = if slalom {
             &course::SLALOMS
@@ -101,16 +85,22 @@ impl Game {
             &course::ALL
         };
         let rows = list.len().div_ceil(2);
-        let index = list.iter().position(|&t| t == self.draft_course).unwrap();
+        c.peak(x, y + 47., 41.);
         c.big(
-            if slalom { "SLALOM" } else { "STRECKENAUSWAHL" },
-            x - 3.,
-            y + 114.,
-            57.,
+            if slalom {
+                "SLALOM"
+            } else if ski() {
+                "ABFAHRT"
+            } else {
+                "RODELN"
+            },
+            x + 78.,
+            y + 92.,
+            75.,
             WHITE,
         );
-        if slalom {
-            c.right(1, "7 HÄNGE   /   4 LÄNDER", x + w, y + 109., 28., ICE);
+        if self.session.is_some() {
+            c.right(0, "KI-RENNEN", x + w, y + 91., 20., ICE);
         }
         let step = if slalom { 87. } else { 58. };
         let height = step - if slalom { 7. } else { 4. };
@@ -158,65 +148,40 @@ impl Game {
                 if current { FIRE } else { 0x436681 },
                 1.,
             );
-            flag(c, left + 22., top + if slalom { 18. } else { 12. }, dest);
-            if slalom {
-                let venue = t.town.to_uppercase();
-                let size = (31. * 196. / c.width(1, &venue, 31.)).min(31.);
-                c.big(&venue, left + 82., top + 32., size, WHITE);
-                c.fit(t.name, left + 83., top + 57., 19., 184., ICE);
-                c.right(
-                    1,
-                    &course::metres(t.length as i32),
-                    left + cell - 16.,
-                    top + 32.,
-                    27.,
-                    WHITE,
-                );
-                c.right(
-                    0,
-                    &format!("{} Tore", t.gates.len()),
-                    left + cell - 17.,
-                    top + 57.,
-                    17.,
-                    ICE,
-                );
-                c.mid(0, t.country, left + 46., top + 67., 14., ICE);
-                continue;
-            }
+            flag(c, left + 22., top + (height - 30.) * 0.5, dest);
+            let (title, subtitle, size) = if slalom {
+                (t.town, t.name, 31.)
+            } else {
+                (t.name, t.town, 26.)
+            };
+            let distance = course::metres(t.length as i32);
+            let name_x = left + 83.;
+            let distance_x = left + cell - 16.;
+            let available = distance_x - c.width(1, &distance, 27.) - 16. - name_x;
+            let title = title.to_uppercase();
+            let title_size = (size * available / c.width(1, &title, size)).min(size);
             c.big(
-                &t.name.to_uppercase(),
-                left + 83.,
-                top + 26.,
-                if t.name.chars().count() > 15 {
-                    22.
-                } else {
-                    26.
-                },
+                &title,
+                name_x,
+                top + if slalom { 37. } else { 26. },
+                title_size,
                 WHITE,
             );
             c.fit(
-                &format!("{}  /  {}", t.town, t.country),
-                left + 84.,
-                top + 46.,
-                17.,
-                188.,
+                subtitle,
+                name_x + 1.,
+                top + if slalom { 61. } else { 46. },
+                if slalom { 19. } else { 17. },
+                available - 1.,
                 ICE,
             );
             c.right(
                 1,
-                &course::metres(t.length as i32),
-                left + cell - 16.,
-                top + 27.,
+                &distance,
+                distance_x,
+                top + height * 0.5 + 9.,
                 27.,
                 if current { WHITE } else { ICE },
-            );
-            c.right(
-                0,
-                &format!("{} Tore", t.gates.len()),
-                left + cell - 17.,
-                top + 46.,
-                16.,
-                ICE,
             );
         }
         if slalom {
@@ -231,24 +196,18 @@ impl Game {
                     "TAGESLICHT"
                 },
                 left + 23.,
-                top + 34.,
+                top + 50.,
                 29.,
                 GOLD,
-            );
-            c.label(
-                "Weltcup mit zwei Läufen pro Hang",
-                left + 24.,
-                top + 60.,
-                18.,
-                WHITE,
             );
         }
         c.label("HÖHENPROFIL", x, y + 511., 19., ICE);
         c.right(
             0,
             &format!(
-                "{} Höhenunterschied",
-                course::metres(spec.start - spec.finish)
+                "{} Tore    ·    {} Höhenmeter",
+                spec.gates.len(),
+                spec.start - spec.finish
             ),
             x + w,
             y + 511.,
@@ -315,48 +274,21 @@ impl Game {
                 0x153961
             };
             c.plate(b.pos.x, b.pos.y, b.size.x, b.size.y, color, 1.);
-            c.mid(
-                1,
-                if slalom {
-                    "[L]   ABFAHRT"
-                } else {
-                    "[L]   SLALOM"
-                },
-                x + 645.,
-                y + 701.,
-                25.,
+            c.big(
+                if slalom { "ABFAHRT" } else { "SLALOM" },
+                b.pos.x + 25.,
+                b.pos.y + 42.,
+                33.,
                 WHITE,
             );
-            c.mid(
-                0,
-                if slalom { "12 STRECKEN" } else { "7 STRECKEN" },
-                x + 645.,
-                y + 722.,
-                15.,
-                WHITE,
-            );
+            c.right(0, "L", b.pos.x + b.size.x - 16., b.pos.y + 37., 16., ICE);
             self.buttons.push(b);
         }
-        c.label(
-            "Hoch / Runter   Strecke      ·      Links / Rechts   Spalte      ·      Auswahl per Mausklick",
-            x,
-            y + 775.,
-            18.,
-            ICE,
-        );
-        c.right(
-            0,
-            &format!("{} / {}", index + 1, list.len()),
-            x + w,
-            y + 775.,
-            18.,
-            ICE,
-        );
         let px = c.w - 510.;
         c.plate(px, c.h - 133., 448., 88., 0x041c34, 0.9);
         c.plate(px, c.h - 133., 7., 88., FIRE, 1.);
         c.label(
-            &format!("{}   /   {}", spec.town, spec.region).to_uppercase(),
+            &format!("{}   /   {}", spec.region, spec.country).to_uppercase(),
             px + 29.,
             c.h - 104.,
             17.,

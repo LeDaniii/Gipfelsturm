@@ -62,7 +62,7 @@ impl Game {
             if focus { WHITE } else { ICE },
         );
     }
-    fn action(&mut self, c: &mut Canvas, act: Act, txt: &str, x: f32, y: f32, w: f32) {
+    pub(super) fn action(&mut self, c: &mut Canvas, act: Act, txt: &str, x: f32, y: f32, w: f32) {
         let focus = self.selected == self.buttons.len();
         self.buttons.push(Button {
             act,
@@ -75,60 +75,26 @@ impl Game {
         c.fit(txt, x + 7., y, 19., w - 16., WHITE);
     }
     fn race_modes(&mut self, c: &mut Canvas, x: f32, top: f32) {
-        let trial = self.records.best(&self.name).map_or_else(
-            || "Erste Bestzeit setzen".into(),
-            |t| format!("Persönliche Bestzeit    {}", stamp(t)),
-        );
-        let season = if course::slalom() {
-            format!("{} Slaloms   ·   Zwei Läufe pro Ort", course::SLALOMS.len())
-        } else if ski() {
-            format!("{} Abfahrten   ·   Ein Lauf pro Ort", course::ALL.len())
-        } else {
-            format!(
-                "{} Abfahrten   ·   Der bessere Lauf zählt",
-                course::ALL.len()
-            )
-        };
         let modes = [
-            (Act::Solo, "ZEITFAHREN", trial, ""),
-            (
-                Act::Extra(Extra::Bots),
-                "KI-RENNEN",
-                self.extras.field.label(),
-                "K",
-            ),
-            (Act::Extra(Extra::Championship), "WELTCUP", season, "W"),
+            (Act::Solo, "ZEITFAHREN", ""),
+            (Act::Extra(Extra::Bots), "KI-RENNEN", "K"),
+            (Act::Extra(Extra::Championship), "WELTCUP", "W"),
         ];
-        for (i, (act, mode, detail, key)) in modes.into_iter().enumerate() {
-            let y = top + i as f32 * 87.;
+        for (i, (act, mode, key)) in modes.into_iter().enumerate() {
             let focus = self.buttons.len() == self.selected;
-            self.buttons.push(Button {
+            let y = top + i as f32 * 87.;
+            self.button(
+                c,
                 act,
-                pos: vec2(x, y),
-                size: vec2(498., 77.),
-            });
-            let stripe = if i == 2 { GOLD } else { ICE };
-            c.plate(x, y, 498., 77., if focus { FIRE } else { 0x102f4b }, 0.96);
-            c.plate(x, y, 5., 77., if focus { WHITE } else { stripe }, 1.);
-            c.big(mode, x + 28., y + 37., 36., WHITE);
-            c.fit(
-                &detail,
-                x + 27.,
-                y + 61.,
-                18.,
-                360.,
-                if focus { WHITE } else { ICE },
+                mode,
+                if focus { "ENTER" } else { key },
+                x,
+                y,
+                498.,
+                77.,
             );
-            let hint = if focus { "ENTER" } else { key };
-            if !hint.is_empty() {
-                c.right(
-                    0,
-                    hint,
-                    x + 476.,
-                    y + 45.,
-                    18.,
-                    if focus { WHITE } else { ICE },
-                );
+            if i == 2 && !focus {
+                c.plate(x, y, 5., 77., GOLD, 1.);
             }
         }
         let y = top + 263.;
@@ -165,24 +131,33 @@ impl Game {
                 size,
                 FIRE,
             );
-            let track_label = format!(
-                "{}   /   {}   /   {}",
-                info.name,
-                info.town,
-                course::metres(info.length as i32)
-            );
+            let track_label = format!("{}   /   {}", info.name, info.town);
             c.fit(&track_label, x + 138., y + 254., 22., 361., WHITE);
-            let name = format!("{}   ·   Name ändern   [N]", self.name);
-            c.plate(x + 3., y + 295., 9., 24., FIRE, 1.);
-            c.fit(&name, x + 28., y + 315., 22., 395., WHITE);
             self.race_modes(c, x, y + 340.);
-            if self.buttons.len() == self.selected {
-                c.rect(x + 28., y + 322., 278., 2., FIRE, 1.);
+            let editing = self.buttons.len() == self.selected;
+            c.plate(x + 3., y + 295., 9., 24., FIRE, 1.);
+            c.fit(
+                &format!("{}   [N]", self.name),
+                x + 28.,
+                y + 315.,
+                22.,
+                239.,
+                if editing { MINT } else { WHITE },
+            );
+            if let Some(best) = self.records.best(&self.name) {
+                c.right(
+                    0,
+                    &format!("Bestzeit   {}", stamp(best)),
+                    x + 493.,
+                    y + 315.,
+                    20.,
+                    MINT,
+                );
             }
             self.buttons.push(Button {
                 act: Act::Edit,
                 pos: vec2(x, y + 282.),
-                size: vec2(435., 52.),
+                size: vec2(267., 52.),
             });
             let focused = self.selected == self.buttons.len();
             self.buttons.push(Button {
@@ -232,7 +207,7 @@ impl Game {
                 0.95,
             );
             c.plate(w - 687., h - 69., 7., 40., self.look.paint(0), 1.);
-            c.mid(0, "[F]   FAHRER & OUTFIT", w - 527., h - 42., 18., WHITE);
+            c.mid(0, "[F]   OUTFIT", w - 527., h - 42., 18., WHITE);
             let focus = self.selected == self.buttons.len();
             self.buttons.push(Button {
                 act: Act::Showcase,
@@ -250,11 +225,11 @@ impl Game {
             c.mid(
                 0,
                 if self.sled_only {
-                    "[C]   FAHRER ANZEIGEN"
+                    "[C]   FAHRER"
                 } else if ski() {
-                    "[C]   SCHI ANSEHEN"
+                    "[C]   SCHI"
                 } else {
-                    "[C]   HOLZRODEL ANSEHEN"
+                    "[C]   RODEL"
                 },
                 w - 201.,
                 h - 42.,
@@ -319,250 +294,176 @@ impl Game {
             Page::Name => "FAHRERNAME",
             Page::Waiting => "KI-RENNEN",
             Page::Scores => "BESTZEITEN",
-            Page::Help => "SO GEHT'S",
+            Page::Help => "STEUERUNG",
+            Page::Sources => "QUELLEN",
             _ => "",
         };
         c.big(title, x, y + 179., 85., WHITE);
         match self.page {
             Page::Help => {
-                let staged = self.options.essig && ski() && !course::slalom();
-                for (i, (key, what)) in [
-                    ("T / P", "Strecke / Wetter und Ausrüstung"),
-                    (
-                        "A / D",
-                        if staged {
-                            "Mittlerer Carvingbogen"
-                        } else if ski() {
-                            "Zum Carven die Kante wechseln"
-                        } else {
-                            "Nach links oder rechts lenken"
-                        },
-                    ),
-                    (
-                        "W",
-                        if course::slalom() {
-                            "Slalomhocke, vor engen Torfolgen lösen"
-                        } else if staged {
-                            "Hocke, mit A oder D weit carven"
-                        } else {
-                            "Hocke auf Geraden, vor Kurven lösen"
-                        },
-                    ),
-                    (
-                        "S",
-                        if staged {
-                            "Bremsen, mit A oder D eng andriften"
-                        } else if ski() && !course::slalom() {
-                            "Bremsen, mit A oder D andriften"
-                        } else if ski() {
-                            "Zum Bremsen die Schi querstellen"
-                        } else {
-                            "Vor der Kurve bremsen und früh einlenken"
-                        },
-                    ),
-                    if course::slalom() {
-                        ("H", "Goldene Linie ein- oder ausblenden")
+                let slalom = course::slalom();
+                let staged = self.options.essig && ski() && !slalom;
+                let mut row = 0;
+                let mut bind = |key: &str, action: &str| {
+                    let yy = y + 226. + row as f32 * 33.;
+                    c.big(key, x, yy, 27., WHITE);
+                    c.fit(action, x + 156., yy, 22., 382., ICE);
+                    row += 1;
+                };
+                bind(
+                    "A / D",
+                    if staged {
+                        "Mittlerer Bogen"
+                    } else if ski() {
+                        "Carven"
                     } else {
-                        ("L", "Zum Slalom, nochmals L zur Streckenwahl")
+                        "Lenken"
                     },
-                    if self.helmet_available() {
-                        ("C / M", "Kamera inkl. Helmsicht / Ton umschalten")
-                    } else {
-                        ("C / M", "Kamera wechseln / Ton umschalten")
-                    },
-                    ("B / K", "Musik wechseln / KI-Rennen im Menü"),
-                    ("R / G", "Werkstatt im Menü, Neustart im Solo / Geist"),
-                    ("Esc", "Pause, Optionen und Rennen verlassen"),
-                ]
-                .iter()
-                .enumerate()
-                {
-                    let yy = y + 222. + i as f32 * 29.;
-                    c.big(key, x, yy, 30., WHITE);
-                    c.label(what, x + 103., yy, 20., ICE);
+                );
+                bind("W", "Hocke");
+                if ski() && !slalom {
+                    bind("W + PFEILE", "Links / rechts aufkanten");
+                    if staged {
+                        bind("W + A/D", "Weiter Bogen");
+                    }
+                    bind("S", "Bremsen");
+                    bind(
+                        "S + A/D",
+                        if staged { "Eng andriften" } else { "Andriften" },
+                    );
+                } else {
+                    bind("S", "Bremsen");
                 }
-                for (i, line) in [
-                    if course::slalom() {
-                        "Beide Schi durchs Tor. Stangen darfst du wegdrücken."
+                bind(
+                    "SHIFT",
+                    if slalom {
+                        "Anschieben bis 40 km/h"
                     } else {
-                        "Shift vor der Kante verkürzt den Sprung."
+                        "Sprung drücken"
                     },
-                    "Jedes verpasste Tor kostet zwei Sekunden.",
-                    if ski() {
-                        "Vor Querwellen E antippen und die Beine einziehen."
-                    } else {
-                        "Bei einem Sturz ist dein Lauf sofort vorbei."
-                    },
-                    if course::slalom() {
-                        "Shift halten zum Anschieben auf Geraden bis 40 km/h."
-                    } else {
-                        "Im Hauptmenü mit S zwischen Schi und Rodel wechseln."
-                    },
-                ]
-                .iter()
-                .enumerate()
-                {
-                    c.label(line, x, y + 501. + i as f32 * 29., 20., WHITE);
+                );
+                if ski() && !slalom {
+                    bind("E", "Vor Querwellen entlasten");
                 }
-                let details = format!(
-                    "{}   /   {}   /   {} Höhenmeter   /   {} Tore",
-                    info.town,
-                    course::metres(info.length as i32),
-                    info.start - info.finish,
-                    info.gates.len()
-                );
-                c.label(
-                    if course::slalom() {
-                        &details
-                    }else if crate::tour::active().is_some(){
-                        "Streckenführung   ·   © OpenStreetMap-Mitwirkende, ODbL"
-                    }else if kandahar(){
-                        "DGM1 und DGM5   ·   Bayerische Vermessungsverwaltung – www.geodaten.bayern.de"
-                    }else if stelvio() {
-                        "Höhen Panza et al., CC BY 4.0   ·   © OpenStreetMap-Mitwirkende, ODbL"
-                    } else if saslong() {
-                        "Höhen Provinz Bozen, CC0   ·   © OpenStreetMap-Mitwirkende, ODbL"
-                    } else if wengen() || corviglia() || nationale() {
-                        "Höhen © swisstopo   ·   © OpenStreetMap-Mitwirkende, ODbL"
-                    } else {
-                        "Höhen © Land Tirol, CC BY 4.0  ·  © OpenStreetMap-Mitwirkende, ODbL"
-                    },
-                    x,
-                    y + 625.,
-                    16.,
-                    ICE,
-                );
-                c.label(
-                    if let Some(v)=crate::tour::active(){v.credit}else if kandahar() {
-                        "Höhen bearbeitet, CC BY 4.0   ·   © OpenStreetMap-Mitwirkende, ODbL"
-                    }else if stelvio(){"Stelvio und Valtellina    /    HR-DTM-5m    /    doi.org/10.5281/zenodo.18872933"}else if saslong() {
-                        "Saslong und Dolomiten   /   Geländemodell Südtirol 2,5 m"
-                    } else if nationale(){"Nationale und Wallis   /   swissALTI3D"} else if corviglia(){"Corviglia und Oberengadin   /   swissALTI3D"} else if wengen() {
-                        "Lauberhorn und Berner Alpen   /   swissALTI3D"
-                    } else {
-                        "Hintertux Glacier view  ·  Tiia Monto  ·  CC BY-SA 3.0"
-                    },
-                    x,
-                    y + 650.,
-                    17.,
-                    ICE,
-                );
+                if slalom {
+                    bind("H", "Goldene Linie");
+                }
+                bind("C / G", "Kamera / Geist");
+                bind("B / M", "Musik / Ton");
+                bind("R / ESC", "Neustart / Pause");
+                bind("T / P", "Strecke / Wetter");
+                bind("R / F", "Werkstatt / Outfit im Menü");
+                bind("S / L", "Sport / Slalom im Menü");
+                c.label("Tor verpasst   +2 s", x, y + 694., 21., GOLD);
+            }
+            Page::Sources => {
+                let source = if crate::tour::active().is_some() {
+                    "Streckenführung   ·   © OpenStreetMap-Mitwirkende, ODbL"
+                } else if kandahar() {
+                    "DGM1 und DGM5   ·   Bayerische Vermessungsverwaltung – www.geodaten.bayern.de"
+                } else if stelvio() {
+                    "Höhen Panza et al., CC BY 4.0   ·   © OpenStreetMap-Mitwirkende, ODbL"
+                } else if saslong() {
+                    "Höhen Provinz Bozen, CC0   ·   © OpenStreetMap-Mitwirkende, ODbL"
+                } else if wengen() || corviglia() || nationale() {
+                    "Höhen © swisstopo   ·   © OpenStreetMap-Mitwirkende, ODbL"
+                } else if course::slalom() {
+                    info.town
+                } else {
+                    "Höhen © Land Tirol, CC BY 4.0  ·  © OpenStreetMap-Mitwirkende, ODbL"
+                };
+                c.fit(source, x, y + 256., 19., 658., ICE);
+                let credit = if let Some(v) = crate::tour::active() {
+                    v.credit
+                } else if kandahar() {
+                    "Höhen bearbeitet, CC BY 4.0   ·   © OpenStreetMap-Mitwirkende, ODbL"
+                } else if stelvio() {
+                    "Stelvio und Valtellina    /    HR-DTM-5m    /    doi.org/10.5281/zenodo.18872933"
+                } else if saslong() {
+                    "Saslong und Dolomiten   /   Geländemodell Südtirol 2,5 m"
+                } else if nationale() {
+                    "Nationale und Wallis   /   swissALTI3D"
+                } else if corviglia() {
+                    "Corviglia und Oberengadin   /   swissALTI3D"
+                } else if wengen() {
+                    "Lauberhorn und Berner Alpen   /   swissALTI3D"
+                } else {
+                    "Hintertux Glacier view  ·  Tiia Monto  ·  CC BY-SA 3.0"
+                };
+                c.fit(credit, x, y + 296., 19., 658., ICE);
                 c.label(
                     "Snow 01  ·  Rob Tuytel  ·  CC0     /     Barlow  ·  SIL OFL",
                     x,
-                    y + 675.,
-                    17.,
+                    y + 351.,
+                    19.,
                     ICE,
                 );
             }
             Page::Name => {
-                c.label(
-                    "Unter diesem Namen fährst du und speicherst deine Zeit.",
-                    x,
-                    y + 233.,
+                field(c, &self.edit, x, y + 239., self.time);
+                c.label("Entf   Leeren", x, y + 335., 19., ICE);
+                c.right(
+                    0,
+                    &format!("{} / 16", self.edit.chars().count()),
+                    x + 476.,
+                    y + 335.,
                     19.,
                     ICE,
                 );
-                field(c, &self.edit, x, y + 272., self.time);
-                c.label(
-                    "Bis zu 16 Zeichen    /    Entf leert das Feld",
-                    x,
-                    y + 374.,
-                    19.,
-                    ICE,
-                );
-                self.button(c, Act::Save, "ÜBERNEHMEN", "ENTER", x, y + 417., 470., 63.);
+                self.button(c, Act::Save, "ÜBERNEHMEN", "ENTER", x, y + 389., 476., 63.);
             }
             Page::Waiting => {
                 let session = self.session.as_ref().unwrap();
-                c.label("GEGNER   /   SCHWIERIGKEIT", x, y + 229., 18., ICE);
-                c.fit(&session.computer.label(), x, y + 267., 31., 470., WHITE);
-                c.label("STARTFELD", x, y + 328., 19., ICE);
-                c.right(
-                    0,
+                c.fit(
                     &format!("{}   /   {}", info.name, session.weather.title()),
-                    x + 465.,
-                    y + 328.,
-                    21.,
+                    x,
+                    y + 235.,
+                    25.,
+                    470.,
                     WHITE,
                 );
+                c.label("STARTFELD", x, y + 295., 19., ICE);
+                c.right(0, &session.computer.label(), x + 465., y + 295., 20., ICE);
                 for (i, p) in session.players.iter().enumerate() {
-                    let yy = y + 365. + i as f32 * 32.;
-                    c.plate(x, yy - 19., 10., 20., p.look.marker(p.id), 1.);
-                    c.fit(&p.name, x + 28., yy, 23., 182., WHITE);
-                    let [a, b, d] = p.tune.bytes();
+                    let yy = y + 337. + i as f32 * 36.;
+                    let local = p.id == session.me;
+                    c.plate(x, yy - 19., 8., 20., p.look.marker(p.id), 1.);
+                    let name = if local {
+                        &p.name
+                    } else {
+                        p.name.trim_start_matches("KI · ")
+                    };
                     c.fit(
-                        &format!("{}   {a}/{b}/{d}", p.look.name()),
-                        x + 222.,
+                        name,
+                        x + 26.,
                         yy,
-                        17.,
-                        137.,
-                        ICE,
+                        23.,
+                        319.,
+                        if local { MINT } else { WHITE },
                     );
-                    let who = if p.id == session.me { "DU" } else { "KI" };
-                    c.right(
-                        0,
-                        if p.editing { "RÜSTET" } else { who },
-                        x + 462.,
-                        yy,
-                        17.,
-                        if p.editing { GOLD } else { ICE },
-                    );
+                    if p.editing {
+                        c.right(0, "RÜSTET", x + 465., yy, 18., GOLD);
+                    } else if local {
+                        c.right(0, "DU", x + 465., yy, 18., MINT);
+                    }
                 }
-                self.button(
-                    c,
-                    Act::Start,
-                    "RENNEN STARTEN",
-                    "ENTER",
-                    x,
-                    y + 619.,
-                    470.,
-                    58.,
-                );
+                self.button(c, Act::Start, "STARTEN", "ENTER", x, y + 619., 470., 58.);
                 self.garage_badge(c);
-                self.action(c, Act::Courses, "T   Strecke wechseln", x, y + 711., 240.);
+                self.action(c, Act::Courses, "T   Strecke", x, y + 711., 143.);
             }
             Page::Scores => {
-                c.label(
-                    &format!(
-                        "{}    /    {}    /    Auf diesem PC",
-                        info.name,
-                        self.setup.weather.title()
-                    ),
-                    x,
-                    y + 231.,
-                    21.,
-                    ICE,
-                );
-                let list = self.records.leaders();
-                if list.is_empty() {
-                    c.label("Noch keine Zeit eingetragen.", x, y + 322., 26., WHITE);
-                    c.label(
-                        "Wechselt den Namen, um euch am selben PC zu messen.",
-                        x,
-                        y + 360.,
-                        19.,
-                        ICE,
-                    );
+                self.scores_menu(c, x, y);
+                if self.scores.confirming() {
+                    self.removal_dialog(c);
+                    return;
                 }
-                for (i, (name, time)) in list.iter().enumerate() {
-                    let yy = y + 299. + i as f32 * 45.;
-                    c.big(
-                        &format!("{:02}", i + 1),
-                        x,
-                        yy,
-                        32.,
-                        if i == 0 { FIRE } else { ICE },
-                    );
-                    c.fit(name, x + 56., yy, 24., 267., WHITE);
-                    c.right(1, &stamp(*time), x + 463., yy, 33., WHITE);
-                    c.rect(x, yy + 12., 463., 1., ICE, 0.22);
-                }
-                self.button(c, Act::Solo, "ZEITFAHREN", "ENTER", x, y + 634., 470., 54.);
             }
             _ => {}
         }
-        self.action(c, Act::Back, "Esc   Zurück", x, y + 759., 221.);
+        self.action(c, Act::Back, "Esc   Zurück", x, y + 759., 138.);
+        if self.page == Page::Help {
+            self.action(c, Act::Sources, "Quellen", x + 359., y + 759., 112.);
+        }
     }
     pub(super) fn pause(&mut self, c: &mut Canvas) {
         c.rect(0., 0., c.w, c.h, DARK, 0.73);
@@ -587,23 +488,41 @@ impl Game {
             58.,
         );
     }
+    pub(super) fn draw_gap(c: &mut Canvas, cs: i32, x: f32, y: f32, size: f32) {
+        let color = match cs.cmp(&0) {
+            std::cmp::Ordering::Less => MINT,
+            std::cmp::Ordering::Greater => 0xff794d,
+            std::cmp::Ordering::Equal => WHITE,
+        };
+        let sign = if cs < 0 {
+            "-"
+        } else if cs > 0 {
+            "+"
+        } else {
+            ""
+        };
+        let t = cs.unsigned_abs();
+        let text = format!("{sign}{},{:02} s", t / 100, t % 100);
+        c.right(1, &text, x, y, size, color);
+    }
+
     pub(super) fn results(&mut self, c: &mut Canvas) {
         let x = 69.;
         let y = (c.h - 810.) * 0.5;
         c.grad(0., 0., c.w * 0.47, c.h, DARK, 0.99, 0.90);
         c.grad(c.w * 0.47, 0., c.w * 0.26, c.h, DARK, 0.90, 0.);
         c.peak(x, y + 65., 30.);
-        c.label(
+        c.fit(
             &format!(
-                "{}    /    {}    /    {}    /    {}",
-                course::info().name.to_uppercase(),
-                course::info().town.to_uppercase(),
-                self.active_setup().weather.title().to_uppercase(),
-                if self.r.out() { "STURZ" } else { "ZIEL" }
-            ),
+                "{}   /   {}",
+                course::info().name,
+                self.active_setup().weather.title()
+            )
+            .to_uppercase(),
             x + 60.,
             y + 88.,
             20.,
+            543.,
             ICE,
         );
         if let Some(n) = &self.session {
@@ -614,6 +533,9 @@ impl Game {
                 c.big("AUSGESCHIEDEN", x, y + 192., 83., WHITE);
             } else {
                 c.big(&format!("PLATZ {place}"), x, y + 198., 106., WHITE);
+                if let Some((_, gap)) = self.finish_gap() {
+                    Self::draw_gap(c, gap, x + 605., y + 198., 42.);
+                }
             }
             c.label("FAHRER", x + 56., y + 262., 18., ICE);
             c.right(0, "MAX. KM/H", x + 329., y + 262., 18., ICE);
@@ -638,7 +560,11 @@ impl Game {
                 );
                 c.right(
                     0,
-                    &format!("+{:.0} s", p.rider.penalty),
+                    &if p.rider.penalty > 0. {
+                        format!("+{:.0} s", p.rider.penalty)
+                    } else {
+                        "–".to_owned()
+                    },
                     x + 438.,
                     yy,
                     21.,
@@ -664,17 +590,21 @@ impl Game {
         } else if self.r.out() {
             c.big("AUSGESCHIEDEN", x, y + 212., 83., WHITE);
             c.plate(x, y + 245., 480., 5., FIRE, 1.);
-            c.label("STURZ    /    KEINE WERTUNG", x + 4., y + 298., 22., GOLD);
+            c.label("STURZ", x + 4., y + 298., 22., GOLD);
             c.fit(section(self.r.s), x, y + 373., 31., 505., WHITE);
             c.label(
-                &format!("{} von {} Toren passiert", self.r.next_gate, gates().len()),
+                &format!(
+                    "Tore   {} / {}",
+                    self.r.next_gate.saturating_sub(self.r.missed as usize),
+                    gates().len()
+                ),
                 x,
                 y + 418.,
                 23.,
                 ICE,
             );
             c.label(
-                &format!("{:.0} km/h Spitze", self.r.top_speed * 3.6),
+                &format!("Max.   {:.0} km/h", self.r.top_speed * 3.6),
                 x,
                 y + 462.,
                 23.,
@@ -685,7 +615,7 @@ impl Game {
             c.big(&stamp(self.r.result()), x, y + 217., 121., WHITE);
             c.label(
                 if self.personal {
-                    "NEUE PERSÖNLICHE BESTZEIT"
+                    "NEUE BESTZEIT"
                 } else {
                     "GESAMTZEIT"
                 },
@@ -694,35 +624,44 @@ impl Game {
                 23.,
                 if self.personal { MINT } else { ICE },
             );
-            for (i, (label, value)) in [
+            if let Some((_, gap)) = self.finish_gap() {
+                Self::draw_gap(c, gap, x + 458., y + 263., 36.);
+            }
+            let mut rows = vec![
                 ("1. Zwischenzeit", stamp(self.splits[0])),
                 ("2. Zwischenzeit", stamp(self.splits[1])),
                 (
                     "Höchsttempo",
                     format!("{:.1} km/h", self.r.top_speed * 3.6).replace('.', ","),
                 ),
-                ("Fahrzeit", stamp(self.r.time)),
-                (
+            ];
+            if self.r.missed > 0 {
+                rows.push(("Fahrzeit", stamp(self.r.time)));
+                rows.push((
                     "Tore verpasst",
                     format!("{}   /   +{:.0} s", self.r.missed, self.r.penalty),
-                ),
-                (
-                    "Persönliche Bestzeit",
-                    self.records
-                        .best(&self.name)
-                        .map(stamp)
-                        .unwrap_or_else(|| "–".into()),
-                ),
-            ]
-            .iter()
-            .enumerate()
-            {
+                ));
+            }
+            if let Some(run) = &self.rival {
+                rows.insert(0, (run.name(), stamp(run.result())));
+            } else if !self.personal {
+                if let Some(best) = self.records.best(&self.name) {
+                    rows.push(("Bestzeit", stamp(best)));
+                }
+            }
+            let next = y + 332. + rows.len() as f32 * 46.;
+            for (i, (label, value)) in rows.iter().enumerate() {
                 let yy = y + 320. + i as f32 * 46.;
-                c.label(label, x, yy, 23., ICE);
+                c.fit(label, x, yy, 23., 300., ICE);
                 c.right(1, value, x + 458., yy, 34., WHITE);
                 c.rect(x, yy + 12., 460., 1., ICE, 0.16);
             }
-            self.button(c, Act::Solo, "NOCH EINMAL", "R", x, y + 601., 458., 63.);
+            let again = if self.rival.is_some() {
+                "REVANCHE"
+            } else {
+                "NOCH EINMAL"
+            };
+            self.button(c, Act::Solo, again, "R", x, next, 458., 63.);
         }
         self.action(c, Act::Back, "Esc   Hauptmenü", x, y + 753., 180.);
     }
@@ -890,13 +829,7 @@ impl Game {
         // Die Uhr sitzt am Rand, die Sicht auf Startstab und Piste bleibt frei.
         if self.phase == Phase::Countdown {
             let info = course::info();
-            let discipline = if self.cup_session() {
-                "WELTCUP"
-            } else if self.cpu() {
-                "KI-RENNEN"
-            } else {
-                "ZEITFAHREN"
-            };
+            let discipline = self.discipline_label();
             let town = info.town.to_uppercase();
             let fs = 31. * (223. / c.width(1, &town, 31.).max(1.)).min(1.);
             c.plate(36., 31., 308., 65., DARK, 0.84);
@@ -910,14 +843,16 @@ impl Game {
                 WHITE,
             );
             c.big(&town, 115., 62., fs, WHITE);
-            c.fit(
-                &format!("{discipline}   ·   {}", info.name),
-                115.,
-                84.,
-                16.,
-                217.,
-                ICE,
-            );
+            let subtitle = if let Some(run) = &self.rival {
+                format!(
+                    "{discipline}   ·   {}   {}",
+                    run.name(),
+                    stamp(run.result())
+                )
+            } else {
+                format!("{discipline}   ·   {}", info.name)
+            };
+            c.fit(&subtitle, 115., 84., 16., 217., ICE);
             let hint = if course::slalom() {
                 match (self.race_view, self.slalom_help) {
                     (RaceView::Chase, true) => "2× C   Helmkamera     H   Linie aus",
@@ -1126,19 +1061,7 @@ impl Game {
         let timer = stamp(r.time);
         c.plate(39., 33., 244., 100., DARK, 0.87);
         c.plate(39., 33., 6., 100., timing_color, 1.);
-        c.label(
-            if self.cup_session() {
-                "WELTCUP"
-            } else if self.cpu() {
-                "KI-RENNEN"
-            } else {
-                "ZEITFAHREN"
-            },
-            80.,
-            64.,
-            18.,
-            ICE,
-        );
+        c.label(self.discipline_label(), 80., 64., 18., ICE);
         c.big(&timer, 69., 115., 55., WHITE);
         if r.penalty > 0. {
             c.plate(34., 138., 165., 35., FIRE, 1.);
@@ -1257,12 +1180,13 @@ impl Game {
             }
         } else {
             c.plate(w - 279., 33., 226., 65., DARK, 0.83);
-            c.label("BESTZEIT", w - 252., 58., 16., ICE);
-            let record = self
-                .records
-                .best(&self.name)
-                .map(stamp)
-                .unwrap_or_else(|| "–".into());
+            let (label, time) = if let Some(run) = &self.rival {
+                (run.name(), Some(run.result()))
+            } else {
+                ("BESTZEIT", self.records.best(&self.name))
+            };
+            c.fit(label, w - 252., 58., 16., 184., ICE);
+            let record = time.map(stamp).unwrap_or_else(|| "–".into());
             c.big(&record, w - 257., 88., 34., WHITE);
             c.right(
                 0,
@@ -1424,6 +1348,9 @@ impl Game {
                 48.,
                 WHITE,
             );
+            if let Some((_, gap)) = self.finish_gap() {
+                Self::draw_gap(c, gap, x + 251., h * 0.29 + 47., 29.);
+            }
             c.mid(0, "Die KI ist noch unterwegs", x, h * 0.29 + 77., 20., ICE);
         } else {
             self.race_feedback(c);
@@ -1434,19 +1361,18 @@ impl Game {
         c.plate(39., 33., 6., 100., MINT, 1.);
         c.label("ZIELZEIT", 63., 63., 19., MINT);
         c.big(&stamp(self.r.result()), 61., 112., 46., WHITE);
+        if let Some((label, gap)) = self.finish_gap() {
+            c.plate(39., 137., 244., 43., DARK, 0.91);
+            c.fit(label, 59., 165., 16., 98., ICE);
+            Self::draw_gap(c, gap, 263., 169., 31.);
+        }
         let speed = run.rider.speed.hypot(run.rider.vx) * 3.6;
         c.plate(c.w - 227., 33., 185., 56., DARK, 0.78);
         c.right(1, &format!("{speed:.0}"), c.w - 122., 75., 44., WHITE);
         c.label("km/h", c.w - 110., 70., 19., ICE);
         if self.phase == Phase::Racing && self.cpu() {
-            c.plate(39., c.h - 80., 378., 42., DARK, 0.86);
-            c.label(
-                "ENTER    Restliche KI-Fahrten vorspulen",
-                56.,
-                c.h - 52.,
-                18.,
-                MINT,
-            );
+            c.plate(39., c.h - 80., 235., 42., DARK, 0.86);
+            c.label("ENTER    KI vorspulen", 56., c.h - 52., 18., MINT);
         }
     }
 

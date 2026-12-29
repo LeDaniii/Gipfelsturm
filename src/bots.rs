@@ -7,17 +7,7 @@ use crate::{
     weather::{Tune, Weather},
 };
 
-pub const LEVELS: [(&str, &str); 3] = [
-    (
-        "Einsteiger",
-        "Bremst früh, fährt weite Linien und lässt sich Zeit.",
-    ),
-    ("Sport", "Zieht in die Hocke und nimmt Kuppen mit Reserve."),
-    (
-        "Profi",
-        "Späte Bremspunkte, enge Linie und aktiver Kantendruck.",
-    ),
-];
+pub const LEVELS: [&str; 3] = ["Einsteiger", "Sport", "Profi"];
 const NAMES: [&str; 7] = [
     "KI · Ida",
     "KI · Felix",
@@ -53,7 +43,7 @@ impl Field {
         })
     }
     pub fn label(self) -> String {
-        format!("{} KI   /   {}", self.count, LEVELS[self.level].0)
+        format!("{} KI   /   {}", self.count, LEVELS[self.level])
     }
     pub fn name(self, i: usize) -> &'static str {
         NAMES[i]

@@ -1,4 +1,5 @@
 *.bin binary
+*.gst binary
 *.blend binary
 *.dgm binary
 *.hdr binary

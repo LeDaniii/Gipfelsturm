@@ -59,34 +59,6 @@ mod skitracks;
 mod snow_chunks;
 mod spindrift;
 mod spray;
-pub(crate) fn sun_direction(
-    weather: crate::weather::Weather,
-    surface: crate::weather::Surface,
-) -> Vec3 {
-    if surface.night {
-        vec3(0.55, 0.87, 0.25)
-    } else if weather != crate::weather::Weather::Original {
-        vec3(-0.68, 0.56 + 0.29 * surface.sun, 0.49)
-    } else if let Some(t) = crate::tour::active() {
-        t.sun
-    } else if nationale() {
-        vec3(-0.74, 0.44, 0.48)
-    } else if corviglia() {
-        vec3(0.62, 0.41, -0.67)
-    } else if kandahar() {
-        vec3(0.72, 0.61, 0.31)
-    } else if stelvio() {
-        vec3(0.55, 0.87, 0.25)
-    } else if saslong() {
-        vec3(-0.75, 0.46, 0.59)
-    } else if wengen() {
-        vec3(-0.52, 0.62, 0.59)
-    } else {
-        vec3(-0.725, 0.411, -0.55)
-    }
-    .normalize()
-}
-
 pub struct View {
     pub runout: Option<Runout>,
     motion: streif_camera::Motion,
@@ -736,7 +708,11 @@ impl View {
             }
             _ => weather.at(s),
         };
-        let sun = sun_direction(weather, surface);
+        let sun = if surface.night {
+            vec3(0.55, 0.87, 0.25).normalize()
+        } else {
+            daylight::sun()
+        };
         let light = |point: Vec3, radius: f32, span: f32, pixels: f32| {
             let mat = Mat4::orthographic_rh(-radius, radius, -radius, radius, 0.1, span * 2.)
                 * Mat4::look_at_rh(point + sun * span, point, Vec3::Y);
@@ -770,6 +746,7 @@ impl View {
             ),
             sleds: [Vec4::splat(1e4); 8],
             weather: Vec4::new(surface.frost, surface.fresh, surface.fog, surface.snow),
+            cloud_layer: crate::clouds::layer(t, surface),
             fisheye,
             slalom_guide: Vec4::ZERO,
             piste: Vec4::new(
