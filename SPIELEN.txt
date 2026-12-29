@@ -543,6 +543,8 @@ mit folgenden Optionen gestartet werden.
 
 .\Gipfelsturm.exe --dx12 --sparmodus
 
-Geländedaten, Fotos, Schriften und Rust-Bibliotheken sind in QUELLEN.txt,
-Barlow-Lizenz.txt und LIZENZEN-RUST.txt dokumentiert. Jeder der 19
-Streckenordner enthält seine eigene DATEN.txt mit Herkunft und Bearbeitung.
+Die Lizenz für den Spielcode steht in LICENSE.txt. LIZENZEN.txt führt
+zu den Lizenztexten für Bibliotheken, Schriften und andere Inhalte.
+QUELLEN.txt nennt die Quellen für Bilder, Musik, Geräusche und Gelände.
+Unter art/ findest du für jede der 19 Strecken die Datei DATEN.txt
+mit Herkunft und Bearbeitung der Daten sowie die zugehörigen CSV-Dateien.

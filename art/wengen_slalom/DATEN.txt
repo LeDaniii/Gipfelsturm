@@ -10,7 +10,7 @@ https://www.bergbahnen.org/de/datenbank/seilbahn/575/
 Direkte Nutzung von ../wengen/Wengen.dgm (1800 × 1750, 2 m) und
 ../wengen/Panorama.dgm (650 × 550, 20 m). Ursprung E 2638000, N 1159000,
 erste Rasterzentren bei (-1799, -2199) bzw. (-4990, -4990).
-Quellkacheln und Prüfsummen in ../wengen/Kacheln.txt und Panorama.txt,
+Quellkacheln und Prüfsummen in ../wengen/Kacheln.txt und ../wengen/Panorama.txt,
 Aufbereitung in ../wengen/DATEN.txt.
 Start E 2637682, N 1160420. Ziel E 2637253, N 1160393.
 Der kartierte Pistenanfang liegt höher als der Rennstart und wurde gekürzt.

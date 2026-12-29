@@ -24,6 +24,16 @@ Entpacke den ganzen Ordner, damit das Spiel die Streckenmusik findet. Unter Linu
 
 **Neu in 1.5.0** · Mit <kbd>O</kbd> wählst du im Hauptmenü oder in der Pause zwischen **Niedrig**, **Mittel**, **Hoch** und **Ultra**. Alle Stufen nutzen die volle Fensterauflösung. Auf integrierter Grafik wählt **Auto** die Stufe **Niedrig**. [So sieht die Mausefalle in Full HD auf Niedrig aus.](docs/media/mausefalle.jpg)
 
+## Lizenzen
+
+Du darfst Gipfelsturm kostenlos spielen und den Code für eigene, nicht kommerzielle Zwecke ändern und selbst bauen. **Mit dem Code oder daraus übernommenen geschützten Teilen darfst du kein Geld verdienen.** Das gilt auch für Forks und werbefinanzierte Versionen. Die [Codelizenz](LICENSE.txt) erlaubt monetarisierte Gameplay-Videos und Streams. Rechte an der Musik und anderen Inhalten sind gesondert zu beachten.
+
+Die [Lizenzübersicht](LIZENZEN.txt) ordnet die Bestandteile ihren jeweiligen Bedingungen zu.
+
+- [Rust-Bibliotheken für Windows, Linux und macOS](LIZENZEN-RUST.txt) und [Schrift Barlow (SIL OFL 1.1)](assets/Barlow-Lizenz.txt)
+- [Quellen für Gelände, Fotos, Texturen und Ton](QUELLEN.txt) und [Lizenztexte für Daten und Medien](lizenzen/)
+- [Streckendaten](art/) mit den jeweiligen Nachweisen in `DATEN.txt` und den bearbeiteten Kartenlinien als CSV
+
 ## Schlägst du 01:23,93 in St. Moritz?
 
 Du schießt mit 114 km/h unter dem Free-Fall-Bogen durch. Links neben dir fährt der blaue Geist von **LeDaniii**. An den Zwischenzeiten und im Ziel siehst du, wer vorne liegt.

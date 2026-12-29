@@ -1,5 +1,15 @@
 GIPFELSTURM  /  Quellen und Bildnachweise
 
+Eine Übersicht der Lizenztexte und ihres Geltungsbereichs steht in
+LIZENZEN.txt. Die Pfade zu den Medien beziehen sich auf das Quellprojekt.
+
+Im Spielpaket und im Quellprojekt liegen die Streckennachweise und
+CSV-Dateien unter art/ im jeweiligen Streckenordner. Die Datei DATEN.txt
+beschreibt die Quellen, die Bearbeitung und die Lizenzen der Daten.
+Die Höhenraster sind ins Spiel eingebettet. Als separate Dateien sind sie
+im Quellprojekt verfügbar.
+https://github.com/LeDaniii/Gipfelsturm/tree/main/art
+
 SCHLADMING  /  NACHTSLALOM AUF DER PLANAI
 
 Die Streckenlänge, Eckhöhen und Toranzahl orientieren sich an der
@@ -21,16 +31,16 @@ Produced using Copernicus data and information funded by the European Union - EU
 Global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.
 Die Raster wurden neu abgetastet und das Fahrprofil an die Eckhöhen
 angepasst. Die Rennlinie, Torpositionen und Gebäude sind eigene Entwürfe.
-Kacheln und Bearbeitung sind unter Schladming/DATEN.txt dokumentiert.
+Kacheln und Bearbeitung sind in art/schladming/DATEN.txt dokumentiert.
 
 SLALOM-WELTCUP  /  WEITERE HÄNGE
 
-Ganslern/DATEN.txt        Kitzbühel, Ganslern
-Campiglio/DATEN.txt       Madonna di Campiglio, Canalone Miramonti
-Levi/DATEN.txt            Levi Black
-Adelboden/DATEN.txt       Chuenisbärgli
-Wengen-Slalom/DATEN.txt   Lauberhorn Slalom, mit Geländedaten aus Wengen
-Flachau/DATEN.txt         Hermann-Maier-Weltcupstrecke
+art/ganslern/DATEN.txt        Kitzbühel, Ganslern
+art/campiglio/DATEN.txt       Madonna di Campiglio, Canalone Miramonti
+art/levi/DATEN.txt            Levi Black
+art/adelboden/DATEN.txt       Chuenisbärgli
+art/wengen_slalom/DATEN.txt   Lauberhorn Slalom, mit Geländedaten aus Wengen
+art/flachau/DATEN.txt         Hermann-Maier-Weltcupstrecke
 
 Pistenachsen © OpenStreetMap-Mitwirkende, über OpenSkiMap.
 https://www.openstreetmap.org/copyright
@@ -55,8 +65,7 @@ https://opendatacommons.org/licenses/odbl/1-0/
 
 Das Spiel glättet die Geländehöhen und den Verlauf, ergänzt eine
 Schneedecke und passt Pistenbreite und Absprungkanten an. Die verwendeten
-Daten und Hinweise zu ihrer Bearbeitung liegen im Paket unter Streif,
-im Quellprojekt unter art/streif.
+Daten und ihre Bearbeitung sind in art/streif/DATEN.txt dokumentiert.
 Für die weiter entfernten Hänge wird das Höhenraster der Umgebung des
 Ganslern eingeblendet. Quellen und Bearbeitung siehe art/ganslern/DATEN.txt.
 Gebäude im Tal, Bodenwellen und Eisstellen sind für das Spiel modelliert.
@@ -76,8 +85,8 @@ https://opendatacommons.org/licenses/odbl/1-0/
 
 Das Gelände stammt aus einem 2-m-Raster. Für das Panorama wurden
 die Werte auf 20 m gemittelt. Die Streckenlinie ist geglättet und auf
-4.480 Rennmeter skaliert. Daten, Bearbeitung und Lizenz der CSV stehen
-unter Wengen im Paket und unter art/wengen im Quellprojekt.
+4.480 Rennmeter skaliert. Daten, Bearbeitung und Lizenz der CSV sind
+in art/wengen/DATEN.txt dokumentiert.
 Streckenbeschreibung und Abschnitte
 https://www.lauberhorn.ch/rennen/abfahrt/
 https://www.jungfrau.ch/de-ch/jungfrau-ski-region/lauberhorn-rennstrecke/
@@ -95,8 +104,7 @@ https://opendatacommons.org/licenses/odbl/1-0/
 Das Spiel verwendet zwei Ausschnitte des Geländes. Die geglättete Linie
 wurde im Startbereich verlängert und auf 3.446 Rennmeter skaliert.
 Kamelbuckel, Ciaslat-Wellen, Tore und Fahrbreiten sind für die Rodel
-ausgelegt. Daten und Bearbeitungshinweise liegen im Spielpaket unter
-Saslong und im Quellprojekt unter art/saslong.
+ausgelegt. Daten und Bearbeitung siehe art/saslong/DATEN.txt.
 
 Streckenbeschreibung und Höhen der Schlüsselstellen
 https://www.saslong.org/de/rennen/
@@ -123,8 +131,7 @@ Die zwei Geländeausschnitte sind in Dezimeter umgerechnet und für das
 Panorama auf 25 m ausgedünnt. Der obere Pistenast am Praimont ergänzt
 die vier verknüpften Abschnitte. Das Spiel glättet die Linie und passt
 sie auf 3.250 Rennmeter an. Die Flutlichtanlage und der Zielort sind
-frei gestaltet. Daten und Bearbeitungshinweise liegen im Spielpaket
-unter Stelvio und im Quellprojekt unter art/stelvio.
+frei gestaltet. Daten und Bearbeitung siehe art/stelvio/DATEN.txt.
 
 KANDAHAR 2 IN GARMISCH-PARTENKIRCHEN
 
@@ -151,8 +158,7 @@ Das Spiel verwendet einen Ausschnitt des DGM1, ein aus DGM5 auf 25 m
 gemitteltes Panorama und eine geglättete Linie über 3.330 Rennmeter.
 Pistenbreite, Kurven, Sprünge und Gefälle sind für die Rodel angepasst.
 Die Gebäude im Tal sind aus vereinfachten OSM-Grundrissen erzeugt.
-Daten und Bearbeitungshinweise liegen im Spielpaket unter Kandahar und
-im Quellprojekt unter art/kandahar.
+Daten und Bearbeitung siehe art/kandahar/DATEN.txt.
 
 CORVIGLIA  /  ST. MORITZ
 
@@ -167,8 +173,8 @@ Streckendaten der vollen Abfahrt und Free Fall
 https://medias4.fis-ski.com/pdf/2017/AL/0212/2017AL0212.pdf#page=5
 https://www.skiweltcup-stmoritz.ch/de/stories-news/freefall
 
-Höhenraster, bearbeitete Kartendaten und Nachweise liegen im Spielpaket
-unter Corviglia und im Quellprojekt unter art/corviglia.
+Nachweise zu Höhenrastern und bearbeiteten Kartendaten stehen in
+art/corviglia/DATEN.txt.
 
 NATIONALE  /  CRANS-MONTANA
 
@@ -183,8 +189,7 @@ Eckdaten und Abschnittsnamen
 https://medias1.fis-ski.com/pdf/2026/AL/0031/2026AL0031SLT2.pdf#page=2
 https://www.cransmontana2027.ch/de/wettkaempfe/pisten/piste-nationale/
 
-Die bearbeiteten Daten und ihre Nachweise liegen im Spielpaket unter
-Nationale und im Quellprojekt unter art/nationale.
+Die bearbeiteten Daten sind in art/nationale/DATEN.txt dokumentiert.
 
 BIRDS OF PREY  /  BEAVER CREEK
 
@@ -208,7 +213,11 @@ https://medias1.fis-ski.com/pdf/2025/AL/5024/2025AL5024SLT1.pdf#page=2
 
 L’ÉCLIPSE  /  COURCHEVEL
 
-Höhendaten IGN, LiDAR HD und RGE ALTI, bearbeitet
+Höhendaten © IGN France, MNT LiDAR HD und RGE ALTI®
+Abgerufen am 15. Dezember 2026, für Gipfelsturm bearbeitet.
+Licence Ouverte / Open Licence 2.0, Etalab
+https://www.etalab.gouv.fr/licence-ouverte-open-licence/
+https://www.data.gouv.fr/datasets/mnt-lidar-hd
 https://www.data.gouv.fr/datasets/rge-alti-r
 https://medias1.fis-ski.com/pdf/2023/AL/0075/2023AL0075RLT3.pdf#page=2
 
@@ -223,10 +232,17 @@ https://www.openstreetmap.org/copyright
 https://opendatacommons.org/licenses/odbl/1-0/
 https://creativecommons.org/licenses/by/4.0/
 
-Die Höhenraster, bearbeiteten Kartenlinien, Einzelquellen und Lizenzen
-liegen im Spielpaket in Beaver, Kvitfjell, Cortina, Eclipse und Zauchensee.
-Details stehen in der jeweiligen DATEN.txt. Torpositionen, Sprungkanten
-und einzelne Kurven sind für die Fahrphysik von Gipfelsturm gesetzt.
+Höhenraster, bearbeitete Kartenlinien, Einzelquellen und Lizenzen
+sind in den folgenden Dateien dokumentiert.
+
+art/beaver/DATEN.txt        Birds of Prey
+art/kvitfjell/DATEN.txt     Olympiabakken
+art/cortina/DATEN.txt       Olympia delle Tofane
+art/eclipse/DATEN.txt       L’Éclipse
+art/zauchensee/DATEN.txt    Kälberloch
+
+Torpositionen, Sprungkanten und einzelne Kurven sind für die Fahrphysik
+von Gipfelsturm gesetzt.
 
 FOTOS UND TEXTUREN
 
@@ -258,7 +274,8 @@ https://creativecommons.org/publicdomain/zero/1.0/
 Barlow SemiBold und Barlow Condensed ExtraBold Italic
 Copyright 2017 The Barlow Project Authors. SIL Open Font License 1.1.
 https://github.com/jpt/barlow
-Lizenztext in Barlow-Lizenz.txt
+Lizenztext im Spielpaket in Barlow-Lizenz.txt, im Quellprojekt in
+assets/Barlow-Lizenz.txt und auf der Website in media/Barlow-Lizenz.txt.
 
 ZUSCHAUER UND KUHGLOCKEN
 
@@ -286,20 +303,111 @@ der Rodel bestimmen Stereobild, Lautstärke, Höhen und Doppler-Effekt.
 
 MUSIK
 
+Die folgenden Aufnahmen entstanden mit Suno. Die ID3-Tags der MP3-Dateien
+nennen „ledaniii“ als Künstler. Sie enthalten Titel, Erstellungsdaten
+(UTC) und Song-IDs.
+
+Das Spiel mischt die Musik mit den Fahrgeräuschen und überblendet das Ende
+bei längeren Rennen. Die Quellenangaben erteilen keine Musiklizenz.
+
+Eingebettete Musik
+
 Gipfelsturm – Hundertvierzig
-Für dieses Spiel mit Suno am 14.12.2026 erstellt.
-Mix 1   https://suno.com/song/ce5b834c-ba4d-4cdf-828c-10e3c1eeffc6
-Mix 2   https://suno.com/song/7fdb0ac6-931f-420b-979e-93567d691055
+Mix 1 · 14.12.2026
+assets/hundertvierzig-1.mp3
+https://suno.com/song/ce5b834c-ba4d-4cdf-828c-10e3c1eeffc6
 
-Herzschlag am Hahnenkamm · Kitzbühel, Streif
-Suno, Instrumentalfassung 2 vom 22.12.2026
+Gipfelsturm – Hundertvierzig
+Mix 2 · 14.12.2026
+assets/hundertvierzig-2.mp3
+https://suno.com/song/7fdb0ac6-931f-420b-979e-93567d691055
+
+Herzschlag am Hahnenkamm
+Kitzbühel, Streif · Instrumentalfassung 2 · 22.12.2026
+assets/herzschlag-am-hahnenkamm.mp3
 https://suno.com/song/c4119280-690d-4ff5-8fb4-11fe634c8b9e
-Originaldatei im Spiel · assets/herzschlag-am-hahnenkamm.mp3
 
-Wer geht heit hoam? (Koana!) · Schladming, Planai
-Suno, Fassung 1 vom 22.12.2026
+Streckenmusik als separate MP3-Dateien
+
+Die Spielpakete enthalten diese 13 Titel als separate MP3-Dateien.
+Unter Windows und Linux liegen sie im Ordner assets neben dem Programm,
+unter macOS in Gipfelsturm.app/Contents/Resources/assets/.
+
+Lauberhorn – Ruf ins Tal
+Wengen · Fassung 1 · 26.12.2026
+assets/lauberhorn-ruf-ins-tal.mp3
+https://suno.com/song/75686d1a-ad0c-4c96-b71a-1d0c89ee217a
+
+Saslong – Alza la voce
+Gröden · Fassung 2 · 26.12.2026
+assets/saslong-alza-la-voce.mp3
+https://suno.com/song/2ecf225d-5cf8-4b15-b6e4-7af0e049401f
+
+Stelvio – Trema la valle
+Bormio · Fassung 2 · 26.12.2026
+assets/stelvio-trema-la-valle.mp3
+https://suno.com/song/5429c57d-6e7d-44f9-9f81-30151530bb08
+
+Kandahar – Stahlkante (Rennfassung)
+Garmisch-Partenkirchen · Fassung 10 · 26.12.2026
+assets/kandahar-stahlkante.mp3
+https://suno.com/song/13f219fb-74c6-4ff1-85eb-86b9d501d88d
+
+Corviglia – Engadiner Sturm (Große Treicheln)
+St. Moritz · Fassung 5 · 26.12.2026
+assets/corviglia-engadiner-sturm.mp3
+https://suno.com/song/455e26de-3b6f-43e3-8ce8-7ca6c60d6733
+
+Nationale – Vent du Valais (Walliser Fassung)
+Crans-Montana · Fassung 4 · 26.12.2026
+assets/nationale-vent-du-valais.mp3
+https://suno.com/song/a00e4081-bc4d-4d81-a5c8-468ad928eef3
+
+Birds of Prey – Above the Divide
+Beaver Creek · Fassung 5 · 26.12.2026
+assets/beaver-creek-above-the-divide.mp3
+https://suno.com/song/8bde3f4a-73b8-46c9-8652-60c3ea320e3f
+
+Kvitfjell – Fjellet kaller
+Olympiabakken · Fassung 2 · 26.12.2026
+assets/kvitfjell-fjellet-kaller.mp3
+https://suno.com/song/4cb8b7a8-0700-4699-87ed-2159cd83fcb6
+
+Cortina – Vola sulle Tofane
+Olympia delle Tofane · Fassung 2 · 26.12.2026
+assets/cortina-vola-sulle-tofane.mp3
+https://suno.com/song/bd39a76d-4a9a-489b-b02c-eccbbc57c923
+
+Courchevel – Les Tambours de l’Éclipse
+L’Éclipse · Fassung 4 · 26.12.2026
+assets/courchevel-les-tambours-de-leclipse.mp3
+https://suno.com/song/01122709-e929-40a8-846b-bc6becfae6cd
+
+Zauchensee – Eisenwind
+Kälberloch · Fassung 26 · 26.12.2026
+assets/zauchensee-eisenwind.mp3
+https://suno.com/song/92bc60c3-e1ec-470d-9855-c77327eeec5f
+
+Wer geht heit hoam? (Koana!)
+Schladming, Planai · Fassung 1 · 25.12.2026
+assets/wer-geht-heit-hoam.mp3
 https://suno.com/song/4231a33c-42fe-42b0-9afa-8c14b325d6cf
-Optionale Datei · assets/wer-geht-heit-hoam.mp3 (nicht mitgeliefert)
+
+Ganslern – Kitz kocht
+Kitzbühel, Ganslern · Fassung 1 · 26.12.2026
+assets/ganslern-kitz-kocht.mp3
+https://suno.com/song/cd3fa8a7-fd5a-40ed-a6c7-712a63bd1abb
+
+Frühere Aufnahme für Zauchensee
+
+Diese Fassung liegt nur im Quellprojekt. Im Spiel läuft „Eisenwind“.
+
+Zauchensee – Jetzt erst recht
+Kälberloch · 26.12.2026
+assets/zauchensee-jetzt-erst-recht.mp3
+https://suno.com/song/a35c8225-4c28-4b31-ad3e-4ba9ccc8e028
+
+STADIONSPRECHER UND RENNKLANG
 
 Stadionsprecher auf der Planai · assets/planai/
 Sechs eigene Rufe, am 23.12.2026 mit Higgsfield Seed Audio (Grady)
@@ -344,11 +452,6 @@ Einzeltöne von Trompete, Horn, Tenorposaune und Tuba aus Versilian Studios
 Chamber Orchestra 2 Community Edition, Sam Gossner / Versilian Studios, CC0.
 https://versilian-studios.com/vsco-community/
 https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e/Brass
-
-„Herzschlag am Hahnenkamm“ und beide Fassungen von „Hundertvierzig“
-sind lokal eingebettet.
-Das Spiel mischt die Musik mit den Fahrgeräuschen und überblendet das Ende
-bei längeren Rennen.
 
 Rust-Abhängigkeiten
 Die Hinweise und Lizenztexte der Pakete stehen in LIZENZEN-RUST.txt.

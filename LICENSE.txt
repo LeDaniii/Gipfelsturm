@@ -1,0 +1,43 @@
+Gipfelsturm – Lizenz für den Programmcode
+© LeDaniii
+
+Diese Lizenz gilt für den Programmcode von Gipfelsturm, soweit LeDaniii
+die Rechte daran hält. Sie umfasst Quelltext und kompilierten Code.
+
+Erlaubte Nutzung
+
+Du darfst Gipfelsturm kostenlos spielen. Für eigene, nicht kommerzielle
+Zwecke darfst du den Code kopieren, untersuchen, ändern, kompilieren und
+ausführen. Du darfst offizielle Spielpakete unentgeltlich und zu nicht
+kommerziellen Zwecken weitergeben, wenn sie vollständig und unverändert
+bleiben und alle Lizenz- und Quellenhinweise enthalten.
+
+Keine kommerzielle Verwertung
+
+Du darfst weder mit dem gesamten Code noch mit einzelnen urheberrechtlich
+geschützten Teilen direkt oder indirekt Einnahmen erzielen. Das gilt auch
+für geänderte Fassungen, Forks, Portierungen und andere Produkte oder
+Dienste, soweit sie geschützte Teile des Codes übernehmen. Ein anderer
+Name oder ein kostenloser Download ändert daran nichts.
+
+Insbesondere darfst du den Code oder darauf beruhende Fassungen weder
+verkaufen noch gegen Entgelt lizenzieren, als kostenpflichtigen Dienst
+anbieten oder durch Werbung, Abos oder In-App-Käufe finanzieren.
+
+Gameplay-Videos und Livestreams
+
+Du darfst das Spiel für eigene Gameplay-Videos und Livestreams verwenden
+und diese monetarisieren. Diese Ausnahme betrifft nur die Aufnahmen und
+Übertragungen. Sie erlaubt keinen Verkauf des Codes oder des Spielzugangs.
+Die Rechte an Musik, Bildern und anderen Inhalten sind gesondert zu beachten.
+
+Geltungsbereich
+
+Bibliotheken und anderer Fremdcode unterliegen ihren jeweiligen Lizenzen.
+Diese Lizenz räumt keine eigenständigen Rechte an Musik, Grafiken, Schriften,
+Geodaten oder anderen Spielinhalten ein. Hinweise dazu findest du in
+LIZENZEN.txt und QUELLEN.txt. Die einzelnen Lizenztexte für fremde
+Bestandteile gelten jeweils nur für die dort genannten Inhalte.
+
+Gesetzliche Nutzungsbefugnisse und bereits bestehende Rechte bleiben
+unberührt. Alle weiteren Rechte am eigenen Programmcode bleiben vorbehalten.

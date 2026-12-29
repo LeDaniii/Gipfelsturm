@@ -38,11 +38,35 @@ verify_music() {
   done
 }
 
+# Die Dateien behalten ihre relativen Pfade aus QUELLEN.txt. Die Raster
+# sind in den Binärdateien enthalten, die Kartenlinien liegen als CSV bei.
+notices=(SPIELEN.txt LICENSE.txt LIZENZEN.txt QUELLEN.txt LIZENZEN-RUST.txt lizenzen/*.txt)
+for data in art/*/DATEN.txt; do
+  track=${data%/*}
+  notices+=("$track"/*.txt "$track"/*.csv)
+done
+copy_notices() {
+  local dir="$1" path
+  mkdir -p "$dir"
+  cp assets/Barlow-Lizenz.txt "$dir/Barlow-Lizenz.txt"
+  for path in "${notices[@]}"; do
+    if [[ "$path" == */* ]]; then
+      mkdir -p "$dir/${path%/*}"
+    fi
+    cp "$path" "$dir/$path"
+  done
+}
+verify_notices() {
+  local dir="$1" path
+  cmp assets/Barlow-Lizenz.txt "$dir/Barlow-Lizenz.txt"
+  for path in "${notices[@]}"; do
+    cmp "$path" "$dir/$path"
+  done
+}
+
 mkdir dist
 for system in windows linux macos; do
-  dir="$system/Gipfelsturm"
-  mkdir -p "$dir"
-  cp SPIELEN.txt QUELLEN.txt LIZENZEN-RUST.txt assets/Barlow-Lizenz.txt "$dir/"
+  copy_notices "$system/Gipfelsturm"
 done
 copy_music windows/Gipfelsturm
 copy_music linux/Gipfelsturm
@@ -99,6 +123,9 @@ codesign --verify --deep --strict --verbose=2 "check/$app"
 test -x "check/$bin"
 lipo "check/$bin" -verify_arch arm64 x86_64
 lipo -info "check/$bin"
+for system in windows linux macos; do
+  verify_notices "check/$system/Gipfelsturm"
+done
 verify_music check/windows/Gipfelsturm
 verify_music check/linux/Gipfelsturm
 verify_music "check/$app/Contents/MacOS"

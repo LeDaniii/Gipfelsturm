@@ -1,0 +1,61 @@
+GIPFELSTURM  /  Lizenzen und Quellen
+
+Programmcode
+  LICENSE.txt regelt die Nutzung des eigenen Codes von Gipfelsturm.
+  Das Verbot der kommerziellen Verwertung dieses Codes ändert die
+  Lizenzen der folgenden Bestandteile nicht.
+
+Bibliotheken
+  LIZENZEN-RUST.txt enthält die Paketversionen, Lizenztexte und Hinweise
+  für Windows, Linux und macOS. Der Musikanhang nennt die Bezugsadressen
+  für den Quellcode der unveränderten Symphonia-Pakete unter MPL 2.0.
+
+Schrift
+  Barlow SemiBold und Barlow Condensed ExtraBold Italic
+  Copyright 2017 The Barlow Project Authors · SIL Open Font License 1.1
+  Im Spielpaket liegt Barlow-Lizenz.txt neben dieser Datei. Im Quellprojekt
+  liegt sie unter assets/ und für die Website unter docs/media/.
+
+Strecken und Geodaten
+  QUELLEN.txt ordnet die 19 Strecken ihren Ordnern unter art/ zu.
+  Dort dokumentiert jede DATEN.txt die Herkunft, Bearbeitung und Lizenz
+  der jeweiligen Daten. Die zugehörigen CSV-Dateien liegen daneben.
+
+  • Kartendaten © OpenStreetMap-Mitwirkende, einschließlich der in den
+    Streckennachweisen bezeichneten bearbeiteten Auszüge · ODbL 1.0
+    https://www.openstreetmap.org/copyright
+    lizenzen/ODbL-1.0.txt
+  • Österreichisches Geländemodell in den genannten Mapzen-Kacheln
+    © offene Daten Österreichs · CC BY 3.0 AT
+    lizenzen/CC-BY-3.0-AT.txt
+  • Geländemodelle der Länder Tirol und Salzburg, der Bayerischen
+    Vermessungsverwaltung, von Kartverket und Panza et al. · CC BY 4.0
+    lizenzen/CC-BY-4.0.txt
+  • Südtiroler Geländemodell der Autonomen Provinz Bozen · CC0 1.0
+    lizenzen/CC0-1.0.txt
+  • Courchevel, MNT LiDAR HD und RGE ALTI® © IGN France
+    Licence Ouverte 2.0 · lizenzen/etalab-2.0.txt
+  • Für die Schweizer Daten gelten die Nutzungsbedingungen des
+    Bundesamts für Landestopografie swisstopo.
+    https://www.swisstopo.admin.ch/de/nutzungsbedingungen-kostenlose-geodaten-und-geodienste
+  • Für Beaver Creek sind die 3DEP-Daten des U.S. Geological Survey
+    als Public Domain ausgewiesen. Weitere Quellen stehen in QUELLEN.txt.
+
+Fotos, Texturen und Geräusche
+  • „Hintertux Glacier view“ von Tiia Monto, Wikimedia Commons, und die
+    für Kitzbühel in Ausschnitt, Farbe, Dunst und Licht angepasste
+    Fotokulisse · CC BY-SA 3.0
+    https://commons.wikimedia.org/wiki/File:Hintertux_Glacier_view.jpg
+    lizenzen/CC-BY-SA-3.0.txt
+  • Die in QUELLEN.txt genannten Texturen und Himmelsaufnahmen von
+    Poly Haven sowie die fünf Publikums- und Glockenaufnahmen von
+    Freesound · CC0 1.0
+    lizenzen/CC0-1.0.txt
+
+Musik, Stadionsprecher und Rennklang
+  QUELLEN.txt nennt die verwendeten Aufnahmen und ihre Herkunft. Die
+  Codelizenz erteilt keine gesonderte Freigabe zur Weiterverwendung der
+  Musik oder der Tonspuren. Das gilt auch bei monetarisierten Videos.
+
+Die sechs Texte im Ordner lizenzen/ stammen aus der SPDX License List.
+https://github.com/spdx/license-list-data/tree/main/text
